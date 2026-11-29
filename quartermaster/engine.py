@@ -222,6 +222,7 @@ class Wardrive:
         self.ble_error = ""
         self.set_ignore(self.cfg.get("ignore", ()))
         self._bands = BANDS.get(self.cfg.get("wifi_bands", "all"))
+        self.relay = None
         self._stop = threading.Event()
         self._threads = []
         self._lock = threading.Lock()
@@ -283,7 +284,7 @@ class Wardrive:
         self.waiting, self._waited_at = True, None
         plan = self._guard_on(chosen)
         chosen = self._scanning = self._deep_scan(chosen)
-        self.fleet = self.fleet_class(chosen, self._wifi_sink, self.cfg.get("wifi_pause", 0.0))
+        self.fleet = self.fleet_class(chosen, self._host_wifi_sink, self.cfg.get("wifi_pause", 0.0))
         if plan["stagger"] and hasattr(self.fleet, "stagger"):
             self.fleet.stagger = plan["stagger"]
         self.state = "running"
@@ -736,6 +737,8 @@ class Wardrive:
         an alert file an earlier wardrive began is cut back to where this one found it."""
         if self.state != "running":
             return
+        if self.relay is not None:
+            self.relay.stop()
         self._stop.set()
         with self._staged:
             pass
@@ -938,6 +941,18 @@ class Wardrive:
         if spread and accuracy != "":
             found = dict(found, accuracy=round(accuracy + spread, 1))
         return when, found
+
+    def _host_wifi_sink(self, networks, adapter):
+        """Forward only ordinary host sweeps, before the local GPS/logging gate."""
+        if self.relay is not None and not self._stop.is_set():
+            try:
+                self.relay.publish(networks, bands=self._bands,
+                                   min_rssi=self.cfg.get("min_rssi", -100),
+                                   hidden=self.cfg.get("log_hidden", True),
+                                   ignore_macs=self.ignore_macs, ignore_names=self.ignore_names)
+            except OSError:
+                faults.note("Sharing a Wardrive Go sweep")
+        self._wifi_sink(networks, adapter)
 
     def _wifi_sink(self, networks, adapter):
         _, now, fix = self._position()

@@ -760,6 +760,7 @@ A DIY Pi has the same settings, except **LoRa mesh** and **Cap and Grove power**
 | | USB hub power | Auto, Hub has power | Auto |
 | | Weakest signal kept | Everything, -90, -85, -80, -70 dBm | Everything |
 | | Bluetooth scan | On, Off | On |
+| | Wardrive Go BLE | On, Off | Off |
 | | Random BLE addresses | Log, Skip | Log |
 | | Bluetooth check | 0.5 s, 1 s, 2 s, 5 s | 1 s |
 | | Aircraft (ADS-B) | Auto, On, Off | Auto |
@@ -801,6 +802,8 @@ A DIY Pi has the same settings, except **LoRa mesh** and **Cap and Grove power**
 | | Start wardrive on launch | No, Yes | No |
 | | Boot animation | On, Off | On |
 | About | Check for updates | Asks the AppStore and GitHub. A DIY Pi asks GitHub only | |
+
+**Wardrive Go BLE** shares ordinary 2.4 and 5 GHz Wi-Fi sightings during a wardrive. Turn it on under **Settings → Scanning**, then select the `WardriveESP-…` peripheral in Wardrive Go. The relay sends no Quartermaster GPS coordinates; the phone can position the sightings. It does not share Deep Scan, node, Bluetooth or 6 GHz sightings. Pairing is not required, so a nearby compatible client can receive Wi-Fi names and addresses while sharing is on. The Quartermaster switch controls the shared feed; receiver commands cannot stop it or change its channels. Switching it off ends only the relay; Quartermaster keeps scanning and does not disconnect the phone's Bluetooth link.
 
 ## Logs
 
@@ -927,7 +930,7 @@ When a busy street costs too much CPU with several adapters listening, they go b
 ## Build it yourself
 
 ```sh
-sudo apt install git python3-pil python3-numpy python3-serial python3-pytest
+sudo apt install git python3-pil python3-numpy python3-serial python3-pytest python3-dbus-next
 git clone https://github.com/valleytechsolutions/Quartermaster
 cd Quartermaster
 python3 -m pytest tests

@@ -31,7 +31,7 @@ UNITS = ("quartermaster-radio.socket", "quartermaster-radio.service")
 # usb-modeswitch turns adapters that first show a driver disc into Wi-Fi adapters. The firmware packages are the ones
 # the CardputerZero image already has. firmware-misc-nonfree is left out: the image lacks it, and the AppStore
 # never runs apt-get update, so asking for it could stop the whole install. The Hardware screen names it instead.
-DEPENDS = ("python3 (>= 3.9), python3-pil, python3-numpy, python3-serial, python3-dbus, iw, iproute2, "
+DEPENDS = ("python3 (>= 3.9), python3-pil, python3-numpy, python3-serial, python3-dbus, python3-dbus-next, iw, iproute2, "
            "ca-certificates, network-manager, bluez, alsa-utils, rtl-sdr, python3-spidev, "
            "python3-smbus | python3-smbus2, python3-libgpiod, python3-cryptography, usb-modeswitch")
 WIFI_FIRMWARE = ("firmware-realtek", "firmware-mediatek", "firmware-atheros")
