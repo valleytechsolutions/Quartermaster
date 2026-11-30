@@ -529,6 +529,8 @@ class App:
                 self.tests[service] = (outcome.state, outcome.detail)
             except Exception:
                 self.tests[service] = (uploads.RETRY, "The key could not be checked")
+            if self.tests[service][0] == uploads.DONE:
+                self.uploader.unblock(service)
             self.call_soon(self.keys_checked)
         self.tests[service] = ("busy", "Checking with %s…" % accounts.SERVICE_NAMES[service])
         self.dirty = True
@@ -637,9 +639,16 @@ class App:
 
         def ignored(items):
             self.call_soon(lambda: self.change("ignore", list(items)))
+
+        def tested(service, saved):
+            outcome = self.tester(service, saved)
+            if outcome.state == uploads.DONE:
+                self.uploader.unblock(service)
+                self.uploader.kick()
+            return outcome
         return self.setup_class(self.logs_dir, self.cfg, self.accounts_path, on_keys=changed, on_ignore=ignored,
-                                on_upload=lambda: self.call_soon(self.upload_now), marks=self.uploader.marks,
-                                diy=bool(self.square))
+                                on_upload=lambda: self.call_soon(self.upload_now), tester=tested,
+                                marks=self.uploader.marks, diy=bool(self.square))
 
     def sky_open(self):
         """The aircraft viewer's session, started when its screen opens."""
