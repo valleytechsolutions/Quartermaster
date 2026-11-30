@@ -8,14 +8,16 @@ import stat
 import subprocess
 import threading
 import time
+import types
 
 import pytest
 
-from quartermaster import engine, wigle
+from quartermaster import engine, gnss, hardware, wigle
 from quartermaster.engine import Wardrive
+from quartermaster.gnss import GPS
 from quartermaster.wifi import parse_iw_scan
-from tests.fakes import NO_FIX, QuietFleet, cards, networks, on_a_card
-from tests.test_core import SCAN, FIX, NOW
+from tests.fakes import NO_FIX, Clock, QuietFleet, cards, networks, on_a_card
+from tests.test_core import NO_COUNTRY, NO_RMC_FIX, PHY, SCAN, FIX, NOW, gga, one_radio, rmc
 
 
 class FakeGPS:
@@ -98,6 +100,18 @@ def test_no_fix_means_no_rows_and_no_file(tmp_path):
     assert list((tmp_path / "logs").iterdir()) == []
     status = drive.status()
     assert status["waiting_for_fix"] and status["elapsed"] == 0 and status["log"] == ""
+
+
+def test_a_wardrive_start_asks_iw_again_so_a_wifi_country_set_since_counts(tmp_path, monkeypatch):
+    _, asked, said = one_radio(tmp_path, monkeypatch)
+    said[0] = NO_COUNTRY
+    assert hardware.wifi_adapters()[0]["bands"] == ["2.4", "5"]
+    said[0] = PHY
+    drive = Wardrive(dict(TRACK), FakeGPS(FIX), root=tmp_path, fleet=QuietFleet, clock=lambda: NOW)
+    drive.start()
+    assert [a["bands"] for a in drive.adapters] == [a["bands"] for a in drive._scanning] == [["2.4", "5", "6"]]
+    assert len(asked) == 2
+    drive.stop()
 
 
 class Alerts:
@@ -191,6 +205,73 @@ def test_a_fix_lost_during_the_drive_pauses_logging_but_not_the_timer_or_the_cou
     assert not status["waiting_for_fix"] and drive._started == started and status["elapsed"] > 0
     assert status["wifi"] == 5 and status["rows"] == 3 and drive.skipped_no_fix == 5
     drive.stop()
+
+
+def test_rows_take_the_gps_time_and_height_whichever_sentence_came_last(tmp_path):
+    gps = GPS()
+    gps.update(rmc("210000"))
+    drive = Wardrive(dict(TRACK), gps, root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet,
+                     clock=lambda: NOW - 3 * 86400)
+    drive.start()
+    heard = networks(2)
+    gps.update(gga("210000"))
+    drive._wifi_sink(heard[:1], ADAPTERS[0])
+    gps.update(gga("210001"))
+    gps.update(rmc("210001"))
+    drive._wifi_sink(heard[1:], ADAPTERS[0])
+    drive.stop()
+    rows = rows_of(drive.log_path)
+    assert [(row[3], row[9]) for row in rows] == [("2026-11-29 21:00:00", "12.5"), ("2026-11-29 21:00:01", "12.5")]
+    assert drive.log_path.name == "quartermaster_20261129-210000.wigle.csv"
+
+
+def test_a_drive_that_waits_for_the_first_fix_logs_it_with_the_gps_time(tmp_path):
+    gps = GPS()
+    drive = Wardrive(dict(TRACK), gps, root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet,
+                     clock=lambda: NOW - 3 * 86400)
+    drive.start()
+    heard = networks(1)
+    gps.update(NO_RMC_FIX)
+    gps.update(gga("210000"))
+    drive._wifi_sink(heard, ADAPTERS[0])
+    assert drive.waiting and drive.log_path is None
+    gps.update(rmc("210000"))
+    drive._wifi_sink(heard, ADAPTERS[0])
+    drive.stop()
+    assert [(row[3], row[9]) for row in rows_of(drive.log_path)] == [("2026-11-29 21:00:00", "12.5")]
+    assert drive.log_path.name == "quartermaster_20261129-210000.wigle.csv"
+
+
+def test_every_field_of_every_row_is_right_with_a_1_hz_stream_of_rmc_and_gga_in_either_order(tmp_path, monkeypatch):
+    clock = Clock(1000.0)
+    monkeypatch.setattr(gnss, "time", types.SimpleNamespace(monotonic=clock))
+    for burst in ((("RMC", 0.1), ("GGA", 0.3)), (("GGA", 0.1), ("RMC", 0.6))):
+        gps, heard, expected, height = GPS(), iter(networks(20, seed=5)), [], None
+        drive = Wardrive(dict(TRACK), gps, root=tmp_path / burst[0][0], adapters=ADAPTERS, fleet=QuietFleet,
+                         clock=lambda: NOW - 3 * 86400)
+        for second in range(5):
+            minutes, alt = "%08.5f" % (4.683 + second / 100), "%.1f" % (12.5 + second)
+            for kind, offset in burst:
+                clock.now = 1000.0 + second + offset
+                if kind == "RMC":
+                    gps.update(rmc("2100%02d" % second, lat="25" + minutes))
+                else:
+                    gps.update(gga("2100%02d" % second, alt=alt, lat="25" + minutes))
+                    height = alt
+                if second == 0:
+                    continue
+                if drive.state != "running":
+                    drive.start()
+                net = next(heard)
+                clock.now += 0.05
+                drive._wifi_sink([net], ADAPTERS[0])
+                expected.append([net["bssid"].lower(), net["ssid"], net["capabilities"],
+                                 "2026-11-29 21:00:%02d" % second, str(net["channel"]), str(net["frequency"]),
+                                 str(net["rssi"]), "%.7f" % (25 + float(minutes) / 60), "-77.3431200", height, "4.0",
+                                 "", "", "WIFI"])
+        drive.stop()
+        assert rows_of(drive.log_path) == expected and len(expected) == 8
+        assert drive.log_path.name == "quartermaster_20261129-210001.wigle.csv"
 
 
 def test_bluetooth_heard_while_waiting_is_logged_once_heard_again_with_the_fix(tmp_path):

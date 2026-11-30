@@ -89,8 +89,9 @@ class Recon:
         try:
             directory = self.root / "recon"
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            self._hotplug = self.adapters is None
-            if self.adapters is None:
+            self._hotplug = self._hotplug or self.adapters is None
+            if self._hotplug:
+                hardware.forget_radios()
                 self.adapters = hardware.wifi_adapters()
             self.errors.clear()
             self.devices.clear()
