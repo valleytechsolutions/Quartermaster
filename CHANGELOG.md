@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1
+
+- **Lighter on the battery.** The GPS is now read in one go instead of one character at a time, and the position sentences are picked out before anything else is worked out. Reading a GPS takes about 70% less processor time than in 1.3.0 (measured on a CardputerZero with a 1 Hz receiver), whether a menu is open or a wardrive runs. The positions are the same.
+- The Hardware check asks the Wi-Fi adapters what they can do once, when they are plugged in, instead of every five seconds.
+- `quartermaster` started from a terminal, for example `quartermaster --probe`, now finds the Wi-Fi tools in /usr/sbin. Before, it listed no bands for any adapter and a wardrive started that way could not scan. Started from the menu it always worked.
+- The whole test suite now passes on a real CardputerZero too, not only on GitHub's test machines. Two tests failed there before: one counted the board's own rtl_adsb as one the test set up, and one read the error note a moment before it was written.
+
 ## 1.3.0
 
 - New: **ESP32-C3, ESP32-C6 and ESP32-S3 nodes**, next to the ESP32-C5. They scan 2.4 GHz Wi-Fi and Bluetooth LE. Quartermaster gives them the 2.4 GHz channels, so the C5s are free for the many 5 GHz channels, and a C5 only takes 2.4 GHz channels as well when that finishes a sweep sooner. Any mix of chips works, plugged in or wireless.

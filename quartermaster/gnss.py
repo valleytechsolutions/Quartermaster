@@ -5,8 +5,10 @@ checksum-valid NMEA sentence.
 """
 
 from datetime import datetime, timezone
+from functools import reduce
 import json
 import math
+from operator import xor
 import re
 import socket
 import threading
@@ -17,7 +19,36 @@ from . import faults, hardware
 UART_BAUDS = (115200, 9600, 38400, 460800)
 STALE_SECONDS = 10
 WAKE_SECONDS = 1.5
+LINE_MAX = 129
+CHUNK_MAX = 4096
 _USB_PORT = re.compile(r"tty(USB|ACM)\d+$")
+_FIXES = (b"GGA", b"RMC")
+
+
+class LineReader:
+    """NMEA lines from a serial port, at most LINE_MAX bytes each.
+
+    pyserial's read_until() asks the port for one byte per system call. The receiver talks all the time, so
+    this reads what is waiting in one go and splits it into lines instead. An empty line means the port's
+    timeout passed with nothing new; a part line stays here until the rest of it arrives."""
+
+    def __init__(self, port):
+        self.port, self.buffer = port, b""
+
+    def line(self):
+        while True:
+            end = self.buffer.find(b"\n", 0, LINE_MAX)
+            if end >= 0:
+                line, self.buffer = self.buffer[:end + 1], self.buffer[end + 1:]
+                return line
+            if len(self.buffer) >= LINE_MAX:
+                line, self.buffer = self.buffer[:LINE_MAX], self.buffer[LINE_MAX:]
+                return line
+            waiting = getattr(self.port, "in_waiting", 0) or 0
+            chunk = self.port.read(min(max(1, waiting), CHUNK_MAX))
+            if not chunk:
+                return b""
+            self.buffer += chunk
 
 
 def _coordinate(value, hemisphere, degrees):
@@ -34,15 +65,13 @@ def _coordinate(value, hemisphere, degrees):
 
 def nmea_fix(line):
     """Return a gpsd-style report for checksum-valid GGA/RMC sentences, else None."""
-    if not line or len(line) > 128 or not line.startswith(b"$"):
+    # Only GGA and RMC carry a fix: the satellite lists a receiver sends between them are dropped unread.
+    if not line or len(line) > 128 or not line.startswith(b"$") or line[3:6] not in _FIXES:
         return None
     body, sep, expected = line[1:].rstrip(b"\r\n").partition(b"*")
     if not sep or not re.fullmatch(b"[0-9a-fA-F]{2}", expected):
         return None
-    checksum = 0
-    for byte in body:
-        checksum ^= byte
-    if checksum != int(expected, 16):
+    if reduce(xor, body, 0) != int(expected, 16):
         return None
     try:
         fields = body.decode("ascii").split(",")
@@ -280,8 +309,9 @@ class GPS:
                 with serial.Serial(path, baud, timeout=0.5, exclusive=True) as port:
                     valid_until = time.monotonic() + 3
                     seen = False
+                    lines = LineReader(port)
                     while not stopped.is_set() and self.mode == mode:
-                        report = nmea_fix(port.read_until(b"\n", size=129))
+                        report = nmea_fix(lines.line())
                         if report is not None:
                             if not seen:
                                 hardware.mark_port(path, "gps")

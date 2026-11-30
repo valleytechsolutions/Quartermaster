@@ -38,6 +38,14 @@ def noted(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_remembered_radios():
+    """What iw said about a radio is kept between Hardware checks; each test starts without it."""
+    hardware._phy_info.clear()
+    yield
+    hardware._phy_info.clear()
+
+
+@pytest.fixture(autouse=True)
 def free_radios():
     yield
     radios.release("wardrive")

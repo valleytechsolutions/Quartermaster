@@ -19,6 +19,11 @@ def main(argv=None):
     parser.add_argument("--version", action="store_true", help="print the version, then exit")
     args = parser.parse_args(argv)
     os.umask(0o077)
+    # iw and the other radio tools live in /usr/sbin. The launcher's PATH has it, but a login shell's PATH on
+    # Raspberry Pi OS does not, and without it a `quartermaster` started from a terminal finds no Wi-Fi bands
+    # and cannot scan.
+    path = [d for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep) if d]
+    os.environ["PATH"] = os.pathsep.join(path + [d for d in ("/usr/sbin", "/sbin") if d not in path])
 
     from . import __version__, config, hardware, lora
     if args.version:

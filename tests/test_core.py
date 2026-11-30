@@ -351,3 +351,88 @@ def test_with_extremes_moving_or_a_sighting_too_weak_to_trust_does_not_hold_back
     heard = [(-60, far), (-90, far), (-62, FIX)]
     why = [t.observe(WIFI, "CC", rssi, NOW + i, fix)[2] for i, (rssi, fix) in enumerate(heard)]
     assert why == ["new", None, "weaker"]
+
+
+class ChattyPort:
+    """A receiver that has a lot waiting, read the way a pyserial port is."""
+
+    def __init__(self, data):
+        self.data, self.reads = bytearray(data), []
+
+    @property
+    def in_waiting(self):
+        return len(self.data)
+
+    def read(self, size=1):
+        part = bytes(self.data[:size])
+        del self.data[:size]
+        self.reads.append(size)
+        return part
+
+
+def test_gps_lines_are_read_in_one_go_not_one_byte_at_a_time():
+    gga = b"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n"
+    gsv = b"$GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00*74\r\n"
+    port = ChattyPort(gsv + gga + gsv + b"$GPRMC,1235")
+    lines = gnss.LineReader(port)
+    assert [lines.line() for _ in range(3)] == [gsv, gga, gsv]
+    assert len(port.reads) == 1                      # everything that was waiting came in one read
+    assert lines.line() == b""                       # a part line waits for the rest of it
+    port.data += b"19,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n"
+    assert lines.line().startswith(b"$GPRMC,123519,A") and lines.line() == b""
+
+
+def test_gps_lines_never_grow_past_the_longest_nmea_sentence():
+    port = ChattyPort(b"x" * 300 + b"\n")
+    lines = gnss.LineReader(port)
+    parts = [lines.line() for _ in range(3)]
+    assert [len(p) for p in parts] == [gnss.LINE_MAX, gnss.LINE_MAX, 300 - 2 * gnss.LINE_MAX + 1]
+    assert nmea_fix(parts[0]) is None
+
+
+def test_satellite_lists_are_dropped_before_their_checksum_is_worked_out():
+    gsv = b"$GPGSV,3,1,11,03,03,111,00,04,15,270,00,06,01,010,00,13,06,292,00*74\r\n"
+    assert nmea_fix(gsv) is None
+    assert nmea_fix(b"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48\r\n") is None
+    assert nmea_fix(b"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n") is not None
+
+
+def test_what_iw_says_about_a_radio_is_asked_once_while_it_stays_plugged_in(tmp_path, monkeypatch):
+    base = tmp_path / "net" / "wlan1"
+    (base / "phy80211").mkdir(parents=True)
+    (base / "phy80211" / "name").write_text("phy4\n")
+    asked = []
+
+    class Result:
+        returncode, stdout = 0, PHY
+
+    def run(args, **_):
+        asked.append(args)
+        return Result()
+    monkeypatch.setattr(hardware.subprocess, "run", run)
+    monkeypatch.setattr(hardware.shutil, "which", lambda name: "/usr/sbin/" + name)
+    first = hardware.wifi_adapters(tmp_path / "net", runner=run)
+    first[0]["bands"].append("60")                   # a caller changing its copy changes nothing kept
+    second = hardware.wifi_adapters(tmp_path / "net", runner=run)
+    assert len(asked) == 1 and second[0]["bands"] == ["2.4", "5", "6"] and second[0]["monitor"]
+    (base / "phy80211" / "name").write_text("phy5\n")    # plugged in again: a new phy, asked again
+    assert hardware.wifi_adapters(tmp_path / "net", runner=run)[0]["bands"] == ["2.4", "5", "6"]
+    assert len(asked) == 2
+    other = []
+
+    def test_runner(args, **_):
+        other.append(args)
+        return Result()
+    hardware.wifi_adapters(tmp_path / "net", runner=test_runner)
+    hardware.wifi_adapters(tmp_path / "net", runner=test_runner)
+    assert len(other) == 2                           # a runner a caller passes in is always asked
+
+
+def test_a_terminal_start_finds_the_radio_tools_in_sbin(monkeypatch):
+    from quartermaster import __main__ as entry
+    monkeypatch.setenv("PATH", "/usr/local/bin:/usr/bin::/bin")
+    assert entry.main(["--version"]) == 0
+    assert entry.os.environ["PATH"] == "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+    monkeypatch.setenv("PATH", "/usr/sbin:/usr/bin")
+    entry.main(["--version"])
+    assert entry.os.environ["PATH"] == "/usr/sbin:/usr/bin:/sbin"
