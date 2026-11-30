@@ -1221,6 +1221,70 @@ def test_a_part_is_finished_away_from_the_scanners_so_that_none_waits_for_it(tmp
     assert {int(row["LogRows"]) for row in summary_of(first)} == {1}
 
 
+def test_logged_never_drops_when_a_part_ends_in_the_middle_of_the_rows_it_is_given(tmp_path, monkeypatch):
+    drive, clock = closest_and_furthest(tmp_path)
+    heard = networks(300)
+    for rssi in (-60, -62):
+        drive._wifi_sink([dict(net, rssi=rssi) for net in heard], ADAPTERS[0])
+        clock[0] += 1
+    monkeypatch.setattr(engine, "ROTATE_BYTES", drive.writer.size * 3 // 2)
+    first, logged = drive.log_path, [drive.status()["rows"]]
+    drive._flush_extremes()
+    logged.append(drive.status()["rows"])
+    drive._parts.join()
+    logged.append(drive.status()["rows"])
+    drive.stop()
+    logged.append(drive.status()["rows"])
+    assert logged == [300, 600, 600, 600] == [300] + [len(whole(first))] * 3 and drive.log_paths == [first]
+
+
+def test_logged_never_drops_for_a_row_counted_while_another_scan_ends_the_part(tmp_path, monkeypatch):
+    drive, clock = closest_and_furthest(tmp_path)
+    heard = networks(51)
+    drive._wifi_sink(heard[:49], ADAPTERS[0])
+    monkeypatch.setattr(engine, "ROTATE_BYTES", drive.writer.size + 10)
+    ends_to, other = drive._ends_to, threading.Thread(target=drive._wifi_sink, args=(heard[50:], ADAPTERS[0]))
+
+    def ends_meanwhile(writer):
+        other.start()
+        other.join(0.3)
+        ends_to(writer)
+    monkeypatch.setattr(drive, "_ends_to", ends_meanwhile)
+    drive._wifi_sink(heard[49:50], ADAPTERS[0])
+    other.join()
+    logged = [drive.status()["rows"]]
+    drive._parts.join()
+    logged.append(drive.status()["rows"])
+    drive.stop()
+    logged.append(drive.status()["rows"])
+    assert logged == [51, 51, 51] == [sum(len(whole(path)) for path in drive.log_paths)] * 3
+
+
+def test_logged_read_while_a_part_ends_and_while_it_is_counted_never_drops(tmp_path, monkeypatch):
+    drive, clock = closest_and_furthest(tmp_path)
+    heard = networks(41)
+    drive._wifi_sink(heard[:40], ADAPTERS[0])
+    tracker, first, logged = drive.tracker, drive.log_path, [drive.status()["rows"]]
+    reset_part, add_rows = tracker.reset_part, tracker.add_rows
+
+    def read_then_reset():
+        logged.append(drive.status()["rows"])
+        return reset_part()
+
+    def read_then_add(counts):
+        logged.append(drive.status()["rows"])
+        add_rows(counts)
+    with monkeypatch.context() as patch:
+        patch.setattr(engine, "ROTATE_BYTES", drive.writer.size + 10)
+        patch.setattr(tracker, "reset_part", read_then_reset)
+        patch.setattr(tracker, "add_rows", read_then_add)
+        drive._wifi_sink(heard[40:], ADAPTERS[0])
+        drive._parts.join()
+    logged.append(drive.status()["rows"])
+    drive.stop()
+    assert logged == [40, 41, 41, 41] == [40] + [len(whole(first))] * 3
+
+
 def test_with_closest_and_furthest_fewer_devices_are_kept_in_memory(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "MAX_TRACKED_EXTREMES", 10)
     drive, clock = closest_and_furthest(tmp_path)
@@ -1230,6 +1294,22 @@ def test_with_closest_and_furthest_fewer_devices_are_kept_in_memory(tmp_path, mo
     assert len(drive.tracker.devices) == 8
     drive.stop()
     assert len(summary_of(drive.log_path)) == 20 and drive.rows == 20
+
+
+def test_a_device_let_go_from_memory_and_heard_again_in_the_same_part_never_lowers_logged(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "MAX_TRACKED_EXTREMES", 10)
+    drive, clock = closest_and_furthest(tmp_path)
+    heard = networks(20)
+    for rssi in (-60, -70):
+        drive._wifi_sink([dict(net, rssi=rssi) for net in heard], ADAPTERS[0])
+    clock[0] += 600
+    drive._tidy()
+    assert len(drive.tracker.devices) == 8
+    for rssi in (-65, -75, -50):
+        drive._wifi_sink([dict(net, rssi=rssi) for net in heard], ADAPTERS[0])
+    live = drive.status()["rows"]
+    drive.stop()
+    assert live == drive.status()["rows"] == len(whole(drive.log_path)) == 40
 
 
 def test_a_journal_left_by_a_power_cut_is_finished_at_the_next_start(tmp_path):
@@ -1598,6 +1678,50 @@ def test_a_node_line_heard_late_is_placed_where_and_when_it_was_heard(tmp_path):
     assert rows[("03", "-60")][10] == "54.5"
 
 
+class Moving:
+    """A GPS going north at 20 m/s with a fix a second, read 12 times a second as the screen and the scans do."""
+
+    def __init__(self):
+        self.second = self.reads = 0
+
+    @staticmethod
+    def latitude(second):
+        return 25 + second * 20 / 111320
+
+    def snapshot(self):
+        self.reads += 1
+        return dict(FIX, latitude=self.latitude(self.second), speed=20.0, hdop=0.8, age_seconds=self.reads % 12 / 12,
+                    utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW + self.second)))
+
+
+def test_the_fix_history_holds_one_fix_per_gps_fix_so_a_line_10_s_late_is_placed_where_it_was_heard(tmp_path):
+    gps = Moving()
+    drive = Wardrive({"ble": False}, gps, root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet, clock=lambda: NOW)
+    drive.start()
+    for second in range(30):
+        gps.second = second
+        for _ in range(12):
+            drive._position()
+    assert [int(epoch - NOW) for epoch, _ in drive._fixes] == list(range(30))
+    when, place = drive._placed({"lag": 10.0}, NOW + 29, drive._position()[2])
+    assert (when, place["latitude"], wigle.accuracy_m(place)) == (NOW + 19, gps.latitude(19), 4.0)
+    drive.stop()
+
+
+def test_a_late_line_is_placed_while_another_thread_adds_a_fix(tmp_path):
+    drive, clock = closest_and_furthest(tmp_path)
+
+    class Busy(float):
+        """The time of a fix, read just as another thread adds the next fix."""
+
+        def __sub__(self, other):
+            drive._fixes.append((NOW + 40.0, dict(FIX, latitude=26.0)))
+            return float(self) - other
+    drive._fixes.extend((Busy(NOW + second), dict(FIX)) for second in range(engine.FIX_HISTORY))
+    when, place = drive._placed({"lag": 3.0}, NOW + 30.0, dict(FIX))
+    assert (when, place["latitude"]) == (NOW + 27.0, FIX["latitude"])
+
+
 def test_what_a_node_heard_before_the_first_fix_is_left_out_when_it_arrives_after(tmp_path):
     clock = [NOW]
     gps = FakeGPS({"valid": False})
@@ -1785,6 +1909,15 @@ def test_a_summary_line_of_a_device_caught_between_two_sightings_is_still_writte
     assert row[0] == "aa:bb:cc:dd:ee:01" and row[-8:] == [""] * 8
     device.part = Ends()
     assert tracker.log_rows(device) == 0
+
+
+def test_summary_times_are_the_same_with_the_second_cached():
+    import random
+    rnd = random.Random(27)
+    assert [engine._utc(epoch) for epoch in (1795000000, 1795000000.999, 1795000001.5, 0, None)] == [
+        "2026-11-18 11:06:40", "2026-11-18 11:06:40", "2026-11-18 11:06:41", "", ""]
+    for epoch in [rnd.uniform(1704067200, 1893456000) for _ in range(20000)]:
+        assert engine._utc(epoch) == time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(epoch)), epoch
 
 
 def test_a_checkpoint_saves_the_aircraft_and_the_mesh_nodes_too(tmp_path, monkeypatch, noted):

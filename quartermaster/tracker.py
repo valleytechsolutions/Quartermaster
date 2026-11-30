@@ -114,6 +114,7 @@ class Tracker:
         self.extremes = extremes
         self.kept = 0                      # rows the open part of the log keeps, with extremes
         self._parted = []                  # devices with a part
+        self._gone = {}
         self._fresh = {}                   # devices whose ends changed since take_extremes last looked
         self.relog_seconds = relog_seconds
         self.relog_meters = relog_meters
@@ -139,6 +140,9 @@ class Tracker:
             new = device is None
             if new:
                 device = Device(kind, mac, now, self.made)
+                device.part = self._gone.pop(key, None)
+                if device.part is not None:
+                    self._parted.append(device)
                 self.made += 1
                 self.counts[kind] = self.counts.get(kind, 0) + 1
                 band = fields.get("band")
@@ -243,7 +247,7 @@ class Tracker:
         with self.lock:
             for device in self._parted:
                 device.part = None
-            kept, self._parted, self.kept = self.kept, [], 0
+            kept, self._parted, self._gone, self.kept = self.kept, [], {}, 0
             return kept
 
     def add_rows(self, counts):
@@ -325,7 +329,8 @@ class Tracker:
                     break
                 if device.best is None or device.ignored or self._done(device):
                     gone.append(key)
-            gone = [self.devices.pop(key) for key in gone]
+            keys, gone = gone, [self.devices.pop(key) for key in gone]
+            self._gone.update((key, device.part) for key, device in zip(keys, gone) if device.part is not None)
             for key in [key for key in self._fresh if key not in self.devices]:
                 del self._fresh[key]
         return gone
