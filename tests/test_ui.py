@@ -438,6 +438,45 @@ def test_a_stalled_adapter_is_told_once_at_wardrive_start(tmp_path, drawn):
     assert "not starting" not in app.toast_text
 
 
+def test_a_stalled_adapter_with_a_long_name_fits_its_line_and_its_toast(tmp_path, monkeypatch, drawn):
+    axml, netgear = hardware.USB_ADAPTERS["0e8d:7961"], hardware.USB_ADAPTERS["0846:9060"]
+    stalled = {"usb_id": "0e8d:7961", "label": axml, "port": "1-1.2"}
+    app = make_app(tmp_path / "long", hw=Hardware(stalled=[stalled]))
+    press(app, "W")
+    lines = screen_text(app, drawn).split("\n")
+    assert "MT7921AU tri-band is not starting. See Hardware." in lines
+    assert not [line for line in lines if "not starting" in line and line.endswith("…")]
+    app.stop_wardrive()
+    app = make_app(tmp_path / "fits", hw=Hardware(stalled=[dict(stalled, label=netgear)]))
+    press(app, "W")
+    assert "Netgear A8000 (MT7921AU tri-band) is not starting. See Hardware." in screen_text(app, drawn).split("\n")
+    app.stop_wardrive()
+
+    class Busy(Fleet):
+        def status(self):
+            found = super().status()
+            found[0]["error"] = "Device or resource busy"
+            return found
+    for profile in ("cardputer", "st7735-128", "st7789-240"):
+        if profile != "cardputer":
+            size = int(profile.rsplit("-", 1)[1])
+            for name, value in (("profile", profile), ("width", size), ("height", size)):
+                monkeypatch.setattr(Display, name, value, raising=False)
+        root = tmp_path / profile
+        app = make_app(root, hw=Hardware(stalled=[stalled]))
+        app.wardrive_factory = lambda c, g, root=root: Wardrive(c, g, root=root, adapters=ADAPTERS, ble=NoBle(),
+                                                                fleet=Busy, clock=lambda: NOW)
+        assert app.start_wardrive()
+        assert screens.Wardrive.warning(app, app.drive.status()) == ("wlan1: Device or resource busy", gfx.AMBER)
+        if app.square is None:
+            assert app.toast_text == "MT7921AU tri-band is not starting. See Hardware"
+            assert app.toast_text in screen_text(app, drawn).split("\n")
+        else:
+            assert app.toast_text == "%s is not starting. See Hardware" % axml
+            assert len(gfx.Canvas().wrap(app.toast_text, app.square.size - 10, app.square.small)) <= 3
+        app.stop_wardrive()
+
+
 def test_wardrive_without_gps_says_why_nothing_is_logged(tmp_path, drawn):
     stalled = [{"usb_id": "0e8d:7961", "label": "MT7921AU tri-band", "port": "1-1.2"}]
     app = make_app(tmp_path, fix=NO_FIX, hw=Hardware(stalled=stalled))
@@ -1652,6 +1691,60 @@ def hardware_text(app, drawn):
     return screen_text(app, drawn)
 
 
+def card_titles(app, monkeypatch):
+    """The title of every card of the Hardware screen as it is drawn, scrolling through them all."""
+    found, put = [], gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        if f == gfx.font("bold", 10) and xy[0] == 37:
+            found.append(text)
+        return put(canvas, xy, text, f, fill, anchor)
+    with monkeypatch.context() as patch:
+        patch.setattr(gfx.Canvas, "put", record)
+        for top in range(len(app.screen.cards(app))):
+            app.screen.top = top
+            app.compose()
+    return found
+
+
+def test_long_adapter_names_keep_their_card_titles_whole(tmp_path, monkeypatch):
+    axml, ach = hardware.USB_ADAPTERS["0e8d:7961"], hardware.USB_ADAPTERS["0bda:8812"]
+    app = make_app(tmp_path, hw=Hardware(adapters=[dict(ADAPTERS[0], label=axml)] + ADAPTERS[1:]))
+    app.open("Hardware")
+    titles = card_titles(app, monkeypatch)
+    assert "wlan1  MT7921AU tri-band" in titles and "wlan2  RTL8812AU dual-band" in titles
+    assert "wlan0  Broadcom (built-in)" in titles and not [title for title in titles if title.endswith("…")]
+    assert "wlan1  " + axml in [card["title"] for card in app.screen.cards(app)]
+    app.start_wardrive()
+    real = app.drive.status
+
+    def status():
+        found = real()
+        power = dict(found.get("power") or {},
+                     revive={"1-1.4": {"label": ach, "tries": 3, "needs_power": True, "stalled": True}})
+        return dict(found, power=power, deep={"state": "ready", "monitor": {"interface": "qmmon0", "label": axml,
+                                                                             "original": "wlan1"}})
+    monkeypatch.setattr(app.drive, "status", status)
+    app.open("Hardware")
+    titles = card_titles(app, monkeypatch)
+    assert "qmmon0  MT7921AU tri-band" in titles and "RTL8812AU dual-band needs power" in titles
+    assert not [title for title in titles if title.endswith("…")]
+    cards = [card["title"] for card in app.screen.cards(app)]
+    assert "qmmon0  " + axml in cards and ach + " needs power" in cards
+    monkeypatch.setattr(app.drive, "status", real)
+    app.stop_wardrive()
+
+
+def test_the_helper_missing_words_fit_the_deep_scan_card(tmp_path, monkeypatch):
+    from quartermaster import radio_helper
+    app = make_app(tmp_path, deep_scan=True)
+    app.open("Hardware")
+    cards = app.screen.cards(app)
+    app.screen.top = next(i for i, card in enumerate(cards) if card["tag"] == "DEEP")
+    found = placed(app, monkeypatch)
+    assert radio_helper.WORDS["missing"] in found and found[radio_helper.WORDS["missing"]][1] == gfx.AMBER
+
+
 def test_the_hardware_screen_says_how_the_aircraft_radio_is(tmp_path, drawn):
     from tests.fakes import SkyHardware
     title = "Radio for aircraft (RTL-SDR)"
@@ -2121,6 +2214,44 @@ def test_a_full_counter_row_still_shows_the_mesh_count_and_a_stopped_cap_is_said
     full.update(aircraft=None, mesh=None)
     assert "3 radios + 2 nodes" in placed(app, monkeypatch)
     monkeypatch.setattr(app.drive, "status", real)
+    press(app, "ENTER", "ENTER")
+
+
+def test_the_radios_count_never_runs_into_the_pills(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    press(app, "W")
+    real = app.drive.status
+    crowded = dict(bands={"2.4": 4321, "5": 2345, "6": 123}, watch={"alerts": 12, "urgent": False, "speaker": True},
+                   deep={"monitor": {"interface": "qmmon0"}, "counts": {"flock": 12},
+                         "listeners": [{"interface": "qmmon0"}, {"interface": "qmmon1"}]},
+                   adapters=[{"interface": "wlan1"}, {"interface": "wlan2"}, {"interface": "node1", "method": "node"}])
+
+    def row(**changes):
+        """Where the last pill ends, and where each text right of it is drawn and starts."""
+        ends, found, pill, put = [], {}, gfx.Canvas.pill, gfx.Canvas.put
+
+        def record_pill(canvas, x, y, text, *args, **kwargs):
+            width = pill(canvas, x, y, text, *args, **kwargs)
+            ends.append(x + width)
+            return width
+
+        def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+            if anchor == "ra":
+                found[text] = (xy, xy[0] - canvas.text_width(text, f))
+            return put(canvas, xy, text, f, fill, anchor)
+        with monkeypatch.context() as patch:
+            patch.setattr(app.drive, "status", lambda: dict(real(), **changes))
+            patch.setattr(gfx.Canvas, "pill", record_pill)
+            patch.setattr(gfx.Canvas, "put", record)
+            app.compose()
+        return max(ends), found
+    end, found = row(**crowded)
+    assert "2 radios + 1 node" not in found and found["3 radios"][1] >= end + 6
+    end, found = row(**dict(crowded, bands={"2.4": 12345, "5": 6789, "6": 3210}, watch=dict(crowded["watch"],
+                                                                                          alerts=123)))
+    assert end > gfx.W - 40 and not [text for text in found if "radio" in text or "node" in text]
+    end, found = row()
+    assert found["3 radios"][0] == (gfx.W - 4, screens.TOP + 46) and found["3 radios"][1] >= end + 6
     press(app, "ENTER", "ENTER")
 
 

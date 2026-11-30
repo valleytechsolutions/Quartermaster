@@ -37,6 +37,7 @@ FLASH_WAIT = 60.0
 FINISH_WAIT = 30.0
 UPDATE_SECONDS = 15.0
 BISCUIT_ON = "Biscuit node mode is on. Stop it under Settings > Biscuit node first."
+BISCUIT_ON_SHORT = "Biscuit node mode is on. Stop it in Settings > Biscuit node."
 GONE = "The node is not plugged in any more. Plug it in again and retry."
 FLASH_LAST = "Battery almost empty. Closing once the board is flashed."
 BUSY = "Something else is using this board's port. Plug the board in again and retry."
@@ -663,7 +664,7 @@ class App:
 
     def start_wardrive(self, ask=True):
         if self.biscuit.running:
-            self.toast(BISCUIT_ON, AMBER, 4)
+            self.toast(BISCUIT_ON if self.square else BISCUIT_ON_SHORT, AMBER, 4)
             return False
         if self.wardriving:
             if not isinstance(self.screen, screens.Wardrive):
@@ -694,8 +695,11 @@ class App:
         self.home()
         self.push(screens.Wardrive(self))
         if self.hw.stalled:
-            text = "%s is not starting. See Hardware" % self.hw.stalled[0]["label"]
+            label = self.hw.stalled[0]["label"]
+            text = "%s is not starting. See Hardware" % label
             if not (screens.Wardrive.warning(self, drive.status()) or ("",))[0].startswith(text):
+                if not self.square and font("bold", 10).getlength(text) > W - 32:
+                    text = text.replace(label, label.split(" (")[0], 1)
                 self.toast(text, AMBER, 5)
         return True
 
@@ -801,7 +805,7 @@ class App:
 
     def start_recon(self):
         if self.biscuit.running:
-            return self.toast(BISCUIT_ON, AMBER, 4)
+            return self.toast(BISCUIT_ON if self.square else BISCUIT_ON_SHORT, AMBER, 4)
         self.recon.cfg = dict(self.cfg)
         try:
             self.recon.start()

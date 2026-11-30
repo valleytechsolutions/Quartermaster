@@ -105,7 +105,7 @@ Other helper messages:
 
 | Message | What to do |
 | --- | --- |
-| Radio helper not installed. Update Quartermaster from the AppStore. | The helper is missing. Install or update Quartermaster. |
+| Radio helper not installed. Update Quartermaster in the AppStore. | The helper is missing. Install or update Quartermaster. |
 | Radio helper failed: ... | Something went wrong. Restart the Cardputer. If it stays, report it with `errors.log` (see [Files and logs](files.md)). |
 | Starts with the next wardrive or Recon. | All is fine. |
 | The radio helper stopped. Scanning normally. | The wardrive goes on with normal scans. |

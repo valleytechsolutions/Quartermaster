@@ -87,6 +87,15 @@ def test_the_estimate_counts_the_unpowered_hub_the_port_the_sdr_and_the_node(tmp
     assert any("own battery" in detail and "wirelessly" in detail for _, detail, _ in cards)
 
 
+def test_the_crowded_hub_card_names_no_chip():
+    node = {"port": "1-1.1", "kind": "node", "ma": 150, "peak": 350, "powered": False}
+    hub = {"port": "1-1", "powered": False, "over": True, "nodes": 1, "ma": 1000, "peak": 1200, "children": ["1-1.1"]}
+    cards = powerguard.load_cards({"devices": [node], "hubs": {"1-1": hub}, "ma": 1000, "peak": 1200, "budget": 1200,
+                                   "over": False})
+    assert ("Node on the crowded hub", "Run the node on its own battery. It works wirelessly.", True) in cards
+    assert not [card for card in cards if "C5" in card[0] + card[1]]
+
+
 def test_a_hub_with_its_own_power_carries_its_devices_and_a_known_bus_powered_one_does_not(tmp_path):
     usb = tmp_path / "usb"
     device(usb, "1-1", "0424:2514", hub="e0")

@@ -34,8 +34,8 @@ def why_none(adapters):
     if not [a for a in adapters if a.get("usb")]:
         return "Plug in a 6 GHz USB adapter, such as an ALFA AWUS036AXM."
     if not six:
-        return ("No 6 GHz channels on the USB adapter. It needs a Wi-Fi 6E chip (MT7921AU or MT7925U) and a Wi-Fi "
-                "country that allows 6 GHz.")
+        return ("No 6 GHz channels on the USB adapter. It needs a Wi-Fi 6E chip (MT7921AU or MT7925U) and a country "
+                "that allows 6 GHz.")
     return "The 6 GHz adapter is in use for a network. Disconnect it first."
 
 

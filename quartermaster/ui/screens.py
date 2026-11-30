@@ -515,9 +515,10 @@ class Wardrive(Screen):
                   if count]
         radios = " + ".join(radios) or "0 radios"
         needed = sum(int(c.text_width(text, small)) + 8 for text, _ in extra)
-        if extra and W - 12 - int(c.text_width(radios, small)) - needed + 8 < x + 2:
+        if W - 12 - int(c.text_width(radios, small)) - needed + 8 < x + 2:
             radios = plural(len(s["adapters"]), "radio")
-        c.text_right(W - 4, y + 1, radios, small, MUTED)
+        if W - 4 - int(c.text_width(radios, small)) >= x + 2:
+            c.text_right(W - 4, y + 1, radios, small, MUTED)
         right = W - 12 - int(c.text_width(radios, small))
         for text, fine in extra:
             if right - c.text_width(text, small) < x + 2:
@@ -533,7 +534,11 @@ class Wardrive(Screen):
                 y = self.BANNER_Y + BANNER_H + 3
         warning = self.warning(app, s)
         if warning:
-            c.text((5, y - 1), warning[0], font("ui", 9), warning[1], width=W - 10)
+            text, f = warning[0], font("ui", 9)
+            if app.hw.stalled and c.text_width(text, f) > W - 10:
+                label = app.hw.stalled[0]["label"]
+                text = text.replace(label, label.split(" (")[0], 1)
+            c.text((5, y - 1), text, f, warning[1], width=W - 10)
             y += 12
         if waiting:
             c.text_center(W // 2, y + 4, "Radios are warming up. Nothing is counted yet.", font("ui", 9), MUTED)
@@ -974,7 +979,10 @@ class Hardware(Screen):
             y = TOP - 2 + i * 27
             c.rect((4, y, W - 9, y + 25), fill=SURFACE, outline=card.get("edge"), radius=5)
             c.tag(8, y + 2, card["tag"], card["color"], 25)
-            c.text((37, y + 1), card["title"], font("bold", 10), TEXT, width=W - 52)
+            title = card["title"]
+            if c.text_width(title, font("bold", 10)) > W - 52:
+                title = re.sub(r" \([^)]*\)", "", title, count=1)
+            c.text((37, y + 1), title, font("bold", 10), TEXT, width=W - 52)
             right = card.get("right") or ""
             if right:
                 c.text_right(W - 14, y + 14, right, font("ui", 8), MUTED)
