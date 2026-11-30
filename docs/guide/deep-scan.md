@@ -82,21 +82,21 @@ When Deep scan cannot run at all, a **DEEP** line says why, for example "Needs a
 
 ## The radio helper
 
-Listening, Direct scans, Radio tuning and resetting a stuck adapter need system rights that an app should not have. The install adds a small **radio helper** that does only those steps.
+Listening, Direct scans, Radio tuning, Biscuit node mode and resetting a stuck adapter need system rights that an app should not have. The install adds a small **radio helper** that does only those steps.
 
 What the install adds:
 
 - the helper itself, `quartermaster-radio` (a system service with a socket at `/run/quartermaster/radio.sock`),
 - a group called **quartermaster-radio**, with every normal user added to it, so your Quartermaster may talk to the helper,
 - a group called **quartermaster-usbreset**, which only the helper is in,
-- a rule that keeps some devices from going to sleep while plugged in: the 7 adapters that can listen (MT7921AU, MT7925U, MT7612U, MT7610U, RTL8812BU, RTL8811CU and AR9271), u-blox GPS receivers, and nodes plugged in by the ESP32-C5's own USB port. Other adapters, other GPS receivers and nodes on a USB-serial chip are not covered. The rule also lets the helper reset those 7 adapters, and no others.
+- a rule that keeps some devices from going to sleep while plugged in: the 7 adapters that can listen (MT7921AU, MT7925U, MT7612U, MT7610U, RTL8812BU, RTL8811CU and AR9271), u-blox GPS receivers, and nodes plugged in by the ESP32's own USB port. Other adapters, other GPS receivers and nodes on a USB-serial chip are not covered. The rule also lets the helper reset those 7 adapters, and no others.
 
 How it is kept safe:
 
-- It starts only when Quartermaster asks for it. Nothing listens until you turn on Deep scan and start a wardrive or Recon.
+- It starts only when Quartermaster asks for it. Nothing listens until you turn on Deep scan and start a wardrive or Recon, or start Biscuit node mode.
 - It runs as its own user without special rights, except the two network rights it needs and the quartermaster-usbreset group, which lets it reset the 7 known adapters after a brownout.
 - It answers only members of the quartermaster-radio group, and only a fixed list of commands.
-- It has no way to change the country or to send frames, and it never touches the built-in Wi-Fi.
+- It has no way to change the country. The only frames it sends are the messages of [Biscuit node](biscuit.md) mode to the Biscuit, on 2.4 GHz channel 6, while that mode runs. It never touches the built-in Wi-Fi.
 - It puts every adapter back when the wardrive stops, when the app closes or crashes, and when the helper itself stops.
 
 **Restart the Cardputer once after the first install**, so that your user joins the new group. Until then, Settings and the Hardware screen say "Restart the Cardputer once so the new permission applies."
