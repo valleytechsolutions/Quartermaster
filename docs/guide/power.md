@@ -49,7 +49,7 @@ Open the Hardware screen with **H**.
 - "USB power: about X of Y mA": everything fits. "Peaks to Z mA; radios start one by one" means start-up peaks would be too much together, so Quartermaster starts them one after another.
 - "Too many adapters for USB power": the estimate is over what the port gives. Use a powered USB hub.
 - "Unpowered hub: about X of 900 mA": an unpowered hub is over its limit.
-- "Node on the crowded hub. Run the C5 node on its own battery. It works wirelessly.": see [wireless nodes](nodes.md#wireless-nodes).
+- "Node on the crowded hub. Run the node on its own battery. It works wirelessly.": see [wireless nodes](nodes.md#wireless-nodes).
 - During a wardrive, one line sums it up, for example "Adapters: 4 active, est. 2.1 A, hub: unpowered". The hub part says **powered**, **unpowered** or **none** (no hub plugged in). Below it: "Estimate. Listening adapters draw less."
 
 ## Power guard

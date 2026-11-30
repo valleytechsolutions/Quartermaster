@@ -220,7 +220,7 @@ def load_cards(load, diy=False):
         cards.append(("Unpowered hub: about %s of %s mA" % (_ma(hub["ma"]), _ma(HUB_MA)),
                       "Use a powered USB hub for the adapters.", True))
         if hub["nodes"]:
-            cards.append(("Node on the crowded hub", "Run the C5 node on its own battery. It works wirelessly.",
+            cards.append(("Node on the crowded hub", "Run the node on its own battery. It works wirelessly.",
                           True))
     return cards
 
@@ -669,7 +669,7 @@ class PowerGuard:
                 continue
             if state["tries"] >= RESET_TRIES:
                 state["needs_power"] = True
-                self._tell("needs_power", WORDS["needs_power"] % state["label"][:22])
+                self._tell("needs_power", WORDS["needs_power"] % state["label"].split(" (")[0])
                 continue
             result = reset(port)
             if result is None:

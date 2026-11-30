@@ -38,7 +38,7 @@ PAGES = [("It is on the Cardputer screen right now.", "It is on the Pi's screen 
           "Could not reach the Pi. Is the setup screen still open?"),
          ("Too many wrong PINs. Close the setup screen on the Cardputer and open it again for a new PIN.",
           "Too many wrong PINs. Close the setup screen on the Pi and open it again for a new PIN.")]
-HELPER = [("Radio helper not installed. Update Quartermaster from the AppStore.",
+HELPER = [("Radio helper not installed. Update Quartermaster in the AppStore.",
            "Radio helper not found. Reinstall the Pi package from GitHub."),
           ("Restart the Cardputer once so the new permission applies.",
            "Restart the Pi once so the new permission applies.")]
