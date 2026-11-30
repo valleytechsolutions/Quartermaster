@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.3.0
+
+- New: **ESP32-C3, ESP32-C6 and ESP32-S3 nodes**, next to the ESP32-C5. They scan 2.4 GHz Wi-Fi and Bluetooth LE. Quartermaster gives them the 2.4 GHz channels, so the C5s are free for the many 5 GHz channels, and a C5 only takes 2.4 GHz channels as well when that finishes a sweep sooner. Any mix of chips works, plugged in or wireless.
+- **Settings > Flash a node** flashes all four chips. It finds out which chip the board has and writes that chip's firmware. The browser flasher does the same.
+- Up to **20 nodes** in all, plugged in and wireless together: up to 8 plugged in and up to 17 wireless.
+- New: **wireless nodes relay**. A wireless node that cannot reach the hub reaches it through other wireless nodes, up to 3 hops, over ESP-NOW with the same cluster key. It picks the path with the fewest hops and the strongest weakest link, and goes back to the hub as soon as the hub answers it again. The node screen says which node it is heard through, and Quartermaster gives it a slightly smaller share of the channels, as it has further to send.
+- New: the hub also takes nodes of **JustCallMeKoko's ESP32 Dual Band Wardriver** (node mode, without encryption) and **Hamspiced's Piglet** mesh nodes. They show up while pairing is open and are added like any wireless node. Each is given one run of its own channel list from Quartermaster's plan. They keep their own lights and settings. The hub must be on channel 6, as it is unless it was changed.
+- The light of a node is chosen from the boards of its own chip: XIAO, DevKit and Super Mini boards of the C3, C6 and S3 are in the list.
+- Node firmware 1.2.0. A node with 1.1.x keeps working. Update it from **Settings > Flash a node** to let it relay and to have 17 wireless nodes on one hub.
+- On the CardputerZero the screens look as they did. Only some words change, such as "ESP32 board" in place of "ESP32-C5 board".
+
+## 1.2.12
+
+- New: **Biscuit node** mode. Under **Settings > Biscuit node**, Quartermaster becomes the 6 GHz node of a Biscuit or Biscuit Pro, with a 6 GHz USB adapter such as the ALFA AWUS036AXM. The Biscuit runs the wardrive and logs with its own GPS. See [Biscuit node](docs/guide/biscuit.md).
+- In node mode, Quartermaster works like the Biscuit Pager node for the Hak5 Pager by GSHD and CodeHedge. It reports to the Biscuit as a Pager node (`Pager:v1.1.0`) and sends only what the Pager node sends. It scans 6 GHz only and goes to 2.4 GHz channel 6 only to talk to the Biscuit.
+- As with the Pager node, pairing is done on the Biscuit: start node mode, then add the node from a node search in the Biscuit manager app. The Biscuit must be in Extended node mode, with firmware v1.7.0 or newer.
+- The node sends its Pager firmware name again when the Biscuit adds it or gives it a job, and every 30 seconds, so the Biscuit always shows it as a Pager and never as a plain node.
+- While node mode runs, a wardrive and Recon wait until it is stopped.
+- The radio helper runs node mode. It sends no frame but the node's own messages to the Biscuit, on channel 6, and only while node mode runs.
+- On the CardputerZero, 1.2.12 is the first release since 1.2.5, so it brings everything listed for 1.2.6 to 1.2.10 as well, such as Power guard, the aircraft viewer and **Stop, don't save**. Restart the Cardputer once after you install it, so the USB reset permission from 1.2.7 applies.
+
 ## 1.2.10
 
 - On a Pi, the messages on the HAT screen now name the Pi, not the Cardputer. For example, the Hardware screen can say "No permission yet. Restart the Pi once." about the RTL-SDR stick.
