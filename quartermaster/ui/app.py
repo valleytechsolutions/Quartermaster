@@ -171,11 +171,16 @@ class FlashJob:
             node_id = self.node_on(path)
             if node_id is not None:
                 return node_id
+            if hardware.port_mark(path) == "dragon":
+                raise flasher.FlashError(flasher.DRAGON)
             if time.monotonic() >= deadline:
                 raise flasher.FlashError(BUSY)
             self.waiting = True
             time.sleep(PORT_STEP)
         self.waiting = False
+        if hardware.port_mark(path) == "dragon":
+            hardware.let_go_port(path, "flash")
+            raise flasher.FlashError(flasher.DRAGON)
         return None
 
     def progress(self, done, total):

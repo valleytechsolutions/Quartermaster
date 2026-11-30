@@ -181,6 +181,13 @@ def default_name(node):
     return "%s %s" % (board_name(node), node["id"][-4:].upper())
 
 
+def saved_name(node):
+    name = default_name(node)
+    if len(name) > config.NODE_NAME_MAX:
+        name = "%s %s" % (board_name(node).split()[-1], node["id"][-4:].upper())
+    return name
+
+
 def old_firmware(node):
     """True when the firmware that came with Quartermaster is newer than the node's."""
     if foreign(node):
@@ -1740,6 +1747,7 @@ class NodeDetail(Screen, ListMixin):
             "remove": "Quartermaster stops using it. Press OK on it in Nodes to add it back.",
             "forget": "The hub forgets it. Hold BOOT on it for 2 seconds to add it again."}
     STRANDED = "Hold BOOT on it for 2 seconds, then add it from Nodes."
+    AGAIN = "It shows up again while pairing is open."
 
     def __init__(self, node_id):
         self.node_id = node_id
@@ -1753,7 +1761,7 @@ class NodeDetail(Screen, ListMixin):
     def actions(node):
         air = node["wireless"] and not node["port"]
         actions = [("name", "Name", node["name"])]
-        if not node["hub"]:
+        if not node["hub"] and not foreign(node):
             actions.append(("ble", "Bluetooth", "On" if node["ble"] else "Off"))
         if not foreign(node):
             actions.append(("light", "Light", light_name(node)))
@@ -1816,8 +1824,12 @@ class NodeDetail(Screen, ListMixin):
             c.text((W - 18, y - 1), "›", font("bold", 11), FAINT)
         self.scrollbar(c, len(actions), self.VISIBLE, y0=y0 + 42, y1=y0 + 41 + self.VISIBLE * 15)
         stranded = node["error"] == NOT_ON_HUB and actions[self.index][0] == "forget"
+        words = self.HELP[actions[self.index][0]]
+        if foreign(node) and actions[self.index][0] == "forget":
+            words = "The hub forgets it. " + self.AGAIN
+        lost = self.AGAIN + " Add it from Nodes." if foreign(node) else self.STRANDED
         c.text((10, y0 + 45 + min(len(actions), self.VISIBLE) * 15),
-               self.STRANDED if node["error"] == NOT_ON_HUB and not stranded else self.HELP[actions[self.index][0]],
+               lost if node["error"] == NOT_ON_HUB and not stranded else words,
                font("ui", 9), AMBER if node["error"] == NOT_ON_HUB and not stranded else MUTED, width=W - 20)
 
     def handle(self, key, app):
@@ -1875,8 +1887,9 @@ class NodeDetail(Screen, ListMixin):
                         % (node["name"], " " + self.stops(waiting) if waiting else ""),
                         "Remove", lambda: app.remove_node(node_id), danger=True)
         elif action == "forget":
-            app.confirm("Remove this node?", "The hub forgets %s. Hold BOOT on it for 2 seconds to add it again."
-                        % node["name"], "Remove", lambda: app.remove_node(node_id), danger=True)
+            again = self.AGAIN if foreign(node) else "Hold BOOT on it for 2 seconds to add it again."
+            app.confirm("Remove this node?", "The hub forgets %s. %s" % (node["name"], again), "Remove",
+                        lambda: app.remove_node(node_id), danger=True)
         return True
 
     @staticmethod
@@ -1992,7 +2005,7 @@ class Pairing(Screen, ListMixin):
             join = rows[self.index][1]
             if join["adding"]:
                 return True
-            name = default_name(join)
+            name = saved_name(join)
             try:
                 sent = app.nodes.admit(join["id"], name)
             except ValueError as exc:
@@ -2025,7 +2038,7 @@ def flash_targets(app):
     gps = app.cfg.get("gps_source", "auto")
     gps = os.path.realpath(gps) if gps.startswith("/") else None
     for port in ports.values():
-        if hardware.port_mark(port["real"]) in ("gps", "node") or port["real"] == gps:
+        if hardware.port_mark(port["real"]) in ("gps", "node", "dragon") or port["real"] == gps:
             continue
         targets.append({"node": None, "path": port["path"], "native": port["native"],
                         "title": "%s on %s" % ("ESP32" if port["native"] else "USB serial", port["name"]),
@@ -2091,7 +2104,7 @@ class FlashTargets(Screen, ListMixin):
 class Flashing(Screen):
     title = "FLASHING"
     refresh = 0.25
-    PERMANENT = (flasher.NOT_C5, flasher.TOO_BIG, flasher.DAMAGED, flasher.NO_SERIAL)
+    PERMANENT = (flasher.NOT_C5, flasher.TOO_BIG, flasher.DAMAGED, flasher.NO_SERIAL, flasher.DRAGON)
     PERMANENT_LIKE = tuple(re.compile(re.escape(words).replace("%s", ".+").replace("%d", "[0-9]+"))
                            for words in (flasher.LOCKED, flasher.EARLY, flasher.NEWER, flasher.SMALL, flasher.NO_BUILD))
 

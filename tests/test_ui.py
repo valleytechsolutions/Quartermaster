@@ -1383,6 +1383,37 @@ def test_the_port_of_the_gps_named_in_the_settings_is_never_offered_for_flashing
     assert screens.flash_targets(app) == []
 
 
+def test_a_dragon_detector_is_never_offered_for_flashing_nor_erased(tmp_path, drawn, ports_let_go):
+    from tests.test_drive_watch import Dragon
+    log, dragon = [], Dragon()
+    app, rig = node_app(tmp_path, ports={"ttyACM0": ("303a:1001", NATIVE, dragon),
+                                         "ttyACM1": ("303a:1001", "", Talker(b""))})
+    app.flasher_class = FakeFlasher(log)
+    path = rig.path("ttyACM0")
+    assert hardware.port_mark(path) == "dragon" and hardware.port_holder(path) == "node"
+    assert [target["title"] for target in screens.flash_targets(app)] == ["ESP32 on ttyACM1"]
+    open_setting(app, "flash_node")
+    text = screen_text(app, drawn)
+    assert "ESP32 on ttyACM1" in text and "ttyACM0" not in text
+    listed = {"node": None, "path": path, "native": True, "title": "ESP32 on ttyACM0", "detail": "No node firmware",
+              "mode": "first", "configured": False}
+    app.flash(listed, "first")
+    finish(app)
+    assert app.flash_job.state == "failed" and app.flash_job.error == flasher.DRAGON and log == []
+    assert flasher.DRAGON in screen_text(app, drawn).replace("\n", " ") and "Try again" not in drawn
+    assert app.screen.hints(app) == [("Esc", "Back")] and hardware.port_holder(path) == "node"
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.FlashTargets) and log == []
+    dragon.plugged = False
+    rig.manager.pump()
+    dragon.plugged = True
+    assert hardware.port_holder(path) is None and hardware.port_mark(path) == "dragon"
+    assert [target["title"] for target in screens.flash_targets(app)] == ["ESP32 on ttyACM1"]
+    app.flash(listed, "first")
+    finish(app)
+    assert app.flash_job.error == flasher.DRAGON and log == [] and hardware.port_holder(path) is None
+
+
 def hub_app(tmp_path):
     """ONE on USB, HUB on USB with the firmware for wireless nodes, both in the settings, and two wireless nodes near
     it that are not paired yet."""
@@ -1493,6 +1524,98 @@ def test_a_wireless_node_is_removed_and_the_hub_forgets_it(tmp_path, drawn, port
     rig.settle()
     assert ("FORGET", AIR1) in hub.hub_commands and AIR1 not in hub.admitted and app.toast_text == "Bow removed"
     assert [entry["id"] for entry in config.load(tmp_path / "config.json")["nodes"]] == [ONE, HUB]
+
+
+WARDRIVERS, PIGLET = ("3c84279a0b11", "3c84279a0b13", "3c84279a0b15"), "3c84279a0b22"
+
+
+def other_nodes_app(tmp_path):
+    """ONE on USB and HUB on USB as the hub, with three C5 Wardriver nodes, a Piglet node and AIR1 near it that are
+    not added yet."""
+    airs = [FakeAir(node_id, firmware="jcmk", board="c5", caps="wifi24+wifi5+block", flash_mb=0, psram_mb=0)
+            for node_id in WARDRIVERS]
+    airs += [FakeAir(PIGLET, firmware="piglet", board="c5", caps="wifi24+wifi5+block", flash_mb=0, psram_mb=0),
+             FakeAir(AIR1, board="stamp-c5")]
+    hub = FakeHub(HUB, airs=airs, firmware=screens.bundled_firmware())
+    ports = {"ttyACM0": ("303a:1001", NATIVE, FakeNode(ONE, firmware=screens.bundled_firmware())),
+             "ttyACM1": ("303a:1001", HUB_LINK, hub)}
+    app, rig = node_app(tmp_path, ports=ports, configured=(ONE, HUB))
+    rig.manager.set_hub(HUB, True)
+    rig.settle()
+    return app, rig, hub
+
+
+def test_a_c5_wardriver_or_piglet_node_has_no_bluetooth_switch_and_is_never_told_to_hold_boot(
+        tmp_path, drawn, ports_let_go):
+    app, rig, hub = other_nodes_app(tmp_path)
+    wardriver = WARDRIVERS[0]
+    rig.manager.pair()
+    rig.settle(2)
+    for node_id, name in ((wardriver, "Bow"), (PIGLET, "Mast"), (AIR1, "Stern")):
+        rig.manager.admit(node_id, name)
+    rig.settle(3)
+    for node_id in (wardriver, PIGLET):
+        assert [action for action, _, _ in screens.NodeDetail.actions(rig.manager.node(node_id))] == ["name", "forget"]
+        rig.manager.set_ble(node_id, True)
+    rig.settle()
+    assert rig.manager.node(wardriver)["error"] == rig.manager.node(PIGLET)["error"] == ""
+    open_node(app, wardriver)
+    app.screen.index = 1
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "The hub forgets it. It shows up again while pairing is open." in text and "BOOT" not in text
+    press(app, "ENTER")
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "The hub forgets Bow. It shows up again while pairing is open." in text and "BOOT" not in text
+    open_node(app, AIR1)
+    actions = [action for action, _, _ in app.screen.actions(rig.manager.node(AIR1))]
+    assert actions == ["name", "ble", "light", "identify", "forget"]
+    app.screen.index = 4
+    assert screens.NodeDetail.HELP["forget"] in screen_text(app, drawn).replace("\n", " ")
+    press(app, "ENTER")
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "The hub forgets Stern. Hold BOOT on it for 2 seconds to add it again." in text
+    for node_id in (wardriver, AIR1):
+        del hub.admitted[node_id]
+        hub.airs[node_id].hub = None
+    rig.settle(40)
+    assert rig.manager.node(wardriver)["error"] == rig.manager.node(AIR1)["error"] == nodes.NOT_ON_HUB
+    open_node(app, wardriver)
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "It shows up again while pairing is open. Add it from Nodes." in text and "BOOT" not in text
+    open_node(app, AIR1)
+    assert screens.NodeDetail.STRANDED in screen_text(app, drawn).replace("\n", " ")
+
+
+def test_a_c5_wardriver_node_is_added_with_every_digit_of_its_id_and_a_saved_or_typed_name_stays(
+        tmp_path, drawn, ports_let_go):
+    app, rig, hub = other_nodes_app(tmp_path)
+    first, second, saved = WARDRIVERS
+    rig.manager.pair()
+    rig.settle(2)
+    rig.manager.admit(saved, "C5 Wardriver 0B15")
+    rig.settle(3)
+    assert app.nodes.names()[saved] == "C5 Wardriver 0B1"
+    open_setting(app, "nodes")
+    app.screen.index = len(app.screen.rows(app)) - 1
+    press(app, "ENTER")
+    rig.settle(2)
+    text = screen_text(app, drawn)
+    assert "C5 Wardriver 0B11" in text and "C5 Wardriver 0B13" in text and "Piglet 0B22" in text
+    for _ in range(4):
+        app.screen.index = 0
+        press(app, "ENTER")
+        rig.settle(2)
+    names = {entry["id"]: entry["name"] for entry in config.load(tmp_path / "config.json")["nodes"]}
+    assert names == {ONE: "N0", HUB: "N1", saved: "C5 Wardriver 0B1", first: "Wardriver 0B11",
+                     second: "Wardriver 0B13", PIGLET: "Piglet 0B22", AIR1: "Stamp-C5 E4F5"}
+    assert "Wardriver 0B11" in screen_text(app, drawn).split("\n")
+    open_node(app, first)
+    press(app, "ENTER", *["BACKSPACE"] * len(names[first]))
+    typed(app, "Roof wardriver 1")
+    press(app, "ENTER")
+    rig.settle(3)
+    names = {entry["id"]: entry["name"] for entry in config.load(tmp_path / "config.json")["nodes"]}
+    assert names[first] == "Roof wardriver 1" and names[saved] == "C5 Wardriver 0B1"
 
 
 def test_moving_the_hub_asks_first_when_its_wireless_nodes_must_be_added_again(tmp_path, drawn, ports_let_go):
@@ -1940,7 +2063,9 @@ def test_every_word_about_a_node_fits_where_it_is_shown():
     for words in said:
         assert canvas.text_width(words, gfx.font("mono", 8)) <= gfx.W - 26, words
         assert canvas.text_width(words, gfx.font("ui", 8)) <= gfx.W - 57, words
-    for words in list(screens.NodeDetail.HELP.values()) + [screens.NodeDetail.STRANDED]:
+    again = screens.NodeDetail.AGAIN
+    for words in list(screens.NodeDetail.HELP.values()) + [screens.NodeDetail.STRANDED, "The hub forgets it. " + again,
+                                                           again + " Add it from Nodes."]:
         assert canvas.text_width(words, gfx.font("ui", 9)) <= gfx.W - 20, words
 
 
