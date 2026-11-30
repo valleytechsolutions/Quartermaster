@@ -36,6 +36,8 @@ SECTIONS = [
                                              (-80, "-80 dBm"), (-70, "-70 dBm")],
          "Ignore sightings weaker than this."),
         ("ble", "Bluetooth scan", ON_OFF, "Log Bluetooth LE and classic devices."),
+        ("wardrive_go", "Wardrive Go BLE", [(False, "Off"), (True, "On")],
+         "Share live 2.4/5 GHz Wi-Fi sweeps with nearby BLE clients, no pairing. Uses phone GPS."),
         ("ble_random", "Random BLE addresses", [(True, "Log"), (False, "Skip")],
          "Phones rotate random addresses. Skip keeps logs smaller."),
         ("ble_interval", "Bluetooth check", [(0.5, "0.5 s"), (1.0, "1 s"), (2.0, "2 s"), (5.0, "5 s")],

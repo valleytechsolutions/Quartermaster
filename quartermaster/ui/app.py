@@ -16,6 +16,7 @@ from ..engine import DEFAULT_ROOT, Wardrive
 from ..nodes import NodeManager
 from ..recon_engine import AlertSound, Recon
 from ..setup_server import SetupServer
+from ..wardrivego import Relay
 from . import icons, recon_screens, screens
 from .gfx import (AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE, TEXT, W, Canvas, clock,
                   font, image)
@@ -254,6 +255,7 @@ class App:
         self.tester = tester
         self.setup_class = setup
         self.drive = None
+        self.wardrive_go = Relay()
         self.tests = {}
         self.running = True
         self.dirty = True
@@ -438,6 +440,8 @@ class App:
             self.gps.power = value
         if key == "ignore" and self.drive is not None:
             self.drive.set_ignore(value)
+        if key == "wardrive_go" and self.wardriving:
+            self.wardrive_go.set_enabled(value is True)
         if (key == "ignore" or key.startswith("drive_")) and self.drive is not None and self.wardriving:
             self.drive.set_alerts(self.cfg)
         if key == "auto_upload" and value:
@@ -679,6 +683,7 @@ class App:
         if ask and self.ask_country():
             return False
         drive = self.wardrive_factory(self.cfg, self.gps)
+        drive.relay = self.wardrive_go
         if drive.leftovers():
             self.busy("Finishing the last wardrive…")
         try:
@@ -693,6 +698,8 @@ class App:
         self.stale()
         self.home()
         self.push(screens.Wardrive(self))
+        if self.cfg.get("wardrive_go") is True:
+            self.wardrive_go.set_enabled(True)
         if self.hw.stalled:
             text = "%s is not starting. See Hardware" % self.hw.stalled[0]["label"]
             if not (screens.Wardrive.warning(self, drive.status()) or ("",))[0].startswith(text):
@@ -1201,6 +1208,7 @@ class App:
         self.toast("That screen hit a problem. Back at the menu.", AMBER, 5)
 
     def shutdown(self):
+        self.wardrive_go.stop()
         self.biscuit.stop(wait=True)
         if self.wardriving:
             self.drive.stop()
@@ -1216,3 +1224,4 @@ class App:
         self.nodes.stop()
         self.hw.stop()
         self.player.stop()
+        self.wardrive_go.wait(timeout=5)
