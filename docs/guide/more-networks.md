@@ -40,7 +40,7 @@ USB adapters start their own scans through the radio helper instead of through N
 
 ### Radio tuning
 
-During a wardrive, power saving goes off on USB adapters, and their transmit power goes up to the limit your country allows, as Linux reports it. Both are put back when the wardrive ends. Power saving can make an adapter doze between scans. The install also keeps some devices from going to sleep while they are plugged in: the 7 adapters that can listen, u-blox GPS receivers and nodes on the ESP32-C5's own USB port. See [the radio helper](deep-scan.md#the-radio-helper).
+During a wardrive, power saving goes off on USB adapters, and their transmit power goes up to the limit your country allows, as Linux reports it. Both are put back when the wardrive ends. Power saving can make an adapter doze between scans. The install also keeps some devices from going to sleep while they are plugged in: the 7 adapters that can listen, u-blox GPS receivers and nodes on the ESP32's own USB port. See [the radio helper](deep-scan.md#the-radio-helper).
 
 ## Legal limits
 

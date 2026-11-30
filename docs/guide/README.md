@@ -27,7 +27,7 @@ A few words used everywhere in this guide:
 - [Getting the most networks](more-networks.md): what helps, what does not, and how to compare two drives.
 - [Deep scan and the radio helper](deep-scan.md)
 - [Drive Alerts and Recon](alerts.md): warnings about cameras, trackers and more.
-- [Nodes](nodes.md): extra ESP32-C5 scanners, plugged in or wireless.
+- [Nodes](nodes.md): extra ESP32-C5, C3, C6 and S3 scanners, plugged in or wireless.
 - [Biscuit node](biscuit.md): scan 6 GHz for a Biscuit or Biscuit Pro.
 - [Aircraft and LoRa mesh](aircraft-and-lora.md): ADS-B, Meshtastic, MeshCore and LoRaWAN.
 - [Uploads](uploads.md): WiGLE, WDGWars and Wardrift keys, and the phone setup page.
