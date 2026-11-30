@@ -344,6 +344,8 @@ class Captures(Screen, ListMixin):
         self.viewer = viewer
 
     def hints(self, app):
+        if not self.entries():
+            return [("Esc", "Back")]
         return [("D", "Delete"), ("F/X", "Move"), ("Esc", "Back")]
 
     def entries(self):

@@ -61,11 +61,12 @@ class Recon(Screen, ListMixin):
         self.index = self.top = 0
         self.show_all = False
         self.sort = 0
+        self.listed = False
 
     def hints(self, app):
         if app.recon_running:
-            return [("Space", "Stop"), ("OK", "Details"), ("A", "Flagged" if self.show_all else "All"),
-                    ("S", self.SORTS[self.sort].title()), ("Esc", "Menu")]
+            return [("Space", "Stop")] + ([("OK", "Details")] if self.listed else []) + \
+                [("A", "Flagged" if self.show_all else "All"), ("S", self.SORTS[self.sort].title()), ("Esc", "Menu")]
         return [("Space", "Start"), ("T", "Watch list"), ("Esc", "Menu")]
 
     def render(self, c, app):
@@ -114,13 +115,18 @@ class Recon(Screen, ListMixin):
             c.rect((x, y, x + width, y + 27), fill=SURFACE, radius=5)
             c.text((x + 7, y + 3), label, font("bold", 7), MUTED)
             c.text((x + 7, y + 11), str(value), font("display", 13), color)
-        c.text_right(W - 10, y + 15, clock(r.elapsed()), font("mono", 8), FAINT)
+            end = c.ink((x + 7, y + 11), str(value), font("display", 13))[1]
+        elapsed = clock(r.elapsed())
+        if end + 2 > c.ink((W - 10, y + 15), elapsed, font("mono", 8), "ra")[0]:
+            elapsed = elapsed.rsplit(":", 1)[0]
+        c.text_right(W - 10, y + 15, elapsed, font("mono", 8), FAINT)
         y += 31
         errors = sorted(set(r.errors.values()))
         if errors:
             c.text((8, y), errors[0], font("ui", 8), AMBER, width=W - 16)
             y += 11
         devices = r.device_list(self.show_all, self.SORTS[self.sort])
+        self.listed = bool(devices)
         if not devices:
             c.text_center(W // 2, y + 16, "Nothing flagged nearby" if not self.show_all else "No devices heard yet",
                           font("bold", 11), TEXT)
@@ -519,6 +525,8 @@ class MyAlerts(Screen, ListMixin):
         self.index = self.top = 0
 
     def hints(self, app):
+        if not app.cfg.get("drive_watch", []):
+            return [("A", "Add"), ("Esc", "Back")]
         return [("A", "Add"), ("D", "Remove"), ("Esc", "Back")]
 
     def render(self, c, app):
@@ -571,6 +579,8 @@ class SkipList(Screen, ListMixin):
         self.index = self.top = 0
 
     def hints(self, app):
+        if not app.cfg.get("drive_alert_skip", []):
+            return [("Esc", "Back")]
         return [("D", "Remove"), ("Esc", "Back")]
 
     def render(self, c, app):
@@ -676,7 +686,8 @@ class DriveAlerts(Screen, ListMixin):
     def hints(self, app):
         watch = app.drive.watch if app.drive is not None else None
         quiet = quiet_text(watch)
-        return [("OK", "Details"), ("Q", "End quiet (%s)" % quiet if quiet else "Quiet 10 min"), ("Esc", "Back")]
+        return ([("OK", "Details")] if self.alerts(app) else []) + \
+            [("Q", "End quiet (%s)" % quiet if quiet else "Quiet 10 min"), ("Esc", "Back")]
 
     def render(self, c, app):
         alerts = self.alerts(app)

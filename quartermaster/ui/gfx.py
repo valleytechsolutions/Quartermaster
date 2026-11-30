@@ -96,6 +96,11 @@ class Canvas:
     def text_width(self, text, f):
         return _length(f, one_line(text))
 
+    def ink(self, xy, text, f, anchor="la"):
+        x, y = xy
+        stamp = _stamp(f, one_line(text), anchor, math.modf(x)[0], math.modf(y)[0])
+        return (int(x) + stamp[1], int(x) + stamp[1] + stamp[0].width) if stamp else (x, x)
+
     def put(self, xy, text, f, fill=TEXT, anchor="la"):
         """Draw the text exactly as given, at the anchor."""
         text = one_line(text)

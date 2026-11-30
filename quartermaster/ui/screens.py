@@ -1060,6 +1060,8 @@ class Logs(Screen, ListMixin):
         self.index = self.top = 0
 
     def hints(self, app):
+        if not app.log_files():
+            return [("U", "Upload now"), ("Esc", "Back")]
         return [("OK", "Details"), ("U", "Upload now"), ("F/X", "Move"), ("Esc", "Back")]
 
     def render(self, c, app):
@@ -1200,7 +1202,14 @@ class LogDetail(Details):
 
     def handle(self, key, app):
         if key == "U":
-            app.upload_now(self.entry["name"])
+            ready = accounts.ready(app.accounts())
+            marks = app.uploader.marks(self.entry["name"], app.accounts()).values()
+            if ready and self.entry["path"] == app.active_log():
+                app.toast("Still recording. It is sent after the wardrive stops.", AMBER)
+            elif ready and "waiting" not in marks and "rejected" not in marks:
+                app.toast("Nothing to send for this log", AMBER)
+            else:
+                app.upload_now(self.entry["name"])
         elif key == "D":
             if self.entry["path"] == app.active_log():
                 app.toast("Stop the wardrive before deleting its log", AMBER)
@@ -1610,6 +1619,8 @@ class IgnoreList(Screen, ListMixin):
         self.index = self.top = 0
 
     def hints(self, app):
+        if not app.cfg.get("ignore", []):
+            return [("A", "Add"), ("Esc", "Back")]
         return [("A", "Add"), ("D", "Remove"), ("Esc", "Back")]
 
     def render(self, c, app):

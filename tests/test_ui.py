@@ -7,6 +7,7 @@ import signal
 import threading
 import time
 
+from PIL import ImageChops
 import pytest
 
 from quartermaster import (accounts, config, drive_watch, flasher, hardware, nodes, radios, recon, updates_check,
@@ -14,7 +15,7 @@ from quartermaster import (accounts, config, drive_watch, flasher, hardware, nod
 from quartermaster.engine import Wardrive
 from quartermaster.nodes import NOT_PLUGGED, UNPLUGGED
 from quartermaster.recon_engine import Recon
-from quartermaster.ui import gfx, recon_screens, screens
+from quartermaster.ui import gfx, recon_screens, screens, sky_screens
 from quartermaster.ui.app import App, serial_ports
 from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, NO_FIX, Boards, Display, FakeAir, FakeFlasher, FakeHub, FakeNode, Fleet, Gps,
@@ -176,6 +177,52 @@ def test_remove_right_after_removing_the_last_ignored_network_takes_the_one_left
     assert isinstance(app.screen, screens.IgnoreList) and app.cfg["ignore"] == []
 
 
+def test_an_empty_list_offers_only_the_keys_that_do_something(tmp_path):
+    app = make_app(tmp_path, ignore=[], drive_watch=[], drive_alert_skip=[])
+
+    class Viewer:
+        folder = tmp_path / "aircraft"
+    lists = (screens.Logs(), screens.IgnoreList(), recon_screens.MyAlerts(), recon_screens.SkipList(),
+             sky_screens.Captures(Viewer()))
+    assert [screen.hints(app) for screen in lists] == [
+        [("U", "Upload now"), ("Esc", "Back")], [("A", "Add"), ("Esc", "Back")], [("A", "Add"), ("Esc", "Back")],
+        [("Esc", "Back")], [("Esc", "Back")]]
+    press(app, "W", "A")
+    assert isinstance(app.screen, recon_screens.DriveAlerts)
+    assert app.screen.hints(app) == [("Q", "Quiet 10 min"), ("Esc", "Back")]
+    app.drive.watch.offer_wifi([{"bssid": "B4:1E:52:00:00:01", "ssid": "Flock-1A", "rssi": -60, "channel": 6,
+                                 "frequency": 2437, "security": "WPA2", "band": "2.4"}])
+    assert app.drive.watch.idle()
+    assert app.screen.hints(app) == [("OK", "Details"), ("Q", "Quiet 10 min"), ("Esc", "Back")]
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.DriveAlertDetail)
+    press(app, "ESC", "ESC", "ENTER", "ENTER", "ESC")
+    app.cfg.update(ignore=["Home WiFi"], drive_watch=["veh*"], drive_alert_skip=["Car"])
+    Viewer.folder.mkdir()
+    (Viewer.folder / "quartermaster_20261118-110640.track.csv").write_text("time\n")
+    assert [screen.hints(app) for screen in lists] == [
+        [("OK", "Details"), ("U", "Upload now"), ("F/X", "Move"), ("Esc", "Back")],
+        [("A", "Add"), ("D", "Remove"), ("Esc", "Back")], [("A", "Add"), ("D", "Remove"), ("Esc", "Back")],
+        [("D", "Remove"), ("Esc", "Back")], [("D", "Delete"), ("F/X", "Move"), ("Esc", "Back")]]
+
+
+def test_recon_offers_details_only_once_it_lists_a_device(tmp_path, drawn):
+    app = make_app(tmp_path)
+    press(app, "R", "SPACE")
+    text = screen_text(app, drawn)
+    assert "Nothing flagged nearby" in text and "Details" not in text and "Threat" in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.Recon)
+    app.recon.observe("wifi", {"bssid": "00:25:DF:11:22:33", "ssid": "", "rssi": -48, "channel": 6,
+                               "frequency": 2437, "security": "WPA2", "band": "2.4"})
+    text = screen_text(app, drawn)
+    assert "AXON" in text and "Details" in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.ReconDetail)
+    press(app, "ESC", "SPACE")
+    assert not app.recon_running and app.screen.hints(app) == [("Space", "Start"), ("T", "Watch list"), ("Esc", "Menu")]
+
+
 def test_the_logs_list_keeps_its_place_as_logs_go_and_keeps_the_one_being_recorded(tmp_path):
     app = make_app(tmp_path, log_rows="track")
     for _ in range(4):
@@ -194,6 +241,41 @@ def test_the_logs_list_keeps_its_place_as_logs_go_and_keeps_the_one_being_record
     press(app, "ESC", "W", "ESC", "L", "ENTER", "D")
     assert isinstance(app.screen, screens.LogDetail) and app.screen.entry["path"] == app.active_log()
     assert app.toast_text == "Stop the wardrive before deleting its log" and app.active_log().exists()
+
+
+def test_upload_again_says_so_when_nothing_is_sent_for_the_log(tmp_path):
+    app = make_app(tmp_path, keys=KEYS, auto_upload=False, log_rows="track")
+    press(app, "W", "ESC", "SPACE", "ENTER", "ESC", "W", "ESC", "L")
+    files = app.log_files(refresh=True)
+    recording, finished = sorted(files, key=lambda entry: not entry["active"])
+    app.screen.index = files.index(recording)
+    press(app, "ENTER", "U")
+    assert app.screen.entry == recording and app.uploader._manual is False
+    assert (app.toast_text, app.toast_color) == ("Still recording. It is sent after the wardrive stops.", gfx.AMBER)
+    press(app, "ESC")
+    app.screen.index = files.index(finished)
+    press(app, "ENTER", "U")
+    assert app.screen.entry == finished and app.toast_text == "Uploading now"
+    assert app.uploader.run_pass() is False and app.sent == [(service, finished["name"]) for service in uploads.SERVICES]
+    press(app, "U")
+    assert (app.toast_text, app.toast_color) == ("Nothing to send for this log", gfx.AMBER)
+    assert app.uploader.run_pass() is False and len(app.sent) == 3
+    app.uploader.ledger.record(finished["name"], "wigle", uploads.Outcome(uploads.REJECTED, "Refused"), NOW)
+    press(app, "U")
+    assert app.toast_text == "Uploading now" and app.uploader.marks(finished["name"])["wigle"] == "waiting"
+    app.uploader.run_pass()
+    assert app.sent[3:] == [("wigle", finished["name"])]
+
+
+def test_upload_again_without_a_key_still_asks_for_one(tmp_path):
+    app = make_app(tmp_path, log_rows="track")
+    press(app, "W", "ESC", "SPACE", "ENTER", "ESC", "W", "ESC", "L")
+    for index in range(2):
+        app.screen.index = index
+        press(app, "ENTER", "U")
+        assert app.toast_text == "Add a key first: press K on the menu" and isinstance(app.screen, screens.LogDetail)
+        press(app, "ESC")
+    assert sorted(entry["active"] for entry in app.log_files()) == [False, True]
 
 
 LOST = "Cannot write the log: No space left on device"
@@ -749,6 +831,32 @@ def test_recon_that_cannot_start_says_why_and_leaves_its_screen_open(tmp_path, m
     assert app.toast_text == "Recon could not start: the card is gone" and not app.recon_running
 
 
+def test_a_big_bluetooth_count_never_runs_into_the_recon_clock(tmp_path, drawn, monkeypatch):
+    app = make_app(tmp_path)
+    press(app, "R", "SPACE")
+    real, put = app.recon.summary, gfx.Canvas.put
+    monkeypatch.setattr(app.recon, "elapsed", lambda: 754)
+
+    def tile(keep):
+        """The BLUETOOTH tile with only the texts that `keep` takes."""
+        with monkeypatch.context() as patch:
+            patch.setattr(gfx.Canvas, "put", lambda canvas, xy, text, *rest:
+                          put(canvas, xy, text, *rest) if keep(text) else None)
+            return app.compose().crop((240, 21, 317, 49))
+    shown = {}
+    for count in (19, 100, 199, 400, 737, 888, 1234, 2000, 2888):
+        app.recon.summary = lambda count=count: dict(real(), ble=count)
+        shown[count] = [text for text in screen_text(app, drawn).split("\n") if text.startswith("00:")]
+        bare = tile(lambda text: False)
+        number = ImageChops.difference(tile(lambda text: text == str(count)), bare).getbbox()
+        clock = ImageChops.difference(tile(lambda text: text.startswith("00:")), bare).getbbox()
+        assert clock[0] - number[2] >= 2, count
+    assert shown == {19: ["00:12:34"], 100: ["00:12:34"], 199: ["00:12:34"], 400: ["00:12"], 737: ["00:12"],
+                     888: ["00:12"], 1234: ["00:12"], 2000: ["00:12"], 2888: ["00:12"]}
+    app.recon.summary = real
+    press(app, "SPACE")
+
+
 def test_phone_setup_shows_the_page_only_while_its_screen_is_open(tmp_path, drawn):
     app = make_app(tmp_path)
     press(app, "K", "ENTER")
@@ -820,6 +928,53 @@ def test_uploads_screen_reports_each_site(tmp_path, drawn):
     app.cfg["auto_upload"] = False
     app.stale()
     assert "Manual" in screen_text(app, drawn)
+
+
+def test_a_key_that_tests_good_after_a_refusal_is_used_again(tmp_path, drawn):
+    app = make_app(tmp_path, keys=KEYS, log_rows="track")
+    sender, refusals = app.uploader.sender, [uploads.Outcome(uploads.AUTH, "WiGLE did not accept the key")]
+
+    def refuse_once(service, path, saved, endpoints, **extra):
+        if service == "wigle" and refusals:
+            app.sent.append((service, path.name))
+            return refusals.pop()
+        return sender(service, path, saved, endpoints, **extra)
+    app.uploader.sender = refuse_once
+    press(app, "W", "ESC", "SPACE", "ENTER", "ESC")
+    assert app.uploader.run_pass() is False
+    name = app.log_files(refresh=True)[0]["name"]
+    app.stale()
+    press(app, "U")
+    assert "KEY REFUSED" in screen_text(app, drawn) and app.uploader.blocked == {"wigle": True}
+    assert app.uploader.run_pass() is False and app.sent.count(("wigle", name)) == 1
+    press(app, "T")
+    settle(app)
+    app.stale()
+    text = screen_text(app, drawn)
+    assert "KEY REFUSED" not in text and text.count("KEY SAVED") == 3 and "Signed in to wigle" in text
+    assert app.uploader.blocked == {}
+    assert app.uploader.run_pass() is False
+    assert app.sent[-1] == ("wigle", name) and app.uploader.marks(name)["wigle"] == "done"
+
+
+def test_a_key_that_fails_its_test_stays_refused_and_a_good_test_on_the_setup_page_counts_too(tmp_path, monkeypatch):
+    def offline(*args, **kwargs):
+        raise OSError(101, "Network is unreachable")
+    monkeypatch.setattr(uploads, "_request", offline)
+    app = make_app(tmp_path, keys=KEYS)
+    refused = (uploads.AUTH, "WiGLE did not accept the key", NOW)
+    app.uploader.blocked["wigle"], app.uploader.last["wigle"] = True, refused
+    app.tester = lambda service, saved: uploads.Outcome(uploads.AUTH, "WiGLE did not accept the name and token")
+    app.test_key("wigle")
+    settle(app)
+    assert app.uploader.blocked == {"wigle": True} and app.uploader.last["wigle"] == refused
+    page = app.setup_server()
+    assert page.tester("wigle", KEYS).state == uploads.AUTH
+    assert app.uploader.blocked == {"wigle": True} and app.uploader.last["wigle"] == refused
+    app.tester = lambda service, saved: uploads.Outcome(uploads.DONE, "Signed in to WiGLE")
+    app.uploader._wake.clear()
+    assert page.tester("wigle", KEYS).detail == "Signed in to WiGLE"
+    assert app.uploader.blocked == {} and "wigle" not in app.uploader.last and app.uploader._wake.is_set()
 
 
 class Typist(ScriptedInput):
