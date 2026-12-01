@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.4.1
+## 1.4.2
 
-- **A Biscuit node shows as a Pager in the Biscuit app.** The node now sends from an address that starts like a Hak5 Pager's (00:13:37) and keeps the last half of the adapter's own address. Before, the app listed it as C5 with the adapter maker's name. Because the address is new, the Biscuit sees the node as a new one: add it again from the Biscuit's node search.
+- **A Biscuit node works like a Hak5 Pager node.** In Biscuit node mode the adapter takes an address that starts like a Pager's (00:13:37) and keeps the last half of its own, and it changes channel the way the Pager payload does. Its own address comes back when the node stops. Because the address is new, remove the old node in the Biscuit Manager app and add it again from Nearby.
 
 ## 1.4.0
 

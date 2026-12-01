@@ -707,8 +707,12 @@ class Session:
         channels = {(f - 5950) // 5 for f in allowed if 5955 <= f <= 7115 and (f - 5955) % 20 == 0}
         if not channels:
             raise Refused("no 6 GHz channels: this adapter or the Wi-Fi country has none")
+        pager = ":".join("%02x" % b for b in pager_address(bytes.fromhex(self.system.mac(vif).replace(":", ""))))
+        if self.system.mac(vif) != pager:
+            self.system.run("ip", "link", "set", vif, "down")
+            self.system.run("ip", "link", "set", vif, "address", pager)
+            self.system.run("ip", "link", "set", vif, "up")
         radio = self.system.node_socket(vif)
-        ifindex = entry.get("ifindex")
 
         def report(kind, payload):
             try:
@@ -717,7 +721,7 @@ class Session:
                 pass
             except OSError:
                 node.stop()
-        node = entry["node"] = BiscuitNode(lambda freq: self.system.set_freq(vif, ifindex, freq), radio, report,
+        node = entry["node"] = BiscuitNode(lambda freq: self.system.set_freq(vif, None, freq), radio, report,
                                            channels, firmware=BISCUIT_FIRMWARE + BISCUIT_TAG if tag else BISCUIT_FIRMWARE)
         node.start()
         return {"channels": len(channels)}

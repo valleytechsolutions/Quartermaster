@@ -861,3 +861,20 @@ def test_the_node_sends_from_a_pager_address_that_keeps_the_adapter_s_own_ending
     monkeypatch.setattr(radiod, "NodeSocket", lambda vif, mac: made.append((vif, mac)) or "socket")
     assert system.node_socket("qmmon0") == "socket"
     assert made == [("qmmon0", bytes.fromhex("00133740e9b5"))]
+
+
+def test_the_node_gives_its_monitor_a_pager_address_and_tunes_with_iw_as_the_pager_payload_does(radios):  # noqa: F811
+    _, sess = session(radios)
+    sess.system.node_socket = lambda vif: QuietSocket(PAGER)
+    tuned = []
+    sess.system.set_freq = lambda vif, ifindex, freq: tuned.append((vif, ifindex, freq))
+    vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
+    mac = sess.system.mac(vif)
+    assert ask(sess, cmd="biscuit_node", vif=vif, device="cardputer")["ok"]
+    pager = "00:13:37" + mac[8:]
+    assert ["ip", "link", "set", vif, "address", pager] in radios.calls
+    deadline = time.monotonic() + 3
+    while not tuned and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert tuned[0] == (vif, None, 2437)
+    sess.restore()
