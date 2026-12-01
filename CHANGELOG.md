@@ -1,11 +1,29 @@
 # Changelog
 
-## Unreleased
+## 1.3.2
 
 - The Hardware screen distinguishes a missing Realtek USB driver from a driver that lacks the adapter's USB ID. It rechecks when the installed driver list changes. The adapter guide now identifies the AWUS036AXER's BU chipset and the kernel builds that include drivers for the listed AU, CU and Wi-Fi 7 adapters.
 - During a drive, swapping USB radios can give the replacement the same interface name. Quartermaster now shows the replacement's capabilities and discards results from an old scan that finishes after the swap.
 - Cradlepoint and Sierra Wireless router addresses no longer generate body-camera hints. Bluetooth names such as “Saxon Speaker” and “Interflock Headphones” no longer generate camera hints from a partial word.
 - Flock camera alerts now sound two crow caws by default. Body-camera alerts use **Siren**. Drive Alerts and Recon both use the selected sounds for these categories, including saved choices and mutes.
+- Quartermaster now knows 23 more Realtek Wi-Fi 6 and Wi-Fi 7 USB adapter models by their USB ID. When one has no driver yet, the Hardware screen names the Linux version that added that model, which for some models is later than for their chip.
+- **Stopping is quick again.** Stop, Save, switching to Recon and closing Quartermaster no longer wait for the Wi-Fi sweep in progress, which could take up to 12 seconds. Everything heard before the stop is still logged.
+- **The 5 V supplies switch off when Quartermaster closes.** Holding Esc while an upload or a sweep was running could leave the Cap and Grove supplies on, powering the GPS and LoRa and draining the battery until the next restart.
+- **LOGGED never drops.** On long drives the LOGGED count could fall when a log part was finished, and a device heard again after it had been dropped from memory could be counted twice. The files on the card were right; now the count is too.
+- With a serial GPS (Cap LoRa-1262, Grove or a USB receiver), every WiGLE row now has the GPS time and height. Before, a row could take the device's own clock or lose its height, depending on which GPS sentence came last.
+- Node sightings that arrive a few seconds late are placed where they were heard, instead of up to a few hundred metres away.
+- Office Wi-Fi with fast roaming (FT-EAP) is logged as `[WPA2-EAP-CCMP]`, the same as Deep scan logs it, without a made-up extra entry.
+- Lighter on the processor: Wi-Fi scan results and Bluetooth adverts take less work to read, a slow GPS on the UART uses less CPU, and saving a very big drive is quicker.
+- Starts sooner on the CardputerZero: the app now comes already compiled, so it no longer compiles itself at every start.
+- Long adapter names, such as the ALFA AWUS036AXML, are no longer cut short on the Hardware screen, in the wardrive warning or in the "needs power" notice. The wardrive badges no longer run into the radios count, and the Recon Bluetooth count no longer runs into the clock.
+- Messages that were cut short now show in full: the Biscuit node messages, the messages that say a wardrive or Recon has to wait for Biscuit node mode, and the Deep scan card's "Update Quartermaster from the AppStore". Biscuit node counts past 100,000 show in full.
+- Power guard names the node you have (C3, C6, S3 or C5), not always the C5. Empty lists no longer show keys that do nothing.
+- **Uploads.** One refused upload no longer stops a site until Quartermaster restarts: a key that tests good sends again. A damaged aircraft or mesh file no longer holds up every later upload. With **Only when asked**, the Uploads screen says to press OK instead of counting down to a try that never comes. **Upload again** says why nothing is sent, instead of "Uploading now". The upload screens stay quick with hundreds of logs, and leaving Phone setup no longer freezes the keys for half a second.
+- **Nodes.** **Flash a node** no longer lists a Dragon Detector as a blank board, so it can no longer be erased by mistake. C5 Wardriver and Piglet nodes no longer show a Bluetooth switch that does nothing, a false "short of memory" warning or BOOT advice, and two C5 Wardrivers from one batch no longer get the same name.
+- **Biscuit node** only ever transmits on 2.4 GHz channel 6, also when a USB adapter fails to switch back there. Before, it could send on a 6 GHz channel and count the lost batch as sent.
+- A Wi-Fi country set after Quartermaster started shows on the Hardware screen within a minute, and every wardrive and Recon start reads the adapters' bands fresh, so Deep scan and Power guard always see a 6 GHz adapter as one. A GPS port that trickles data without line ends no longer holds up the GPS search.
+- The node guides now cover the ESP32-C3, C6 and S3 and the limit of 20 nodes, the AppStore listing names every node chip, the radio helper's description says it sends the Biscuit node's messages on channel 6, and the node firmware notices carry the right licences. The README and AppStore pictures show 1.3.2.
+- On the CardputerZero, 1.3.2 is the first AppStore release since 1.2.12, so it brings everything listed for 1.3.0 and 1.3.1 as well, such as ESP32-C3, C6 and S3 nodes, up to 20 nodes with relaying, and the lighter GPS reading.
 
 ## 1.3.1
 

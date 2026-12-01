@@ -145,6 +145,16 @@ def test_each_reason_an_adapter_does_not_start_is_told_apart(tmp_path):
     assert why(item("0e8d:7961"), where)["why"] == hardware.POWER
 
 
+def test_each_realtek_usb_id_names_the_linux_that_brought_it(tmp_path):
+    where = system(tmp_path)
+    for usb_id, needs in (("2001:332c", "6.19"), ("2001:3323", "7.0"), ("28de:2432", "7.0"), ("056e:4024", "7.1"),
+                          ("2c7c:8206", "7.2"), ("0db0:da0e", "7.2"), ("0b05:1d84", "7.4"), ("37ad:0106", "7.4")):
+        assert why(item(usb_id), where)["needs"] == needs, usb_id
+    assert [hardware.USB_CHIPS[usb_id] for usb_id in ("0b05:1cb6", "35bc:0101", "3625:010a")] == [
+        "rtl8852bu", "rtl8852cu", "rtl8922au"]
+    assert why(item("0b05:1cb6"), where)["why"] == hardware.TOO_NEW
+
+
 def test_a_missing_driver_index_does_not_rule_out_a_realtek_backport(tmp_path):
     where = dict(system(tmp_path), modules=tmp_path / "nowhere")
     result = why(item("0bda:c832"), where)

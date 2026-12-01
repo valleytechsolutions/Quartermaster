@@ -98,11 +98,13 @@ CHIP_IDS = {
     "rtl8723du": "0bda:d723 7392:d611",
     "rtl8851bu": "0bda:b831 0bda:b851 2001:332a 3625:010b 7392:e611 2c4e:0128",
     "rtl8852bu": "0bda:b832 0bda:b83a 0bda:b852 0bda:b85a 0b05:1a62 2001:3327 7392:6822 35bc:0100 35bc:0108 "
-                 "0db0:6931 3574:6121",
+                 "0db0:6931 3574:6121 0586:3428 0bda:a85b 0b05:1cb6 0db0:f0c8",
     "rtl8852au": "0bda:8832 0bda:885a 0bda:885c 0b05:1997 2001:3321 2357:013f 2357:0140 2357:0141 0411:0312 "
-                 "056e:4020",
-    "rtl8852cu": "0bda:c832 0bda:c85a 0bda:c85d 37ad:0103 0db0:991d 28de:2432",
-    "rtl8922au": "0bda:8912 0b05:1bcf 0b05:1bd2 0b05:1d84 0411:03ef 2001:332b 7392:3822 7392:4822 7392:5822",
+                 "056e:4020 2001:332c 3625:010f 2001:3323 3625:010d",
+    "rtl8852cu": "0bda:c832 0bda:c85a 0bda:c85d 37ad:0103 0db0:991d 28de:2432 35b2:0502 35bc:0101 35bc:0102 "
+                 "0411:03a6 056e:4024 2c7c:8206",
+    "rtl8922au": "0bda:8912 0b05:1bcf 0b05:1bd2 0b05:1d84 0411:03ef 2001:332b 7392:3822 7392:4822 7392:5822 "
+                 "0502:76d7 056e:4025 056e:4026 0db0:da0e 3625:010a 37ad:0100 37ad:0101 37ad:0104 37ad:0106",
     "rtl8192eu": "0bda:818b 0bda:818c 2357:0107 2357:0108 2357:0109 2001:3319",
     "rtl8188eu": "0bda:8179 0bda:0179 2357:010c 2357:0111",
     "rtl8188fu": "0bda:f179",
@@ -118,7 +120,8 @@ CHIP_IDS = {
 USB_CHIPS = {usb_id: chip for chip, ids in CHIP_IDS.items() for usb_id in ids.split()}
 
 # Models whose id reached Linux later than their chip did.
-ID_FIRST = {"37ad:0103": (7, 1)}
+ID_FIRST = {"2001:3323": (7, 0), "3625:010d": (7, 0), "28de:2432": (7, 0), "0411:03a6": (7, 1), "056e:4024": (7, 1),
+            "37ad:0103": (7, 1), "2c7c:8206": (7, 2), "0b05:1d84": (7, 4), "37ad:0104": (7, 4), "37ad:0106": (7, 4)}
 
 # Adapters that first show up as a driver disc and need usb-modeswitch to become Wi-Fi adapters.
 DRIVER_DISC = ("0bda:1a2b", "0bda:a192", "0e8d:2870", "148f:2878")
