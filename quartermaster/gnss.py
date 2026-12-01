@@ -4,9 +4,11 @@ Ports are probed automatically: a port counts as GPS once it sends a
 checksum-valid NMEA sentence.
 """
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from functools import reduce
 import json
 import math
+from operator import xor
 import re
 import socket
 import threading
@@ -17,7 +19,53 @@ from . import faults, hardware
 UART_BAUDS = (115200, 9600, 38400, 460800)
 STALE_SECONDS = 10
 WAKE_SECONDS = 1.5
+SPLIT_SECONDS = 1.5
+LINE_MAX = 129
+CHUNK_MAX = 4096
+SETTLE_SECONDS = 0.02
 _USB_PORT = re.compile(r"tty(USB|ACM)\d+$")
+_FIXES = (b"GGA", b"RMC")
+
+
+class LineReader:
+    """NMEA lines from a serial port, at most LINE_MAX bytes each.
+
+    pyserial's read_until() asks the port for one byte per system call. The receiver talks all the time, so
+    this reads what is waiting in one go and splits it into lines instead, and gives a line still coming in a
+    moment to come in further. An empty line means half a second passed without a whole line; a part line stays
+    here until the rest of it arrives, but one the port went silent after is let go when the next sentence
+    starts."""
+
+    def __init__(self, port, timeout=0.5):
+        self.port, self.buffer, self.timeout, self.silent = port, b"", timeout, False
+
+    def line(self):
+        deadline, settle = None, True
+        while True:
+            end = self.buffer.find(b"\n", 0, LINE_MAX)
+            if end >= 0:
+                line, self.buffer = self.buffer[:end + 1], self.buffer[end + 1:]
+                return line
+            if len(self.buffer) >= LINE_MAX:
+                line, self.buffer = self.buffer[:LINE_MAX], self.buffer[LINE_MAX:]
+                return line
+            now = time.monotonic()
+            if deadline is None:
+                deadline = now + self.timeout
+            elif now >= deadline:
+                return b""
+            waiting = getattr(self.port, "in_waiting", 0) or 0
+            if not waiting and self.buffer and settle:
+                time.sleep(SETTLE_SECONDS)
+                waiting = getattr(self.port, "in_waiting", 0) or 0
+                settle = waiting > 0
+            chunk = self.port.read(min(max(1, waiting), CHUNK_MAX))
+            if not chunk:
+                self.silent = bool(self.buffer)
+                return b""
+            if self.silent and chunk.startswith(b"$"):
+                self.buffer = b""
+            self.buffer, self.silent = self.buffer + chunk, False
 
 
 def _coordinate(value, hemisphere, degrees):
@@ -33,16 +81,16 @@ def _coordinate(value, hemisphere, degrees):
 
 
 def nmea_fix(line):
-    """Return a gpsd-style report for checksum-valid GGA/RMC sentences, else None."""
-    if not line or len(line) > 128 or not line.startswith(b"$"):
+    """Return a gpsd-style report for checksum-valid GGA/RMC sentences, else None.
+
+    An RMC report also says rmc, and a GGA report gives its time of day as clock: GPS joins the two halves of a fix."""
+    # Only GGA and RMC carry a fix: the satellite lists a receiver sends between them are dropped unread.
+    if not line or len(line) > 128 or not line.startswith(b"$") or line[3:6] not in _FIXES:
         return None
     body, sep, expected = line[1:].rstrip(b"\r\n").partition(b"*")
     if not sep or not re.fullmatch(b"[0-9a-fA-F]{2}", expected):
         return None
-    checksum = 0
-    for byte in body:
-        checksum ^= byte
-    if checksum != int(expected, 16):
+    if reduce(xor, body, 0) != int(expected, 16):
         return None
     try:
         fields = body.decode("ascii").split(",")
@@ -50,6 +98,7 @@ def nmea_fix(line):
             return None
         result = {"class": "TPV", "mode": 1}
         if fields[0].endswith("RMC"):
+            result["rmc"] = True
             if fields[2] != "A":
                 return result
             lat, ns, lon, ew = fields[3:7]
@@ -62,6 +111,9 @@ def nmea_fix(line):
                 if math.isfinite(knots):
                     result["speed"] = knots * 0.514444
         else:
+            clock = fields[1].split(".")[0]
+            if re.fullmatch(r"[0-9]{6}", clock):
+                result["clock"] = clock
             if fields[7].isdigit():
                 result["satellites"] = int(fields[7])
             if fields[8]:
@@ -115,6 +167,9 @@ class GPS:
         self._extra = {}
         self._updated = 0.0
         self._told = None
+        self._height = None
+        self._rmc_at = None
+        self._undated = None
         self._lock = threading.Lock()
 
     def update(self, value, now=None):
@@ -142,9 +197,44 @@ class GPS:
             if isinstance(value.get("time"), str):
                 fix["utc"] = value["time"][:64]
         with self._lock:
+            if value.get("rmc") is True:
+                self._rmc_at = now
+            if fix["valid"] and self._join(fix, value, now):
+                return
             self._fix, self._updated = fix, now
             if "utc" in fix:
                 self._told = (fix["utc"], now)
+
+    def _join(self, fix, value, now):
+        """A receiver that speaks NMEA splits a fix over two sentences: the GGA has the height and the RMC the date.
+        True while the first fix waits for the RMC that dates it. Call this with the lock held."""
+        if value.get("rmc") is True:
+            height = self._height
+            if height is not None and height[0] is not None and now - height[1] <= SPLIT_SECONDS:
+                fix["altMSL"] = height[0]
+            return False
+        clock = value.get("clock")
+        if not isinstance(clock, str) or not re.fullmatch(r"[0-9]{6}", clock):
+            return False
+        self._height = (fix.get("altMSL"), now)
+        told = self._told
+        if told is None:
+            if self._rmc_at is None or now - self._rmc_at > STALE_SECONDS:
+                return False
+            if self._undated is None:
+                self._undated = now
+            return now - self._undated <= SPLIT_SECONDS
+        try:
+            heard = datetime.fromisoformat(told[0].replace("Z", "+00:00")) + timedelta(seconds=now - told[1])
+            at = heard.replace(hour=int(clock[:2]), minute=int(clock[2:4]), second=int(clock[4:]), microsecond=0)
+            if at < heard - timedelta(hours=12):
+                at += timedelta(days=1)
+            elif at > heard + timedelta(hours=12):
+                at -= timedelta(days=1)
+        except (ValueError, OverflowError):
+            return False
+        fix["utc"] = at.isoformat()
+        return False
 
     def told(self):
         """The UTC time of the last fix that carried one and the monotonic time it came at, or None. It stays after
@@ -280,8 +370,9 @@ class GPS:
                 with serial.Serial(path, baud, timeout=0.5, exclusive=True) as port:
                     valid_until = time.monotonic() + 3
                     seen = False
+                    lines = LineReader(port)
                     while not stopped.is_set() and self.mode == mode:
-                        report = nmea_fix(port.read_until(b"\n", size=129))
+                        report = nmea_fix(lines.line())
                         if report is not None:
                             if not seen:
                                 hardware.mark_port(path, "gps")

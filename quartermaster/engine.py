@@ -2,6 +2,7 @@
 
 from collections import deque
 import csv
+import functools
 import os
 from pathlib import Path
 import queue
@@ -51,8 +52,13 @@ def gps_epoch(fix, fallback):
     return fallback
 
 
+@functools.lru_cache(maxsize=1024)
+def _second(second):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(second))
+
+
 def _utc(epoch):
-    return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(epoch)) if epoch else ""
+    return _second(int(epoch)) if epoch else ""
 
 
 def _summary_row(d, tracker):
@@ -224,7 +230,8 @@ class Wardrive:
         self._bands = BANDS.get(self.cfg.get("wifi_bands", "all"))
         self._stop = threading.Event()
         self._threads = []
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._holding = False
         self._hotplug = False
 
     @property
@@ -271,6 +278,7 @@ class Wardrive:
             raise RuntimeError("Storage is almost full (under 32 MB free)")
         self._hotplug = self.adapters is None
         if self.adapters is None:
+            hardware.forget_radios()
             self.adapters = hardware.wifi_adapters()
         chosen = self._chosen_adapters()
         if not chosen and not self.cfg.get("ble", True) and not self._sky_wanted() and \
@@ -635,8 +643,8 @@ class Wardrive:
         """Count the rows of a finished part. Call this with the lock held."""
         if exc is not None:
             self.error = self.failed = "Cannot write the log: %s" % (exc.strerror or exc)
-        self.tracker.add_rows(kept)
         self.rows += sum(kept.values())
+        self.tracker.add_rows(kept)
         if not kept:
             path = wigle.log_of(journal)
             self.log_paths = [other for other in self.log_paths if other != path]
@@ -862,17 +870,24 @@ class Wardrive:
                 self.writer.write_row(row)
                 if not self.extremes:
                     self.rows += 1
-                elif self.writer.size >= ROTATE_BYTES:
-                    self._ends_to(self.writer)
-                    writer = self.writer
-                    writer.close()
-                    self.writer = None
-                    self._rotate(writer)
+                elif not self._holding:
+                    self._end_if_full()
                 self.error = ""
                 return True
             except OSError as exc:
                 self._refused(exc)
                 return False
+
+    def _end_if_full(self):
+        """A part that has reached the rotation size ends. Call this with the lock held."""
+        if self.writer is not None and self.writer.size >= ROTATE_BYTES:
+            self._ends_to(self.writer)
+            writer = self.writer
+            writer.close()
+            try:
+                self._rotate(writer)
+            finally:
+                self.writer = None
 
     def _ends_to(self, writer):
         """Before a part is finished, give it the exact strongest and weakest sightings it does not hold yet."""
@@ -886,9 +901,20 @@ class Wardrive:
         return row is not None and self._append(row, epoch)
 
     def _flush_extremes(self, idle_before=None):
-        """Give every device's exact strongest and weakest sighting a row of its own."""
-        for device, point in self.tracker.take_extremes(idle_before):
-            self._log(device.kind, _record(device), point[0], wigle.point_fix(point), point[3])
+        """Give every device's exact strongest and weakest sighting a row of its own, in the part it is counted in."""
+        with self._lock:
+            self._holding = True
+        try:
+            for device, point in self.tracker.take_extremes(idle_before):
+                self._log(device.kind, _record(device), point[0], wigle.point_fix(point), point[3])
+        finally:
+            with self._lock:
+                self._holding = False
+                if self.extremes and self.state == "running":
+                    try:
+                        self._end_if_full()
+                    except OSError as exc:
+                        self._refused(exc)
 
     def _position(self):
         """The fix, the time to stamp rows with, and the fix again only if it may be logged."""
@@ -897,7 +923,10 @@ class Wardrive:
         now = gps_epoch(fix, self.clock())
         usable = fix if wigle.usable(fix, now, self.cfg.get("gps_max_hdop") or None) else None
         fixes = self._fixes
-        if usable is not None and (not fixes or fixes[-1][0] != now or fixes[-1][1] != usable):
+        last = fixes[-1] if fixes else None
+        if usable is not None and (last is None or now - last[0] >= 1 or
+                                   last[1]["latitude"] != usable["latitude"] or
+                                   last[1]["longitude"] != usable["longitude"]):
             fixes.append((now, usable))
         if self.waiting:
             if usable is None:
@@ -932,7 +961,8 @@ class Wardrive:
         when = now - lag
         if fix is None or not self._fixes:
             return when, None
-        gap, found = min(((abs(epoch - when), earlier) for epoch, earlier in self._fixes), key=lambda item: item[0])
+        gap, found = min(((abs(epoch - when), earlier) for epoch, earlier in tuple(self._fixes)),
+                         key=lambda item: item[0])
         spread = (found.get("speed") or 0.0) * gap + (AIR_RANGE_M if record.get("air") else 0.0)
         accuracy = wigle.accuracy_m(found)
         if spread and accuracy != "":
@@ -960,14 +990,15 @@ class Wardrive:
         if not net["ssid"] and not self.cfg.get("log_hidden", True):
             return
         ignored = net["bssid"] in self.ignore_macs or net["ssid"] in self.ignore_names
-        device, _, reason = self.tracker.observe(
-            WIFI, net["bssid"], net["rssi"], now, fix, name=net["ssid"], security=net["security"],
-            capabilities=net["capabilities"], channel=net["channel"], frequency=net["frequency"],
-            band=net["band"], ignored=ignored)
-        if reason:
-            self._log(WIFI, _record(device), net["rssi"], fix, now)
-        elif fix is None:
-            self.skipped_no_fix += 1
+        with self._lock:
+            device, _, reason = self.tracker.observe(
+                WIFI, net["bssid"], net["rssi"], now, fix, name=net["ssid"], security=net["security"],
+                capabilities=net["capabilities"], channel=net["channel"], frequency=net["frequency"],
+                band=net["band"], ignored=ignored)
+            if reason:
+                self._log(WIFI, _record(device), net["rssi"], fix, now)
+            elif fix is None:
+                self.skipped_no_fix += 1
 
     def _ble_loop(self):
         interval = self.cfg.get("ble_interval", 1.0)
@@ -1032,12 +1063,13 @@ class Wardrive:
         kind = BT if item.get("classic") else BLE
         manufacturer = item.get("manufacturer") or {}
         name = (item.get("name") or "")[:248]
-        device, _, reason = self.tracker.observe(
-            kind, mac, item["rssi"], now, fix, name=name, extra=min(manufacturer) if manufacturer else None,
-            capabilities="Misc [BT]" if kind == BT else "Misc [LE]",
-            ignored=mac in self.ignore_macs or (name and name in self.ignore_names))
-        if reason:
-            self._log(kind, _record(device), item["rssi"], fix, now)
+        with self._lock:
+            device, _, reason = self.tracker.observe(
+                kind, mac, item["rssi"], now, fix, name=name, extra=min(manufacturer) if manufacturer else None,
+                capabilities="Misc [BT]" if kind == BT else "Misc [LE]",
+                ignored=mac in self.ignore_macs or (name and name in self.ignore_names))
+            if reason:
+                self._log(kind, _record(device), item["rssi"], fix, now)
 
     def status(self):
         fix = self.gps.snapshot() if self.state != "running" else self._position()[0]

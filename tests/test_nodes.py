@@ -620,9 +620,16 @@ class Receiver:
     def __exit__(self, *exc):
         return False
 
-    def read_until(self, end, size):
+    @property
+    def in_waiting(self):
+        return len(self.lines[0]) if self.lines else 0
+
+    def read(self, size=1):
         self.seen.append(hardware.port_mark(self.path))
         return self.lines.pop(0) if self.lines else b""
+
+    def read_until(self, end, size):
+        return self.read(size)
 
 
 def test_the_gps_layer_marks_what_it_heard_on_a_port_and_skips_a_node_port(tmp_path, monkeypatch):

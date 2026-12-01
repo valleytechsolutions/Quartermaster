@@ -20,7 +20,10 @@ STICK = [{"usb_id": "0bda:2838"}]
 
 
 @pytest.fixture
-def view(tmp_path):
+def view(tmp_path, monkeypatch):
+    # A real rtl_adsb or readsb on the machine running the tests must not count as one the viewer found.
+    monkeypatch.setattr(adsb, "RTL_ADSB_PATHS", ())
+    monkeypatch.setattr(adsb, "READSB_PATHS", ())
     made = []
 
     def make(gps=None, drive=None, sdr=True, tool=True, feeds=(), **kwargs):
@@ -696,7 +699,9 @@ def test_a_viewer_that_fails_is_let_go_and_the_wardrive_hears_on(rtl, noted):
     rx.tap = broken
     heard_by(rx, plane("4840d6", 25.3, -77.4))
     rx._tick()
-    assert len(rx.sky) == 1 and rx.tap is None and "Aircraft viewer" in noted.read_text()
+    # The reader drops the broken viewer, then writes the note: on a slow board the note comes a moment later.
+    assert wait_until(lambda: noted.exists() and "Aircraft viewer" in noted.read_text())
+    assert len(rx.sky) == 1 and rx.tap is None
     heard_by(rx, plane("a1b2c3", 25.3, -77.4))
     rx._tick()
     assert len(rx.sky) == 2

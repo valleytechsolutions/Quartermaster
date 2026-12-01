@@ -127,7 +127,7 @@ SECTIONS = [
                                                     ("high", "Strong only")], "Weakest evidence listed in Recon."),
         ("recon_alert_min", "Alert from", [("medium", "Medium evidence"), ("high", "Strong only"),
                                            ("low", "Weak hints")], "Evidence needed before Recon alerts you."),
-        ("recon_sound", "Alert sound", ON_OFF, "Beep when Recon raises an alert."),
+        ("recon_sound", "Alert sound", ON_OFF, "Recon uses the Flock and Axon tones from Drive Alerts. Other alerts beep."),
         ("recon_categories", "Watch list", None, "Kinds of devices Recon looks for."),
     ]),
     ("SCREEN", [

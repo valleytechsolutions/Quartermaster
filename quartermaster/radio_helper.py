@@ -17,7 +17,7 @@ HEADER = struct.Struct("<IIId")
 TIMEOUT = 25.0
 MAX_ID = 2 ** 31 - 1
 WORDS = {
-    "missing": "Radio helper not installed. Update Quartermaster from the AppStore.",
+    "missing": "Radio helper not installed. Update Quartermaster in the AppStore.",
     "no_group": "Restart the Cardputer once so the new permission applies.",
     "off": "Deep scan is off in Settings.",
     "ready": "Radio helper ready",

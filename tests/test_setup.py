@@ -1,6 +1,7 @@
 import hashlib
 import http.client
 import json
+import time
 import urllib.parse
 
 import pytest
@@ -108,6 +109,14 @@ def test_logs_ignore_list_and_upload_button(setup):
     browser.request("POST", "/upload", {"csrf": token})
     assert setup.events[-1] == "upload"
     assert browser.request("POST", "/save", {"csrf": token, "wdgwars_key": "k" * 40000})[0] == 413
+
+
+def test_the_setup_page_stops_at_once_when_its_screen_closes(tmp_path):
+    server = SetupServer(tmp_path / "logs", {}, tmp_path / "accounts.json", port=0, host="127.0.0.1").start()
+    time.sleep(0.1)
+    started = time.monotonic()
+    server.stop()
+    assert time.monotonic() - started < 0.2 and server.server is None
 
 
 def test_qr_codes_match_the_reference_encoder():

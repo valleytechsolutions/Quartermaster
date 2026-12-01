@@ -7,14 +7,14 @@ from quartermaster import radios, recon
 from quartermaster.engine import Wardrive
 from quartermaster.recon_engine import Recon
 from tests.fakes import NoBle, QuietFleet
-from tests.test_core import FIX, NOW
+from tests.test_core import FIX, NO_COUNTRY, NOW, PHY, one_radio
 from tests.test_engine import ADAPTERS, FakeGPS
 
 
 class Sound:
     played, volume = 0, None
 
-    def play(self, volume="high"):
+    def play(self, volume="high", tone="beep", kind="recon"):
         Sound.played += 1
         Sound.volume = volume
 
@@ -53,6 +53,16 @@ def test_classifier_grades_the_known_families():
     assert len(recon.VENDOR_PREFIXES) > 150 and set(recon.CATEGORY_LABELS) == set(recon.CATEGORIES)
 
 
+@pytest.mark.parametrize("name,category", [
+    ("Saxon Speaker", None), ("Interflock Headphones", None), ("Lab-AXON", "axon"), ("Flock-1", "flock"),
+])
+def test_camera_name_hints_respect_word_starts(name, category):
+    ad = recon.advertisement_from_properties(name=name)
+    result = recon.classify_ble("02:00:00:00:00:01", 1, ad)
+    assert result["category"] == category
+    assert result["confidence"] == (recon.LOW if category else recon.NONE)
+
+
 def test_recon_flags_alerts_and_logs_only_flagged_devices(tmp_path):
     r = make(tmp_path)
     r.start()
@@ -83,6 +93,43 @@ def test_recon_respects_the_watch_list_and_evidence_level(tmp_path):
     r.observe("wifi", wifi("B4:1E:52:00:00:01", "x"))                # flock OUI: medium
     assert [d["address"] for d in r.device_list()] == ["B4:1E:52:00:00:01"] and Sound.played == 0
     r.stop()
+
+
+def test_recon_alert_sounds_follow_the_saved_choices_from_the_home_screen(tmp_path, monkeypatch):
+    from unittest.mock import Mock, call
+    from quartermaster.recon_engine import AlertSound
+    from quartermaster.ui.screens import Home
+    from tests.test_ui import make_app, press
+
+    app = make_app(tmp_path, drive_alert_volume="low", drive_alert_tones=False)
+    player = Mock()
+    app.recon.sound = AlertSound(player)
+    monkeypatch.setattr(app.recon, "classify", lambda transport, item:
+                        {"category": item["ssid"], "confidence": recon.STRONG})
+
+    def observe(number, category):
+        app.recon.observe("wifi", wifi("02:00:00:00:00:%02X" % number, category))
+
+    press(app, "R", "SPACE", "ESC")
+    try:
+        assert app.recon_running and isinstance(app.screen, Home)
+        observe(1, "flock")
+        observe(2, "axon")
+        observe(3, "ring")
+        app.change("drive_alert_sounds", {"flock": "chirp", "axon": "silent"})
+        observe(4, "flock")
+        observe(5, "axon")
+        app.change("drive_alert_mute", ["flock"])
+        observe(6, "flock")
+        app.change("recon_sound", False)
+        observe(7, "ring")
+        assert len(app.recon.alerts) == 7
+        assert player.play.call_args_list == [call("caw", "low", kind="recon-flock"),
+                                             call("siren", "low", kind="recon-axon"),
+                                             call("beep", "low", kind="recon"),
+                                             call("chirp", "low", kind="recon-flock")]
+    finally:
+        app.stop_recon()
 
 
 def test_recon_notices_a_device_that_travels_with_you(tmp_path):
@@ -125,6 +172,20 @@ def test_recon_alerts_once_about_devices_that_stay_and_again_when_they_come_back
         gps.fix["latitude"] = FIX["latitude"] + minute * 0.001
         r.observe("ble", tag)
     assert [a["follow"] for a in r.alerts if a["address"] == tag["address"]] == [True, False]
+    r.stop()
+
+
+def test_every_recon_start_asks_iw_again_so_a_wifi_country_set_since_counts(tmp_path, monkeypatch):
+    _, asked, said = one_radio(tmp_path, monkeypatch)
+    said[0] = NO_COUNTRY
+    r = Recon({}, FakeGPS(FIX), root=tmp_path, ble=NoBle(), fleet=QuietFleet, sound=Sound(), clock=lambda: NOW)
+    r.start()
+    assert [a["bands"] for a in r.adapters] == [a["bands"] for a in r.fleet.adapters] == [["2.4", "5"]]
+    r.stop()
+    said[0] = PHY
+    r.start()
+    assert [a["bands"] for a in r.adapters] == [a["bands"] for a in r.fleet.adapters] == [["2.4", "5", "6"]]
+    assert len(asked) == 2
     r.stop()
 
 

@@ -1,13 +1,16 @@
 import base64
 import gzip
 import http.server
+import io
 import json
+import os
 import threading
 import time
+import zlib
 
 import pytest
 
-from quartermaster import accounts, adsb, uploads, wigle
+from quartermaster import accounts, adsb, mesh, uploads, wigle
 from tests.test_core import FIX, NOW
 
 KEYS = {"wigle_name": "AIDabcdef0123456789", "wigle_token": "0123456789abcdef", "wdgwars_key": "f" * 64,
@@ -358,3 +361,95 @@ def test_the_3_day_note_goes_by_when_the_aircraft_were_heard_not_when_the_file_w
     site.replies[("POST", "/v1/ingest/signals")] = (200, {"item_count": 1})
     assert uploads.upload("wardrift", path, KEYS, site.endpoints).detail == \
         "Wardrift has it (1 aircraft). Over 3 days old, so it earns no points"
+
+
+@pytest.mark.parametrize("kind", ["aircraft", "mesh"])
+def test_a_damaged_aircraft_or_mesh_file_is_refused_and_the_logs_after_it_still_go(site, tmp_path, kind):
+    logs = tmp_path / "logs"
+    if kind == "aircraft":
+        damaged = make_aircraft(logs, NOW, "quartermaster_20261118-100000.aircraft.json.gz", 40)
+    else:
+        logs.mkdir()
+        damaged = logs / "quartermaster_20261118-100000.mesh.json.gz"
+        damaged.write_bytes(gzip.compress(json.dumps({"now": NOW, "nodes": [{"id": n} for n in range(50)]}).encode()))
+    good, load = damaged.read_bytes(), adsb.load if kind == "aircraft" else mesh.load
+    for offset in range(10, len(good) - 8):
+        damaged.write_bytes(good[:offset] + bytes([good[offset] ^ 0xFF]) + good[offset + 1:])
+        try:
+            load(damaged)
+        except zlib.error:
+            break
+        except (OSError, EOFError, ValueError):
+            pass
+    with pytest.raises(zlib.error):
+        load(damaged)
+    log = make_log(logs)
+    site.accept_everything()
+    up = uploader(tmp_path, site)
+    assert up.logs() == [damaged, log] and up.run_pass() is False
+    assert up.marks(log.name) == {"wigle": "done", "wdgwars": "done", "wardrift": "done"}
+    assert up.marks(damaged.name)["wardrift"] == "rejected"
+    assert up.ledger.entry(damaged.name, "wardrift")["detail"] == "The %s file cannot be read" % kind
+
+
+def test_with_only_when_asked_no_next_try_is_promised(tmp_path, monkeypatch):
+    from quartermaster.ui import gfx, screens
+    monkeypatch.setattr(uploads, "BACKOFF", (0.3,) * 5)
+    monkeypatch.setattr(uploads, "IDLE_CHECK", 0.1)
+    make_log(tmp_path / "logs")
+    accounts.save(KEYS, tmp_path / "accounts.json")
+    calls, cfg = [], {"auto_upload": False}
+
+    def offline(service, path, saved, endpoints, **extra):
+        calls.append(service)
+        return uploads.Outcome(uploads.RETRY, "No internet connection")
+
+    def until(test):
+        deadline = time.monotonic() + 5
+        while not test() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return test()
+    up = uploads.Uploader(tmp_path, cfg, accounts_path=tmp_path / "accounts.json", sender=offline)
+    up.start()
+    try:
+        up.kick(manual=True)
+        assert until(lambda: len(calls) == 3)
+        time.sleep(0.6)
+        status = up.status()
+        assert len(calls) == 3 and status["next_try"] is None
+        assert screens.Uploads.headline(status, time.time()) == ("3 uploads waiting. Press OK to send", gfx.AMBER)
+        cfg["auto_upload"] = True
+        up.kick()
+        assert until(lambda: up.status()["next_try"] is not None) and len(calls) >= 6
+        cfg["auto_upload"] = False
+        assert up.status()["next_try"] is None
+    finally:
+        up.stop()
+
+
+def test_the_ledger_is_written_as_before_and_only_when_something_changed(tmp_path):
+    path = tmp_path / "uploads.json"
+    ledger = uploads.Ledger(path)
+    for i in range(50):
+        state = uploads.REJECTED if i % 3 == 0 else uploads.DONE
+        ledger.record("quartermaster_20261118-%06d.wigle.csv" % i, "wigle" if i % 2 else "wdgwars",
+                      uploads.Outcome(state, 'WiGLE \u00e9 "x" \\ %d \u2713' % i, "T-%d" % i), NOW + i)
+
+    def written():
+        expected = io.StringIO()
+        json.dump(ledger.data, expected, indent=1, sort_keys=True)
+        return path.read_text(encoding="utf-8") == expected.getvalue()
+    assert written() and "\\u00e9" in path.read_text(encoding="utf-8")
+    os.utime(path, ns=(1, 1))
+    ledger.reopen("quartermaster_20261118-000001.wigle.csv")
+    ledger.reopen("quartermaster_20261118-999999.wigle.csv")
+    assert path.stat().st_mtime_ns == 1
+    ledger.reopen("quartermaster_20261118-000000.wigle.csv")
+    assert path.stat().st_mtime_ns != 1 and written()
+    assert json.loads(path.read_text(encoding="utf-8"))["quartermaster_20261118-000000.wigle.csv"] == {}
+    ledger.reopen()
+    assert written() and not any(entry.get("state") == uploads.REJECTED for services in ledger.data.values()
+                                 for entry in services.values())
+    os.utime(path, ns=(1, 1))
+    ledger.reopen()
+    assert path.stat().st_mtime_ns == 1 and uploads.Ledger(path).data == ledger.data

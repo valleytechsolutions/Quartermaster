@@ -7,7 +7,8 @@ import time
 import pytest
 
 from quartermaster import biscuit, radio_helper
-from quartermaster.ui import biscuit_screen, screens
+from quartermaster.ui import biscuit_screen, gfx, screens
+from quartermaster.ui.app import BISCUIT_ON
 from tests import test_pi_words, test_radiod
 from tests.test_pi_words import look, said
 from tests.test_radiod import ask, radiod, session
@@ -187,6 +188,37 @@ def test_the_node_reports_as_a_pager_then_scans_6ghz_only_for_its_own_biscuit():
     assert final["final"] and final["sent"] == 1 and final["heard"] == 1
 
 
+class FlakyRadio(FakeRadio):
+    """Every 7th return to channel 6 fails as a busy USB adapter does, leaving the radio on its 6 GHz channel."""
+
+    def __init__(self, biscuits, limit=60.0):
+        super().__init__(biscuits, limit)
+        self.homes = 0
+
+    def tune(self, freq):
+        if freq == 2437:
+            self.homes += 1
+            if self.homes % 7 == 0:
+                raise OSError(16, "Device or resource busy")
+        super().tune(freq)
+
+
+def test_the_node_sends_only_on_channel_6_even_when_a_return_there_fails():
+    biscuit = FakeBiscuit()
+    radio = FlakyRadio([biscuit])
+    node = radiod.BiscuitNode(radio.tune, radio, lambda kind, body: None, set(radiod.ALL_6GHZ), clock=radio.clock)
+    radio.node = node
+    node.run()
+    assert node.tune_failures and node.state == "scanning" and biscuit.records
+    assert {freq for _, _, freq in radio.sent} == {2437}
+    assert node.sent == len(biscuit.records)
+    sends = len(radio.sent)
+    node.tune(6135)
+    node.frame(radiotap(6135, -40) + radiod.espnow_frame(PAGER, BISCUIT, 9, radiod.enow(radiod.CONFIG_UPDATE),
+                                                         nonce=b"1234"))
+    assert len(radio.sent) == sends
+
+
 def test_a_secure_biscuit_and_old_firmware_get_no_scan():
     node, radio, _ = run_node([FakeBiscuit(b"wdbatch=1 encrypt=1")], limit=3)
     assert node.core is None and node.state == "secure"
@@ -295,6 +327,16 @@ def test_the_helper_needs_6ghz_and_channel_6_on_the_adapter(radios):  # noqa: F8
     assert "no 6 GHz channels" in ask(sess, cmd="biscuit_node", vif=vif, device="pi")["error"]
 
 
+def test_a_running_node_keeps_its_monitor_from_hopping(radios):  # noqa: F811
+    _, sess = session(radios)
+    sess.system.node_socket = lambda vif: QuietSocket(PAGER)
+    vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
+    assert ask(sess, cmd="biscuit_node", vif=vif, device="pi")["ok"]
+    assert ask(sess, cmd="hop_plan", vif=vif, plan=[[6115, 20, 100]])["error"] == "the monitor is busy"
+    sess.restore()
+    assert vif not in sess.monitors
+
+
 def test_the_client_hands_biscuit_messages_to_its_sink():
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     client = radio_helper.Client(connect=lambda path: ours).open()
@@ -324,6 +366,8 @@ def test_picking_the_adapter():
     assert biscuit.pick_adapter(five) is None and "6 GHz" in biscuit.why_none(five)
     busy = [dict(ADAPTERS6[1], connected=True)]
     assert biscuit.pick_adapter(busy) is None and "in use" in biscuit.why_none(busy)
+    for adapters in (ADAPTERS6[:1], five, busy):
+        assert len(biscuit.why_none(adapters)) <= 120
     assert radiod.biscuit_name(BISCUIT) == "Biscuit 00B1"
     assert radiod.biscuit_name(BISCUIT, b"wdbatch=1 name=Pro") == "Pro"
 
@@ -394,6 +438,35 @@ def test_a_missing_helper_is_said_in_the_words_of_the_device(tmp_path):
     assert link.error == radio_helper.words("missing", diy=True)
 
 
+def drawn_in(app, monkeypatch, color, face=None):
+    """The texts the screen draws now in one colour, and in one font when given."""
+    found, put = [], gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        if fill == color and face in (None, f):
+            found.append(text)
+        return put(canvas, xy, text, f, fill, anchor)
+    with monkeypatch.context() as patch:
+        patch.setattr(gfx.Canvas, "put", record)
+        app.compose()
+    return found
+
+
+def test_the_no_6ghz_reason_is_shown_whole(device, tmp_path, monkeypatch):
+    five = [dict(ADAPTERS6[1], freqs=[2437, 5180])]
+
+    class NoSix(FakeClient):
+        def request(self, cmd, timeout=None, **args):
+            return {"adapters": five} if cmd == "adapters" else super().request(cmd, timeout, **args)
+    app = make_app(tmp_path)
+    app.biscuit = biscuit.BiscuitLink(connect=lambda: (NoSix(), "ready", ""))
+    app.push(biscuit_screen.BiscuitNode())
+    press(app, "ENTER")
+    assert wait_for(lambda: app.biscuit.state == biscuit.FAILED)
+    assert app.biscuit.error == biscuit.why_none(five) and app.biscuit.error.endswith(" allows 6 GHz.")
+    assert " ".join(drawn_in(app, monkeypatch, gfx.RED)) == app.biscuit.error
+
+
 class Link:
     """Node mode in the state a test puts it in."""
 
@@ -449,12 +522,59 @@ def test_the_biscuit_screen_in_every_state_on_every_screen(device, tmp_path, dra
     assert any("Pager:v1.1.0" in text for text in drawn) and any("Biscuit Pro" in text for text in drawn)
 
 
+def test_big_node_counts_fit_their_tiles(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    app.biscuit = Link(biscuit.SCANNING, heard=148, sent=100000, updates=1234567, queued=7, channel=37)
+    app.push(biscuit_screen.BiscuitNode())
+    found, put = {}, gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        found[text] = f
+        return put(canvas, xy, text, f, fill, anchor)
+    monkeypatch.setattr(gfx.Canvas, "put", record)
+    app.compose()
+    app.biscuit.live.update(heard=99999, sent=999999)
+    app.compose()
+    assert not [text for text in found if "…" in text]
+    assert found["148"] == found["7"] == found["99,999"] == gfx.font("display", 17)
+    assert found["100,000"] == found["999,999"] == gfx.font("display", 15)
+    assert found["1,234,567"] == gfx.font("display", 12)
+
+
 def test_node_mode_waits_for_a_wardrive_or_recon_to_stop(tmp_path):
     app = make_app(tmp_path)
     app.biscuit = Link()
     app.start_wardrive()
     app.push(biscuit_screen.BiscuitNode())
     press(app, "ENTER")
-    assert app.biscuit.started == 0 and app.toast_text == biscuit_screen.BUSY
+    assert app.biscuit.started == 0 and app.toast_text == "Stop the wardrive first: node mode scans 6 GHz only."
     app.stop_wardrive()
     assert isinstance(app.screen, (screens.Summary, screens.Home, biscuit_screen.BiscuitNode))
+    app.start_recon()
+    app.push(biscuit_screen.BiscuitNode())
+    press(app, "ENTER")
+    assert app.biscuit.started == 0 and app.toast_text == "Stop Recon first: node mode scans 6 GHz only."
+    app.stop_recon()
+    press(app, "ENTER")
+    assert app.biscuit.started == 1
+
+
+def test_the_node_mode_toasts_are_whole_on_every_screen(device, tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    face = gfx.font("bold", 10) if app.square is None else app.square.small
+    app.biscuit = Link(biscuit.SCANNING)
+    on = BISCUIT_ON if app.square else "Biscuit node mode is on. Stop it in Settings > Biscuit node."
+    for start in (app.start_wardrive, app.start_recon):
+        app.home()
+        start()
+        assert not app.wardriving and not app.recon_running and app.toast_text == on
+        assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)) == on
+    app.biscuit = Link()
+    for start, stop, words in ((app.start_wardrive, app.stop_wardrive, "the wardrive"),
+                               (app.start_recon, app.stop_recon, "Recon")):
+        start()
+        app.push(biscuit_screen.BiscuitNode())
+        press(app, "ENTER")
+        assert app.biscuit.started == 0 and app.toast_text == "Stop %s first: node mode scans 6 GHz only." % words
+        assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)) == app.toast_text
+        stop()

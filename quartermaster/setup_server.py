@@ -156,7 +156,7 @@ class SetupServer:
                     raise
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True, name="setup-page").start()
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True, name="setup-page").start()
         return self
 
     def stop(self):

@@ -34,6 +34,7 @@ TONES = {
     "siren": ("Siren", [_seg(620, 1480, 600, "tri", 1.0, "exp"), _seg(1480, 620, 600, "tri", 1.0, "exp")]),
     "yelp": ("Yelp", [_seg(650, 1650, 170, "tri"), _seg(1650, 650, 170, "tri")] * 4),
     "chirp": ("Chirp", [_seg(2000, 3400, 55), _rest(45)] * 3 + [_seg(3300, 1900, 180, curve="exp")]),
+    "caw": ("Crow caw", [_seg(495, 365, 270, "caw"), _rest(155), _seg(470, 330, 310, "caw", 0.9)]),
     "shutter": ("Shutter", [_seg(0, 0, 10, "noise"), _rest(45), _seg(0, 0, 14, "noise", 0.8), _rest(70),
                             _seg(700, 2600, 320, "sine", 0.55, "exp")]),
     "ping": ("Ping", [_seg(2093, 2093, 180, "glass"), _seg(2637, 2637, 320, "glass")]),
@@ -41,7 +42,7 @@ TONES = {
 }
 TONES["silent"] = ("Silent", [])
 TONES["beep"] = ("Recon beep", [_seg(1760, 1760, 90, level=0.4), _rest(40), _seg(2349, 2349, 120, level=0.4)])
-ORDER = ("siren", "yelp", "chirp", "shutter", "ping", "blip", "silent")
+ORDER = ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "silent")
 
 
 def name(tone):
@@ -74,6 +75,12 @@ def render(tone, volume="high"):
                 wave_ = np.where(np.sin(angle) >= 0, 1.0, -1.0)
             elif kind == "glass":
                 wave_ = (np.sin(angle) + 0.35 * np.sin(2.76 * angle)) / 1.35 * np.exp(-5 * t)
+            elif kind == "caw":
+                # A crow's call has a rough, nasal voice with a short attack and a fading tail.
+                voice = (np.sin(angle) + 0.8 * np.sin(2 * angle) + 0.65 * np.sin(3 * angle)
+                         + 0.4 * np.sin(4 * angle)) / 2.85
+                rasp = 0.75 + 0.25 * np.sin(angle / 8)
+                wave_ = voice * rasp * np.minimum(1, t / 0.1) * np.minimum(1, (1 - t) / 0.28)
             else:
                 wave_ = np.sin(angle)
         fade = max(1, min(int(RATE * 0.004), n // 2))
