@@ -150,6 +150,12 @@ PARITY = [
     ("EAP", 2437, beacon(ssid=b"eduroam", extra=rsn(akms=(1,))),
      "\tDS Parameter set: channel 6\n\tRSN:\t * Version: 1\n\t\t * Group cipher: CCMP\n"
      "\t\t * Pairwise ciphers: CCMP\n\t\t * Authentication suites: IEEE 802.1X\n"),
+    ("FT-EAP", 2437, beacon(ssid=b"Campus", extra=rsn(akms=(1, 3))),
+     "\tDS Parameter set: channel 6\n\tRSN:\t * Version: 1\n\t\t * Group cipher: CCMP\n"
+     "\t\t * Pairwise ciphers: CCMP\n\t\t * Authentication suites: IEEE 802.1X FT/IEEE 802.1X\n"),
+    ("FT-EAP only", 2437, beacon(ssid=b"Roam", extra=rsn(akms=(3,))),
+     "\tDS Parameter set: channel 6\n\tRSN:\t * Version: 1\n\t\t * Group cipher: CCMP\n"
+     "\t\t * Pairwise ciphers: CCMP\n\t\t * Authentication suites: FT/IEEE 802.1X\n"),
     ("FT-PSK", 2437, beacon(ssid=b"Fast", extra=rsn(akms=(2, 4))),
      "\tDS Parameter set: channel 6\n\tRSN:\t * Version: 1\n\t\t * Group cipher: CCMP\n"
      "\t\t * Pairwise ciphers: CCMP\n\t\t * Authentication suites: PSK FT/PSK\n"),
@@ -214,6 +220,15 @@ def test_a_beacon_becomes_the_same_network_iw_reports(name, freq, frame, extra):
                   "rssi"):
         assert net[field] == expected[field], field
     assert net["interface"] == "qmmon0" and net["last_seen_ms"] == 0
+
+
+def test_fast_roaming_enterprise_suites_are_read_whole():
+    text = IW.format(bssid=AP.lower(), freq=2437, privacy=" Privacy", ssid="Vault", extra="\tRSN:\t * Version: 1\n"
+                     "\t\t * Group cipher: GCMP-256\n\t\t * Pairwise ciphers: GCMP-256\n"
+                     "\t\t * Authentication suites: IEEE 802.1X/SHA-256 FT/IEEE 802.1X/SHA-384\n")
+    net = parse_iw_scan(text)[0]
+    assert net["rsn"]["auth"] == ["IEEE 802.1X/SHA-256", "FT/IEEE 802.1X/SHA-384"]
+    assert net["capabilities"] == "[WPA2-EAP-GCMP-256][ESS]" and net["security"] == "EAP"
 
 
 def test_a_neighbour_channel_beacon_is_logged_on_its_own_channel():

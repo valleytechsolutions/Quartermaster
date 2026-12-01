@@ -63,7 +63,7 @@ class BleScanner:
         if not self.started:
             self.open()
         try:
-            objects = self.manager.GetManagedObjects()
+            objects = self.manager.GetManagedObjects(byte_arrays=True)
         except self.dbus.exceptions.DBusException as exc:
             self.close()
             raise ScanUnavailable("Bluetooth service stopped") from exc

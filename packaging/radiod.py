@@ -663,6 +663,9 @@ class Session:
 
     def do_hop_plan(self, vif, plan):
         vif, entry = self._owned(vif)
+        node = entry.get("node")
+        if node is not None and node.is_alive():
+            raise Refused("the monitor is busy")
         allowed = self.system.phy_info(entry["phy"])["freqs"]
         steps = check_plan(plan, allowed)
         hopper = entry.get("hopper")
@@ -1099,6 +1102,8 @@ class BiscuitNode(threading.Thread):
         return True
 
     def send(self, dst, payload):
+        if self.freq != BISCUIT_HOME:
+            return False
         if self.radio.send(dst, payload):
             if dst != BROADCAST:
                 self.last_unicast = self.clock()
@@ -1208,8 +1213,10 @@ class BiscuitNode(threading.Thread):
                     pass
 
     def home(self, seconds):
-        self.tune(BISCUIT_HOME)
         self.channel = None
+        if not self.tune(BISCUIT_HOME):
+            self.listen(seconds)
+            return
         now = self.clock()
         if self.core is not None and self.last_ack is not None and now - self.last_ack > LOST_SECONDS:
             self.lost()

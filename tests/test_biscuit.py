@@ -187,6 +187,37 @@ def test_the_node_reports_as_a_pager_then_scans_6ghz_only_for_its_own_biscuit():
     assert final["final"] and final["sent"] == 1 and final["heard"] == 1
 
 
+class FlakyRadio(FakeRadio):
+    """Every 7th return to channel 6 fails as a busy USB adapter does, leaving the radio on its 6 GHz channel."""
+
+    def __init__(self, biscuits, limit=60.0):
+        super().__init__(biscuits, limit)
+        self.homes = 0
+
+    def tune(self, freq):
+        if freq == 2437:
+            self.homes += 1
+            if self.homes % 7 == 0:
+                raise OSError(16, "Device or resource busy")
+        super().tune(freq)
+
+
+def test_the_node_sends_only_on_channel_6_even_when_a_return_there_fails():
+    biscuit = FakeBiscuit()
+    radio = FlakyRadio([biscuit])
+    node = radiod.BiscuitNode(radio.tune, radio, lambda kind, body: None, set(radiod.ALL_6GHZ), clock=radio.clock)
+    radio.node = node
+    node.run()
+    assert node.tune_failures and node.state == "scanning" and biscuit.records
+    assert {freq for _, _, freq in radio.sent} == {2437}
+    assert node.sent == len(biscuit.records)
+    sends = len(radio.sent)
+    node.tune(6135)
+    node.frame(radiotap(6135, -40) + radiod.espnow_frame(PAGER, BISCUIT, 9, radiod.enow(radiod.CONFIG_UPDATE),
+                                                         nonce=b"1234"))
+    assert len(radio.sent) == sends
+
+
 def test_a_secure_biscuit_and_old_firmware_get_no_scan():
     node, radio, _ = run_node([FakeBiscuit(b"wdbatch=1 encrypt=1")], limit=3)
     assert node.core is None and node.state == "secure"
@@ -293,6 +324,16 @@ def test_the_helper_needs_6ghz_and_channel_6_on_the_adapter(radios):  # noqa: F8
         return info
     sess.system.phy_info = no_six
     assert "no 6 GHz channels" in ask(sess, cmd="biscuit_node", vif=vif, device="pi")["error"]
+
+
+def test_a_running_node_keeps_its_monitor_from_hopping(radios):  # noqa: F811
+    _, sess = session(radios)
+    sess.system.node_socket = lambda vif: QuietSocket(PAGER)
+    vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
+    assert ask(sess, cmd="biscuit_node", vif=vif, device="pi")["ok"]
+    assert ask(sess, cmd="hop_plan", vif=vif, plan=[[6115, 20, 100]])["error"] == "the monitor is busy"
+    sess.restore()
+    assert vif not in sess.monitors
 
 
 def test_the_client_hands_biscuit_messages_to_its_sink():

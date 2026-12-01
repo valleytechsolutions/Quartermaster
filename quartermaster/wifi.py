@@ -16,6 +16,9 @@ import time
 from . import faults
 
 
+_SEEN = re.compile(r"\n\tlast seen: ([0-9]{1,12}) ms ago")
+
+
 class ScanUnavailable(RuntimeError):
     pass
 
@@ -139,15 +142,15 @@ def parse_iw_scan(text):
     """Networks from `iw dev <if> scan` or `scan dump`, with everything WiGLE wants."""
     networks, current, block = [], None, None
     for line in text.split("\n"):
-        match = re.match(r"BSS ((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})", line)
-        if match:
-            current = {"bssid": match.group(1).upper(), "ssid": "", "rssi": None, "channel": None,
-                       "frequency": None, "privacy": False, "ibss": False, "wps": False, "wpa": None,
-                       "rsn": None, "last_seen_ms": None, "hidden": False}
-            networks.append(current)
-            block = None
-            continue
         if line.startswith("BSS "):
+            match = re.match(r"BSS ((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})", line)
+            if match:
+                current = {"bssid": match.group(1).upper(), "ssid": "", "rssi": None, "channel": None,
+                           "frequency": None, "privacy": False, "ibss": False, "wps": False, "wpa": None,
+                           "rsn": None, "last_seen_ms": None, "hidden": False}
+                networks.append(current)
+                block = None
+                continue
             current = None
         if current is None or not line.startswith(("\t", " ")):
             continue
@@ -162,7 +165,7 @@ def parse_iw_scan(text):
                 block["group"] = values
             elif key == "authentication suites":
                 # "IEEE 802.1X" is one suite printed as two words.
-                suites = re.findall(r"IEEE 802\.1X(?:/\S+)?|\S+", value.strip())
+                suites = re.findall(r"(?:FT/)?IEEE 802\.1X(?:/\S+)?|\S+", value.strip())
                 block["auth"] = suites
             continue
         if not stripped.startswith("* "):
@@ -220,7 +223,8 @@ class AdapterScanner:
         self.sweeps = 0
         self.last_sweep_seconds = None
         self.direct = None          # None: untested, True: iw may trigger scans, False: use NetworkManager
-        self.sleep = time.sleep
+        self.halt = threading.Event()
+        self.sleep = self.halt.wait
         self.poll_seconds = 1.0
         self.sweep_timeout = 12.0
 
@@ -281,13 +285,15 @@ class AdapterScanner:
         previous, text, deadline = -1, "", started + self.sweep_timeout
         while True:
             self.sleep(self.poll_seconds)
+            if self.halt.is_set():
+                return ""
             result = self._run(["iw", "dev", self.interface, "scan", "dump"])
             if result.returncode != 0:
                 self.last_error = (result.stderr or "scan failed").strip().splitlines()[-1][:80]
                 raise ScanUnavailable("%s: %s" % (self.interface, self.last_error))
             text = result.stdout
             window = (self.clock() - started) * 1000 + 300
-            fresh = sum(1 for n in parse_iw_scan(text) if n["last_seen_ms"] is not None and n["last_seen_ms"] <= window)
+            fresh = sum(1 for ago in _SEEN.findall(text) if int(ago) <= window)
             if (fresh and fresh == previous) or self.clock() >= deadline:
                 return text
             previous = fresh
@@ -331,7 +337,8 @@ class WifiFleet:
             for name, adapter in present.items():
                 if name in self.running or self.stopped.is_set():
                     continue
-                scanner, gone = self.scanner_class(adapter), threading.Event()
+                scanner = self.scanner_class(adapter)
+                gone = getattr(scanner, "halt", None) or threading.Event()
                 thread = threading.Thread(target=self._loop, args=(scanner, gone, self._delay(adapter)), daemon=True,
                                           name="wifi-" + name)
                 self.running[name] = (scanner, gone, thread)
