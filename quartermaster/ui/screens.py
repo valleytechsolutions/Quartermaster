@@ -10,7 +10,7 @@ import os
 import re
 import time
 
-from .. import (__version__, accounts, adsb, config, flasher, hardware, lora, mesh, powerguard, qr, recon,
+from .. import (__version__, accounts, adsb, config, faults, flasher, hardware, lora, mesh, powerguard, qr, recon,
                 updates_check, uploads, wigle)
 from ..nodes import CHIP_NAMES, NEWER, NO_HUB, NOT_ON_HUB, NOT_PLUGGED, OLDER, PAIR_SECONDS, UNPLUGGED, chip_of
 from ..tracker import BLE, BT, WIFI
@@ -290,25 +290,42 @@ def gps_wait(app, s):
 
 class Splash(Screen):
     chrome = False
-    refresh = 0.04
+    refresh = splash.FRAME
 
-    def __init__(self):
-        self.started = None
+    def __init__(self, intro=None):
+        self.started, self.intro, self.failed = None, intro, False
 
     def hints(self, app):
         return []
 
+    def take_over(self):
+        """The intro drew the animation while the app loaded: stop it, and carry on from where it got to."""
+        intro, self.intro = self.intro, None
+        if intro is not None:
+            self.started = intro.stop()
+
     def render(self, c, app):
         if self.started is None:
-            self.started = time.monotonic()
-        c.image.paste(splash.frame(min(1.0, (time.monotonic() - self.started) / splash.SECONDS)), (0, 0))
+            self.take_over()
+        try:
+            if self.started is None:
+                splash.warm()
+                self.started = time.monotonic()
+            c.image.paste(splash.frame(min(1.0, (time.monotonic() - self.started) / splash.SECONDS)), (0, 0))
+        except Exception:
+            faults.note("Boot animation")
+            self.failed = True
 
     def done(self):
-        return self.started is not None and time.monotonic() - self.started >= splash.SECONDS + splash.HOLD
+        return self.failed or self.started is not None and \
+            time.monotonic() - self.started >= splash.SECONDS + splash.HOLD
 
     def handle(self, key, app):
         app.pop()
         return True
+
+    def closed(self, app):
+        self.take_over()
 
 
 class Home(Screen):

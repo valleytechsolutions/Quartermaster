@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.3
+
+- **The boot animation is on screen at once.** The ship now appears as soon as Quartermaster opens and sails while the rest of the app loads, instead of after it. Until now the CardputerZero showed the launcher's "Loading" box for about three seconds first. The menu also comes sooner, because the loading and the animation now happen at the same time.
+- **The boot animation runs smoothly.** The sails, the logos and the name are made before the ship sets off, so the animation no longer pauses for a moment when the first sail drops.
+- **The boot animation never stops Quartermaster.** A logo that cannot be read leaves a plain sail, and an animation that cannot be drawn goes straight to the menu, without the "That screen hit a problem" note.
+- A key pressed while Quartermaster is still loading no longer skips the animation before you have seen it. A key pressed while the ship sails still skips it, as before.
+- **Less memory.** The screen is now drawn without numpy, which takes about a second to load on the CardputerZero and about 19 MB of its memory. numpy now loads only the first time an alert tone is made, so that first tone after the Cardputer starts can come up to a second later. Every picture on the screen is the same, byte for byte.
+
 ## 1.4.2
 
 - **A Biscuit node works like a Hak5 Pager node.** In Biscuit node mode the adapter takes an address that starts like a Pager's (00:13:37) and keeps the last half of its own, and it changes channel the way the Pager payload does. Its own address comes back when the node stops. Because the address is new, remove the old node in the Biscuit Manager app and add it again from Nearby.

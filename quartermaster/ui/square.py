@@ -6,7 +6,7 @@ import time
 from PIL import Image
 
 from .. import __version__, accounts, qr
-from . import icons, recon_screens, screens, sky_screens
+from . import icons, recon_screens, screens, sky_screens, splash
 from .biscuit_screen import BiscuitNode
 from .gfx import (AMBER, BG, CYAN, FOOTER_H, GOLD, GOLD_INK, GREEN, H, LINE, MUTED, RED, STATUS_H,
                   SURFACE, SURFACE_2, TEXT, W, Canvas, clock, font)
@@ -442,11 +442,9 @@ class SquareUI:
         screen = app.screen
         self.sync(screen)
         if isinstance(screen, screens.Splash):
-            c, source = Canvas((self.size, self.size), plain=True), Canvas(plain=True)
+            source = Canvas(plain=True)
             screen.render(source, app)
-            source.image.thumbnail((self.size, self.size), Image.Resampling.LANCZOS)
-            c.paste(source.image, (0, (self.size - source.image.height) // 2))
-            return c.image
+            return splash.fit_square(source.image, self.size)
         c = self.canvas()
         self.heading(c, screen.title or "Quartermaster", app.hw.battery)
         foot = "OK select · K3 actions"

@@ -4,23 +4,29 @@ import fcntl
 import mmap
 import os
 import struct
+import sys
 
 FBIOGET_VSCREENINFO = 0x4600
 FBIOGET_FSCREENINFO = 0x4602
+_HIGH_RED = [v & 0xF8 for v in range(256)]
+_HIGH_GREEN = [v >> 5 for v in range(256)]
+_LOW_GREEN = [v << 3 & 0xE0 for v in range(256)]
+_LOW_BLUE = [v >> 3 for v in range(256)]
 
 
 def to_rgb565(img):
-    try:
-        import numpy as np
+    """The picture as the screen takes it. numpy is used only once something else has loaded it: on the
+    CardputerZero it takes a second to load and about 19 MB to keep, and Pillow alone gives the same bytes."""
+    np = sys.modules.get("numpy")
+    if np is not None:
         a = np.asarray(img.convert("RGB"), dtype=np.uint16)
         value = ((a[..., 0] >> 3) << 11) | ((a[..., 1] >> 2) << 5) | (a[..., 2] >> 3)
         return value.astype("<u2").tobytes()
-    except ImportError:
-        from PIL import Image, ImageChops
-        r, g, b = img.convert("RGB").split()
-        high = ImageChops.add(r.point(lambda v: v & 0xF8), g.point(lambda v: v >> 5))
-        low = ImageChops.add(g.point(lambda v: v << 3 & 0xE0), b.point(lambda v: v >> 3))
-        return Image.merge("LA", (low, high)).tobytes()
+    from PIL import Image, ImageChops
+    r, g, b = img.convert("RGB").split()
+    high = ImageChops.add(r.point(_HIGH_RED), g.point(_HIGH_GREEN))
+    low = ImageChops.add(g.point(_LOW_GREEN), b.point(_LOW_BLUE))
+    return Image.merge("LA", (low, high)).tobytes()
 
 
 class FramebufferDisplay:

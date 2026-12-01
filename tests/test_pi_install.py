@@ -56,12 +56,12 @@ def test_handheld_entry_opens_selected_hat_and_closes_it_on_exit(profile, monkey
     monkeypatch.setattr(GPS, "run", lambda self, stopped: stopped.wait(5))
     seen = []
 
-    def create(display, keyboard, gps, cfg, *, root, splash, hw, cap, updates):
+    def create(display, keyboard, gps, cfg, *, root, splash, hw, cap, updates, intro):
         assert display is panel and keyboard is buttons
         assert Path.cwd() == original_dir and opened_from[0].is_dir()
         assert gps.mode == "auto" and not gps.rails.paths and not cap.cardputer
         assert gps.candidates is hw._gps_ports and gps.candidates.keywords == {"cardputer": False}
-        assert updates is updates_check.check_pi and not splash
+        assert updates is updates_check.check_pi and not splash and intro is None
         instance = Mock(logs_dir=tmp_path)
         seen.append(instance)
         return instance

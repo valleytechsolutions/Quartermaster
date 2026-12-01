@@ -233,7 +233,7 @@ class App:
     def __init__(self, display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=True, wardrive=None, recon=None,
                  uploader=None, hw=None, accounts_path=None, config_path=None, tester=uploads.test,
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
-                 viewer=None):
+                 viewer=None, intro=None):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
         set_theme(cfg.get("theme"))
         self.square = None
@@ -276,7 +276,10 @@ class App:
         self.dirty = True
         self.stack = [screens.Home()]
         if splash and cfg.get("splash", True):
-            self.stack.append(screens.Splash())
+            self.stack.append(screens.Splash(intro))
+        elif intro is not None:
+            intro.stop()
+        self._intro = intro
         self.toast_text, self.toast_color, self.toast_until = "", GOLD, 0.0
         self._booted = False
         self._calls = deque()
@@ -1202,6 +1205,8 @@ class App:
         self.nodes.start()
         self._finisher = threading.Thread(target=self.finish_last, daemon=True, name="finish-last")
         self._finisher.start()
+        if self._intro is not None:
+            getattr(self.keyboard, "flush", lambda: None)()
         drawn = 0.0
         try:
             while self.running:
