@@ -9,10 +9,6 @@ spec = importlib.util.spec_from_file_location("radiod", "/usr/lib/quartermaster/
 radiod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(radiod)
 
-NAMES = {1: "CORE_REQUEST", 2: "CORE_REPLY", 3: "HEARTBEAT", 4: "TEXT", 5: "ROLE_ASSIGN", 6: "OTA", 7: "FW_VERSION",
-         8: "STOP_SCAN", 9: "STOP_ACK", 10: "CONFIG_UPDATE", 11: "CONFIG_ACK", 12: "CONFIG_REQUEST", 15: "ROLE_ACK",
-         16: "ENCRYPT_CONFIG", 17: "IDENTIFY", 19: "WARDRIVE_BATCH", 26: "RELEASE"}
-
 
 def mac(raw):
     return ":".join("%02X" % b for b in raw)
@@ -22,54 +18,51 @@ vifs = sorted(os.path.basename(p) for p in glob.glob("/sys/class/net/qmmon*"))
 if not vifs:
     sys.exit("No Quartermaster monitor is running. Start Biscuit Node first, then run this again.")
 vif = vifs[0]
-own = open("/sys/class/net/%s/address" % vif).read().strip().upper()
-print("Listening on %s (adapter %s, node sends as %s) for 40 seconds. Please wait..." % (
-    vif, own, mac(radiod.pager_address(bytes.fromhex(own.replace(":", ""))))
-    if hasattr(radiod, "pager_address") else own))
-me = {own, mac(radiod.pager_address(bytes.fromhex(own.replace(":", "")))) if hasattr(radiod, "pager_address") else own}
+own = bytes.fromhex(open("/sys/class/net/%s/address" % vif).read().strip().replace(":", ""))
+phy = os.path.basename(os.path.realpath("/sys/class/net/%s/phy80211" % vif))
+driver = os.path.basename(os.path.realpath("/sys/class/net/%s/device/driver" % vif))
+shared = sorted(os.path.basename(os.path.dirname(os.path.dirname(p)))
+                for p in glob.glob("/sys/class/net/*/phy80211") if os.path.basename(os.path.realpath(p)) == phy)
+print("Listening on %s for 40 seconds. Please wait..." % vif)
 sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
 sock.bind((vif, 0))
 sock.settimeout(0.5)
 end = time.monotonic() + 40
-counts = {"frames": 0, "espnow": 0, "radiotap_refused": 0, "acks": 0}
-freqs = {}
-others = 0
-shown = 0
+kinds = {"beacon": 0, "probe": 0, "action": 0, "data": 0, "control": 0, "other": 0}
+to_me = 0
+espnow = {}
 while time.monotonic() < end:
     try:
         raw = sock.recv(4096)
     except socket.timeout:
         continue
-    counts["frames"] += 1
     head = radiod.radiotap_head(raw)
-    mhz = head[3] if head else None
-    freqs[mhz] = freqs.get(mhz, 0) + 1
-    length = raw[2] | raw[3] << 8 if len(raw) > 4 else 0
-    fr = raw[length:]
-    if len(fr) >= 10 and fr[0] == 0xD4:
-        counts["acks"] += 1
+    if not head or head[3] is None:
         continue
-    if len(fr) < 39 or fr[0] & 0xFC != 0xD0 or fr[24:28] != b"\x7f\x18\xfe\x34":
+    fr = raw[head[0]:head[1]]
+    if len(fr) < 10:
         continue
-    counts["espnow"] += 1
-    if head is None:
-        counts["radiotap_refused"] += 1
-    got = radiod.read_espnow(raw[head[0]:head[1]]) if head else radiod.read_espnow(fr)
-    if got is None:
-        print("  ESP-NOW frame the node cannot read, radiotap %s" % raw[:length].hex())
-        continue
-    dst, src, payload = got
-    msg = radiod.read_enow(payload)
-    kind = NAMES.get(msg[0], str(msg[0])) if msg else "not ENOW"
-    text = msg[2][:70].decode("ascii", "replace") if msg else ""
-    mine = mac(src) in me
-    if not mine:
-        others += 1
-    if not mine and shown < 15:
-        shown += 1
-        print("  %s -> %s  %-14s %s%s" % (src.hex(":").upper(), dst.hex(":").upper(), kind, text,
-                                          "" if head else "  [REFUSED by radiotap check]"))
-print("Channels heard (MHz: frames): " + ", ".join("%s: %d" % (k, v) for k, v in sorted(freqs.items(), key=lambda i: -i[1])[:6]))
-print("ESP-NOW messages from other devices (the Biscuit): %d" % others)
-print("Done: %(frames)d frames, %(espnow)d ESP-NOW, %(acks)d ACKs, %(radiotap_refused)d refused by the radiotap check"
-      % counts)
+    t = fr[0]
+    if t == 0x80:
+        kinds["beacon"] += 1
+    elif t in (0x40, 0x50):
+        kinds["probe"] += 1
+    elif t & 0xFC == 0xD0 and t != 0xD4:
+        kinds["action"] += 1
+    elif t & 0x0C == 0x08:
+        kinds["data"] += 1
+    elif t & 0x0C == 0x04:
+        kinds["control"] += 1
+    else:
+        kinds["other"] += 1
+    if fr[4:10] == own:
+        to_me += 1
+    if len(fr) >= 39 and t & 0xFC == 0xD0 and fr[24:28] == b"\x7f\x18\xfe\x34":
+        got = radiod.read_espnow(fr)
+        msg = radiod.read_enow(got[2]) if got else None
+        key = "%s->%s" % (mac(fr[10:16]), "ALL" if fr[4:10] == b"\xff" * 6 else mac(fr[4:10]))
+        espnow.setdefault(key, set()).add(str(msg[0]) if msg else "?")
+print("Radio %s %s (%s), interfaces on it: %s" % (phy, driver, mac(own), " ".join(shared)))
+print("Heard: " + ", ".join("%s %d" % kv for kv in kinds.items()) + ", addressed to us %d" % to_me)
+print("ESP-NOW from other devices: " + (" | ".join("%s types %s" % (k, ",".join(sorted(v))) for k, v in
+                                                  sorted(espnow.items())[:6]) or "none"))
