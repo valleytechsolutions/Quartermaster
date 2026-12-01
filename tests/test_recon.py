@@ -7,7 +7,7 @@ from quartermaster import radios, recon
 from quartermaster.engine import Wardrive
 from quartermaster.recon_engine import Recon
 from tests.fakes import NoBle, QuietFleet
-from tests.test_core import FIX, NOW
+from tests.test_core import FIX, NO_COUNTRY, NOW, PHY, one_radio
 from tests.test_engine import ADAPTERS, FakeGPS
 
 
@@ -172,6 +172,20 @@ def test_recon_alerts_once_about_devices_that_stay_and_again_when_they_come_back
         gps.fix["latitude"] = FIX["latitude"] + minute * 0.001
         r.observe("ble", tag)
     assert [a["follow"] for a in r.alerts if a["address"] == tag["address"]] == [True, False]
+    r.stop()
+
+
+def test_every_recon_start_asks_iw_again_so_a_wifi_country_set_since_counts(tmp_path, monkeypatch):
+    _, asked, said = one_radio(tmp_path, monkeypatch)
+    said[0] = NO_COUNTRY
+    r = Recon({}, FakeGPS(FIX), root=tmp_path, ble=NoBle(), fleet=QuietFleet, sound=Sound(), clock=lambda: NOW)
+    r.start()
+    assert [a["bands"] for a in r.adapters] == [a["bands"] for a in r.fleet.adapters] == [["2.4", "5"]]
+    r.stop()
+    said[0] = PHY
+    r.start()
+    assert [a["bands"] for a in r.adapters] == [a["bands"] for a in r.fleet.adapters] == [["2.4", "5", "6"]]
+    assert len(asked) == 2
     r.stop()
 
 

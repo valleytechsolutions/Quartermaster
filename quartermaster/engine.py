@@ -278,6 +278,7 @@ class Wardrive:
             raise RuntimeError("Storage is almost full (under 32 MB free)")
         self._hotplug = self.adapters is None
         if self.adapters is None:
+            hardware.forget_radios()
             self.adapters = hardware.wifi_adapters()
         chosen = self._chosen_adapters()
         if not chosen and not self.cfg.get("ble", True) and not self._sky_wanted() and \

@@ -14,8 +14,10 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 
 SYS_NET = Path("/sys/class/net")
+PHY_INFO_SECONDS = 60.0
 _phy_info = {}
 SYS_TTY = Path("/sys/class/tty")
 BY_ID = Path("/dev/serial/by-id")
@@ -221,6 +223,10 @@ def band_label(bands):
     return {1: "single-band", 2: "dual-band", 3: "tri-band"}.get(len(bands), "no bands")
 
 
+def forget_radios():
+    _phy_info.clear()
+
+
 def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
     """Every Wi-Fi interface with what the scanner and the UI need to know about it."""
     adapters = []
@@ -242,13 +248,14 @@ def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
             usb_id = "%s:%s" % (_read(usb / "idVendor").lower(), _read(usb / "idProduct").lower())
             product = " ".join(x for x in (_read(usb / "manufacturer"), _read(usb / "product")) if x)
         info = {"bands": [], "monitor": False}
-        # What a radio can do does not change while it stays plugged in, and the Hardware watch asks every few
-        # seconds: ask iw once per radio. A radio plugged in again gets a new phy name, so it is asked again.
+        # The Hardware watch asks every few seconds, so what iw said is kept a minute: the bands still follow a Wi-Fi
+        # country set meanwhile, and stay while iw cannot answer. A radio plugged in again gets a new phy name, so it
+        # is asked again.
         key = (phy, driver, usb_id, str(usb) if usb is not None else "")
         cached = _phy_info.get(key) if runner is subprocess.run else None
         if cached is not None:
-            info = cached
-        elif phy and shutil.which("iw"):
+            info = cached[1]
+        if (cached is None or time.monotonic() - cached[0] >= PHY_INFO_SECONDS) and phy and shutil.which("iw"):
             try:
                 result = runner(["iw", "phy", phy, "info"], capture_output=True, text=True, errors="replace", timeout=5,
                                 check=False)
@@ -257,7 +264,7 @@ def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
                     if runner is subprocess.run:
                         if len(_phy_info) >= 16:
                             _phy_info.clear()
-                        _phy_info[key] = info
+                        _phy_info[key] = (time.monotonic(), info)
             except (OSError, subprocess.SubprocessError):
                 pass
         label = USB_ADAPTERS.get(usb_id) or DRIVER_CHIPSETS.get(driver) or product or driver or "Wi-Fi adapter"
