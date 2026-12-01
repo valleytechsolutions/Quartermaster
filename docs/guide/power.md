@@ -20,7 +20,7 @@ These are typical estimates. Quartermaster uses the same numbers on the Hardware
 | RTL8811CU / 8821CU nano adapter | 350 mA | 500 mA |
 | RTL-SDR stick (aircraft) | 300 mA | 300 mA |
 | AR9271 or RTL8192EU 2.4 GHz adapter | 250 mA | 400 mA |
-| ESP32-C5 node | 150 mA | 350 mA |
+| ESP32 node | 150 mA | 350 mA |
 | USB GPS | 50 mA | 50 mA |
 
 In the summary line during a wardrive ("Adapters: ...", below), a listening adapter ([Deep scan](deep-scan.md)) counts at about 60 % of its typical draw, because it never transmits. The "USB power" estimate and Power guard count every adapter at its full typical draw.
@@ -49,7 +49,7 @@ Open the Hardware screen with **H**.
 - "USB power: about X of Y mA": everything fits. "Peaks to Z mA; radios start one by one" means start-up peaks would be too much together, so Quartermaster starts them one after another.
 - "Too many adapters for USB power": the estimate is over what the port gives. Use a powered USB hub.
 - "Unpowered hub: about X of 900 mA": an unpowered hub is over its limit.
-- "Node on the crowded hub. Run the C5 node on its own battery. It works wirelessly.": see [wireless nodes](nodes.md#wireless-nodes).
+- "Node on the crowded hub. Run the node on its own battery. It works wirelessly.": see [wireless nodes](nodes.md#wireless-nodes).
 - During a wardrive, one line sums it up, for example "Adapters: 4 active, est. 2.1 A, hub: unpowered". The hub part says **powered**, **unpowered** or **none** (no hub plugged in). Below it: "Estimate. Listening adapters draw less."
 
 ## Power guard
@@ -70,7 +70,7 @@ Power guard never changes the country, never fakes power limits and never adds a
 
 A practical limit is **about 4 to 6 Wi-Fi adapters**. All USB devices share one USB 2.0 connection, and the Cardputer has a small processor that must read everything they hear. More adapters than that rarely find more networks.
 
-To scale further, add [nodes](nodes.md). Each ESP32-C5 node scans its own share of the channels. Wireless nodes run on their own battery, so they take no power from the Cardputer at all.
+To scale further, add [nodes](nodes.md). Each node scans its own share of the channels. Wireless nodes run on their own battery, so they take no power from the Cardputer at all.
 
 ## On a DIY Raspberry Pi
 

@@ -16,7 +16,7 @@ import time
 
 import zlib
 
-from . import deepscan, faults, hardware, radios, recon, tones, wigle
+from . import deepscan, drive_watch, faults, hardware, radios, recon, tones, wigle
 from .ble import BleScanner
 from .engine import DEFAULT_ROOT, MIN_FREE_BYTES, gps_epoch
 from .tracker import distance_m
@@ -32,13 +32,13 @@ ACTIVE_SECONDS = 60
 
 
 class AlertSound:
-    """Recon's beep. Asking only queues it: the tone player's own thread renders and plays it."""
+    """Queue Recon sounds on the tone player's thread."""
 
     def __init__(self, player=None):
         self.player = player if player is not None else tones.Player()
 
-    def play(self, volume="medium"):
-        return self.player.play("beep", volume, kind="recon")
+    def play(self, volume="medium", tone="beep", kind="recon"):
+        return self.player.play(tone, volume, kind=kind)
 
 
 class Recon:
@@ -89,8 +89,9 @@ class Recon:
         try:
             directory = self.root / "recon"
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            self._hotplug = self.adapters is None
-            if self.adapters is None:
+            self._hotplug = self._hotplug or self.adapters is None
+            if self._hotplug:
+                hardware.forget_radios()
                 self.adapters = hardware.wifi_adapters()
             self.errors.clear()
             self.devices.clear()
@@ -366,7 +367,13 @@ class Recon:
                         record[field] = result[field]
                 self._write(record)
         if alert and self.cfg.get("recon_sound", True):
-            self.sound.play(self.cfg.get("drive_alert_volume", "medium"))
+            volume = self.cfg.get("drive_alert_volume", "medium")
+            if category in ("flock", "axon"):
+                tone = drive_watch.tone_for(self.cfg, category)
+                if tone != "silent" and category not in self.cfg.get("drive_alert_mute", ()):
+                    self.sound.play(volume, tone, "recon-" + category)
+            else:
+                self.sound.play(volume)
         return device
 
     @staticmethod

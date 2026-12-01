@@ -48,8 +48,8 @@ If the radio helper is not ready, the help line says "Helper:" and what to do.
 
 | Setting | What it does |
 | --- | --- |
-| Nodes | ESP32-C5 boards that scan Wi-Fi beside your adapters, on USB or wireless. Add, name or update them here. See [Nodes](nodes.md). |
-| Flash a node | Puts the node firmware on an ESP32-C5 board, or updates a node. |
+| Nodes | ESP32 boards that scan Wi-Fi beside your adapters, on USB or wireless. Add, name or update them here. See [Nodes](nodes.md). |
+| Flash a node | Puts the node firmware on an ESP32-C5, C3, C6 or S3 board, or updates a node. |
 | Biscuit node | Makes Quartermaster a Pager 6 GHz node for a Biscuit or Biscuit Pro, with a 6 GHz USB adapter. Add it from a node search on the Biscuit. See [Biscuit node](biscuit.md). |
 
 ## Logging
@@ -100,7 +100,7 @@ See [Drive Alerts and Recon](alerts.md).
 | --- | --- | --- |
 | Show devices from | **Weak hints**, Medium evidence, Strong only | The weakest evidence listed in Recon. |
 | Alert from | **Medium evidence**, Strong only, Weak hints | Evidence needed before Recon alerts you. |
-| Alert sound | **On**, Off | Beep when Recon raises an alert. |
+| Alert sound | **On**, Off | Enable Recon sounds. Flock and body-camera alerts use their choices from **Alert me about**. Other alerts use the Recon beep. |
 | Watch list | A list | Kinds of device Recon looks for. By default 14 of 16: all but Proximity beacons and Smart speakers. |
 
 ## Screen

@@ -37,7 +37,7 @@ def test_the_kinds_are_squachwatchs_twenty_with_flock_axon_glasses_and_my_alerts
     assert drive_watch.DEFAULT_TYPES == ["flock", "axon", "glasses", "mine"]
     assert {k for k, v in drive_watch.DEFAULT_TONES.items() if v != "blip"} == {"axon", "flock", "glasses"}
     assert (drive_watch.DEFAULT_TONES["axon"], drive_watch.DEFAULT_TONES["flock"],
-            drive_watch.DEFAULT_TONES["glasses"]) == ("siren", "chirp", "ping")
+            drive_watch.DEFAULT_TONES["glasses"]) == ("siren", "caw", "ping")
     assert recon.OFF_BY_DEFAULT == ("ibeacon", "listener")
     labels = list(drive_watch.LABELS.values())
     assert len(labels) == len(set(labels)) and not any("Dragon" in label or "candidate" in label for label in labels)
@@ -62,17 +62,39 @@ def test_trackers_split_into_samsung_google_and_tile_as_squachwatch_does():
         assert drive_watch.ble_hint({"uuids": [uuid16(short)]}) == kind
 
 
-def test_fleet_routers_are_axon_but_never_alert_at_the_default_evidence(tmp_path):
+def test_an_ordinary_fleet_router_only_alerts_if_explicitly_watched(tmp_path):
     router = wifi("00:30:44:00:00:01", "IBR900-123")
-    w = watch(tmp_path, drive_alert_types=["axon"])
+    w = watch(tmp_path, drive_alert_types=["axon"], drive_alert_min="low")
     for _ in range(3):
         w.offer_wifi([router])
         w.drain()
     assert w.alert_list() == [] and w.player.calls == []
     w.stop()
-    rows = [json.loads(line) for line in w.log_path.read_text().splitlines()]
-    assert rows[0]["category"] == "axon" and rows[0]["vendor"] == "CradlePoint fleet router" and not rows[0]["alert"]
-    assert rows[0]["confidence"] == "low"
+    assert not w.log_path.exists() or not w.log_path.read_text().strip()
+    w = watch(tmp_path, drive_alert_types=["axon", "mine"], drive_watch=["IBR900-123"])
+    w.offer_wifi([router])
+    w.drain()
+    assert [row["category"] for row in w.alert_list()] == ["mine"]
+    w.stop()
+
+
+def test_sonos_ble_observations_show_the_vendor_in_recon(tmp_path):
+    from types import SimpleNamespace
+    from tests.test_recon import make
+
+    r = make(tmp_path)
+    r.start()
+    try:
+        for address, manufacturer, uuids in (
+                ("C1:22:33:44:55:01", {0x05A7: b"\x01"}, []),
+                ("C1:22:33:44:55:02", {}, [uuid16(0xfe07)])):
+            r.observe("ble", {"address": address, "address_type": 1, "rssi": -50,
+                              "manufacturer": manufacturer, "uuids": uuids})
+            device = r.device("ble", address)
+            assert device["category"] == "listener" and recon_screens.device_title(device) == "Sonos"
+            assert ("Vendor", "Sonos") in recon_screens.ReconDetail("ble", address).rows(SimpleNamespace(recon=r))
+    finally:
+        r.stop()
 
 
 def test_the_dragon_fox_is_a_hacker_entry_that_never_alerts_by_default(tmp_path):
@@ -120,7 +142,7 @@ def test_settings_saved_by_earlier_versions_take_the_new_kinds(tmp_path):
         "drive_alert_sounds": {"axon": "dd_axon", "flock": "yelp", "tracker": "ping", "fleet": "siren",
                                "burst": "dd_burst", "glasses": "dd_glasses", "fox": 3}}))
     cfg = config.load(path)
-    assert cfg["drive_alert_types"] == ["flock", "axon", "samsung_tag", "google_tag", "tile", "hacker"]
+    assert cfg["drive_alert_types"] == ["flock", "samsung_tag", "google_tag", "tile", "hacker"]
     assert cfg["drive_alert_mute"] == ["samsung_tag", "google_tag", "tile"]
     assert cfg["recon_categories"] == ["axon", "samsung_tag", "google_tag", "tile", "hacker"]
     sounds = cfg["drive_alert_sounds"]
@@ -141,7 +163,7 @@ def test_a_tone_from_an_earlier_version_plays_the_default_of_its_kind(tmp_path):
     from tests.test_ui import make_app
     app = make_app(tmp_path)
     app.cfg["drive_alert_sounds"] = dict(app.cfg["drive_alert_sounds"], axon="dd_axon", flock="dd_flock")
-    assert recon_screens.tone_of(app, "axon") == "siren" and recon_screens.tone_of(app, "flock") == "chirp"
+    assert recon_screens.tone_of(app, "axon") == "siren" and recon_screens.tone_of(app, "flock") == "caw"
 
 
 def frame(mtype, address):
@@ -281,8 +303,8 @@ def test_a_moving_fleet_router_or_fox_never_raises_following_in_recon(tmp_path):
         r.observe("ble", {"address": "C1:22:33:44:55:01", "address_type": 1, "rssi": -50, "raw_ad": fox}, now=t)
         gps.lat += 0.002
         t += 70
-    assert r.devices[("wifi", "00:30:44:AA:BB:01")]["follow"]
-    assert r.devices[("wifi", "00:30:44:AA:BB:01")]["category"] == "axon"
+    router = r.devices[("wifi", "00:30:44:AA:BB:01")]
+    assert router["category"] is None and not router["follow"]
     assert r.devices[("ble", "C1:22:33:44:55:01")]["category"] == "hacker"
     assert list(r.alerts) == []
 

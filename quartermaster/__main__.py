@@ -98,6 +98,7 @@ def main(argv=None):
 
         def stop(*_):
             app.running = False
+            stopped.set()
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, stop)
         app.run()

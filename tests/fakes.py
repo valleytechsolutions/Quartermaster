@@ -178,7 +178,7 @@ class NoBle(Ble):
 
 
 class Silent:
-    def play(self, volume="high"):
+    def play(self, volume="high", tone="beep", kind="recon"):
         return False
 
 

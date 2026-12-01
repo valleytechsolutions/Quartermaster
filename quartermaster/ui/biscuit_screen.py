@@ -17,7 +17,7 @@ WORDS = {
     biscuit.OFF: ("Off", "", MUTED),
 }
 LOGO = "biscuitshop-logo.png"
-BUSY = "Stop the wardrive and Recon first: node mode scans 6 GHz and nothing else."
+BUSY = "Stop %s first: node mode scans 6 GHz only."
 HELP = ("Set your Biscuit or Biscuit Pro to Extended node mode and press OK here. Then search for nodes in the "
         "Biscuit manager app and add this one. It shows on the Biscuit as a Pager and scans 6 GHz only, with a 6 GHz "
         "USB adapter.")
@@ -44,7 +44,7 @@ class BiscuitNode(Screen):
         link = app.biscuit
         link.device, link.diy = ("pi" if app.square else "cardputer"), bool(app.square)
         if app.wardriving or app.recon_running:
-            app.toast(BUSY, AMBER, 4)
+            app.toast(BUSY % ("the wardrive" if app.wardriving else "Recon"), AMBER, 4)
             return False
         return True
 
@@ -116,7 +116,9 @@ class BiscuitNode(Screen):
             c.rect((x, y, x + tw, y + th), fill=SURFACE, radius=4)
             c.rect((x, y, x + 2, y + th), fill=tint, radius=1)
             c.text((x + 7, y + 3), label, font("ui", 8), MUTED)
-            c.text((x + 7, y + 16), format(value or 0, ","), font("display", 17), tint, width=tw - 10)
+            text = format(value or 0, ",")
+            size = 17 if len(text) <= 6 else 15 if len(text) <= 7 else 12
+            c.text((x + 7, y + 16), text, font("display", size), tint, width=tw - 10)
         x0 = 170
         c.paste(image(LOGO, (24, 24)), (W - 30, TOP + 2))
         c.text((x0, TOP + 2), word, font("display", 15), color, width=W - x0 - 36)

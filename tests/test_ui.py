@@ -7,6 +7,7 @@ import signal
 import threading
 import time
 
+from PIL import ImageChops
 import pytest
 
 from quartermaster import (accounts, config, drive_watch, flasher, hardware, nodes, radios, recon, updates_check,
@@ -14,7 +15,7 @@ from quartermaster import (accounts, config, drive_watch, flasher, hardware, nod
 from quartermaster.engine import Wardrive
 from quartermaster.nodes import NOT_PLUGGED, UNPLUGGED
 from quartermaster.recon_engine import Recon
-from quartermaster.ui import gfx, recon_screens, screens
+from quartermaster.ui import gfx, recon_screens, screens, sky_screens
 from quartermaster.ui.app import App, serial_ports
 from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, NO_FIX, Boards, Display, FakeAir, FakeFlasher, FakeHub, FakeNode, Fleet, Gps,
@@ -176,6 +177,52 @@ def test_remove_right_after_removing_the_last_ignored_network_takes_the_one_left
     assert isinstance(app.screen, screens.IgnoreList) and app.cfg["ignore"] == []
 
 
+def test_an_empty_list_offers_only_the_keys_that_do_something(tmp_path):
+    app = make_app(tmp_path, ignore=[], drive_watch=[], drive_alert_skip=[])
+
+    class Viewer:
+        folder = tmp_path / "aircraft"
+    lists = (screens.Logs(), screens.IgnoreList(), recon_screens.MyAlerts(), recon_screens.SkipList(),
+             sky_screens.Captures(Viewer()))
+    assert [screen.hints(app) for screen in lists] == [
+        [("U", "Upload now"), ("Esc", "Back")], [("A", "Add"), ("Esc", "Back")], [("A", "Add"), ("Esc", "Back")],
+        [("Esc", "Back")], [("Esc", "Back")]]
+    press(app, "W", "A")
+    assert isinstance(app.screen, recon_screens.DriveAlerts)
+    assert app.screen.hints(app) == [("Q", "Quiet 10 min"), ("Esc", "Back")]
+    app.drive.watch.offer_wifi([{"bssid": "B4:1E:52:00:00:01", "ssid": "Flock-1A", "rssi": -60, "channel": 6,
+                                 "frequency": 2437, "security": "WPA2", "band": "2.4"}])
+    assert app.drive.watch.idle()
+    assert app.screen.hints(app) == [("OK", "Details"), ("Q", "Quiet 10 min"), ("Esc", "Back")]
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.DriveAlertDetail)
+    press(app, "ESC", "ESC", "ENTER", "ENTER", "ESC")
+    app.cfg.update(ignore=["Home WiFi"], drive_watch=["veh*"], drive_alert_skip=["Car"])
+    Viewer.folder.mkdir()
+    (Viewer.folder / "quartermaster_20261118-110640.track.csv").write_text("time\n")
+    assert [screen.hints(app) for screen in lists] == [
+        [("OK", "Details"), ("U", "Upload now"), ("F/X", "Move"), ("Esc", "Back")],
+        [("A", "Add"), ("D", "Remove"), ("Esc", "Back")], [("A", "Add"), ("D", "Remove"), ("Esc", "Back")],
+        [("D", "Remove"), ("Esc", "Back")], [("D", "Delete"), ("F/X", "Move"), ("Esc", "Back")]]
+
+
+def test_recon_offers_details_only_once_it_lists_a_device(tmp_path, drawn):
+    app = make_app(tmp_path)
+    press(app, "R", "SPACE")
+    text = screen_text(app, drawn)
+    assert "Nothing flagged nearby" in text and "Details" not in text and "Threat" in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.Recon)
+    app.recon.observe("wifi", {"bssid": "00:25:DF:11:22:33", "ssid": "", "rssi": -48, "channel": 6,
+                               "frequency": 2437, "security": "WPA2", "band": "2.4"})
+    text = screen_text(app, drawn)
+    assert "AXON" in text and "Details" in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.ReconDetail)
+    press(app, "ESC", "SPACE")
+    assert not app.recon_running and app.screen.hints(app) == [("Space", "Start"), ("T", "Watch list"), ("Esc", "Menu")]
+
+
 def test_the_logs_list_keeps_its_place_as_logs_go_and_keeps_the_one_being_recorded(tmp_path):
     app = make_app(tmp_path, log_rows="track")
     for _ in range(4):
@@ -194,6 +241,41 @@ def test_the_logs_list_keeps_its_place_as_logs_go_and_keeps_the_one_being_record
     press(app, "ESC", "W", "ESC", "L", "ENTER", "D")
     assert isinstance(app.screen, screens.LogDetail) and app.screen.entry["path"] == app.active_log()
     assert app.toast_text == "Stop the wardrive before deleting its log" and app.active_log().exists()
+
+
+def test_upload_again_says_so_when_nothing_is_sent_for_the_log(tmp_path):
+    app = make_app(tmp_path, keys=KEYS, auto_upload=False, log_rows="track")
+    press(app, "W", "ESC", "SPACE", "ENTER", "ESC", "W", "ESC", "L")
+    files = app.log_files(refresh=True)
+    recording, finished = sorted(files, key=lambda entry: not entry["active"])
+    app.screen.index = files.index(recording)
+    press(app, "ENTER", "U")
+    assert app.screen.entry == recording and app.uploader._manual is False
+    assert (app.toast_text, app.toast_color) == ("Still recording. It is sent after the wardrive stops.", gfx.AMBER)
+    press(app, "ESC")
+    app.screen.index = files.index(finished)
+    press(app, "ENTER", "U")
+    assert app.screen.entry == finished and app.toast_text == "Uploading now"
+    assert app.uploader.run_pass() is False and app.sent == [(service, finished["name"]) for service in uploads.SERVICES]
+    press(app, "U")
+    assert (app.toast_text, app.toast_color) == ("Nothing to send for this log", gfx.AMBER)
+    assert app.uploader.run_pass() is False and len(app.sent) == 3
+    app.uploader.ledger.record(finished["name"], "wigle", uploads.Outcome(uploads.REJECTED, "Refused"), NOW)
+    press(app, "U")
+    assert app.toast_text == "Uploading now" and app.uploader.marks(finished["name"])["wigle"] == "waiting"
+    app.uploader.run_pass()
+    assert app.sent[3:] == [("wigle", finished["name"])]
+
+
+def test_upload_again_without_a_key_still_asks_for_one(tmp_path):
+    app = make_app(tmp_path, log_rows="track")
+    press(app, "W", "ESC", "SPACE", "ENTER", "ESC", "W", "ESC", "L")
+    for index in range(2):
+        app.screen.index = index
+        press(app, "ENTER", "U")
+        assert app.toast_text == "Add a key first: press K on the menu" and isinstance(app.screen, screens.LogDetail)
+        press(app, "ESC")
+    assert sorted(entry["active"] for entry in app.log_files()) == [False, True]
 
 
 LOST = "Cannot write the log: No space left on device"
@@ -436,6 +518,45 @@ def test_a_stalled_adapter_is_told_once_at_wardrive_start(tmp_path, drawn):
     press(app, "W")
     assert "MT7921AU tri-band is not starting. See Hardware." in screen_text(app, drawn)
     assert "not starting" not in app.toast_text
+
+
+def test_a_stalled_adapter_with_a_long_name_fits_its_line_and_its_toast(tmp_path, monkeypatch, drawn):
+    axml, netgear = hardware.USB_ADAPTERS["0e8d:7961"], hardware.USB_ADAPTERS["0846:9060"]
+    stalled = {"usb_id": "0e8d:7961", "label": axml, "port": "1-1.2"}
+    app = make_app(tmp_path / "long", hw=Hardware(stalled=[stalled]))
+    press(app, "W")
+    lines = screen_text(app, drawn).split("\n")
+    assert "MT7921AU tri-band is not starting. See Hardware." in lines
+    assert not [line for line in lines if "not starting" in line and line.endswith("…")]
+    app.stop_wardrive()
+    app = make_app(tmp_path / "fits", hw=Hardware(stalled=[dict(stalled, label=netgear)]))
+    press(app, "W")
+    assert "Netgear A8000 (MT7921AU tri-band) is not starting. See Hardware." in screen_text(app, drawn).split("\n")
+    app.stop_wardrive()
+
+    class Busy(Fleet):
+        def status(self):
+            found = super().status()
+            found[0]["error"] = "Device or resource busy"
+            return found
+    for profile in ("cardputer", "st7735-128", "st7789-240"):
+        if profile != "cardputer":
+            size = int(profile.rsplit("-", 1)[1])
+            for name, value in (("profile", profile), ("width", size), ("height", size)):
+                monkeypatch.setattr(Display, name, value, raising=False)
+        root = tmp_path / profile
+        app = make_app(root, hw=Hardware(stalled=[stalled]))
+        app.wardrive_factory = lambda c, g, root=root: Wardrive(c, g, root=root, adapters=ADAPTERS, ble=NoBle(),
+                                                                fleet=Busy, clock=lambda: NOW)
+        assert app.start_wardrive()
+        assert screens.Wardrive.warning(app, app.drive.status()) == ("wlan1: Device or resource busy", gfx.AMBER)
+        if app.square is None:
+            assert app.toast_text == "MT7921AU tri-band is not starting. See Hardware"
+            assert app.toast_text in screen_text(app, drawn).split("\n")
+        else:
+            assert app.toast_text == "%s is not starting. See Hardware" % axml
+            assert len(gfx.Canvas().wrap(app.toast_text, app.square.size - 10, app.square.small)) <= 3
+        app.stop_wardrive()
 
 
 def test_wardrive_without_gps_says_why_nothing_is_logged(tmp_path, drawn):
@@ -710,6 +831,32 @@ def test_recon_that_cannot_start_says_why_and_leaves_its_screen_open(tmp_path, m
     assert app.toast_text == "Recon could not start: the card is gone" and not app.recon_running
 
 
+def test_a_big_bluetooth_count_never_runs_into_the_recon_clock(tmp_path, drawn, monkeypatch):
+    app = make_app(tmp_path)
+    press(app, "R", "SPACE")
+    real, put = app.recon.summary, gfx.Canvas.put
+    monkeypatch.setattr(app.recon, "elapsed", lambda: 754)
+
+    def tile(keep):
+        """The BLUETOOTH tile with only the texts that `keep` takes."""
+        with monkeypatch.context() as patch:
+            patch.setattr(gfx.Canvas, "put", lambda canvas, xy, text, *rest:
+                          put(canvas, xy, text, *rest) if keep(text) else None)
+            return app.compose().crop((240, 21, 317, 49))
+    shown = {}
+    for count in (19, 100, 199, 400, 737, 888, 1234, 2000, 2888):
+        app.recon.summary = lambda count=count: dict(real(), ble=count)
+        shown[count] = [text for text in screen_text(app, drawn).split("\n") if text.startswith("00:")]
+        bare = tile(lambda text: False)
+        number = ImageChops.difference(tile(lambda text: text == str(count)), bare).getbbox()
+        clock = ImageChops.difference(tile(lambda text: text.startswith("00:")), bare).getbbox()
+        assert clock[0] - number[2] >= 2, count
+    assert shown == {19: ["00:12:34"], 100: ["00:12:34"], 199: ["00:12:34"], 400: ["00:12"], 737: ["00:12"],
+                     888: ["00:12"], 1234: ["00:12"], 2000: ["00:12"], 2888: ["00:12"]}
+    app.recon.summary = real
+    press(app, "SPACE")
+
+
 def test_phone_setup_shows_the_page_only_while_its_screen_is_open(tmp_path, drawn):
     app = make_app(tmp_path)
     press(app, "K", "ENTER")
@@ -781,6 +928,53 @@ def test_uploads_screen_reports_each_site(tmp_path, drawn):
     app.cfg["auto_upload"] = False
     app.stale()
     assert "Manual" in screen_text(app, drawn)
+
+
+def test_a_key_that_tests_good_after_a_refusal_is_used_again(tmp_path, drawn):
+    app = make_app(tmp_path, keys=KEYS, log_rows="track")
+    sender, refusals = app.uploader.sender, [uploads.Outcome(uploads.AUTH, "WiGLE did not accept the key")]
+
+    def refuse_once(service, path, saved, endpoints, **extra):
+        if service == "wigle" and refusals:
+            app.sent.append((service, path.name))
+            return refusals.pop()
+        return sender(service, path, saved, endpoints, **extra)
+    app.uploader.sender = refuse_once
+    press(app, "W", "ESC", "SPACE", "ENTER", "ESC")
+    assert app.uploader.run_pass() is False
+    name = app.log_files(refresh=True)[0]["name"]
+    app.stale()
+    press(app, "U")
+    assert "KEY REFUSED" in screen_text(app, drawn) and app.uploader.blocked == {"wigle": True}
+    assert app.uploader.run_pass() is False and app.sent.count(("wigle", name)) == 1
+    press(app, "T")
+    settle(app)
+    app.stale()
+    text = screen_text(app, drawn)
+    assert "KEY REFUSED" not in text and text.count("KEY SAVED") == 3 and "Signed in to wigle" in text
+    assert app.uploader.blocked == {}
+    assert app.uploader.run_pass() is False
+    assert app.sent[-1] == ("wigle", name) and app.uploader.marks(name)["wigle"] == "done"
+
+
+def test_a_key_that_fails_its_test_stays_refused_and_a_good_test_on_the_setup_page_counts_too(tmp_path, monkeypatch):
+    def offline(*args, **kwargs):
+        raise OSError(101, "Network is unreachable")
+    monkeypatch.setattr(uploads, "_request", offline)
+    app = make_app(tmp_path, keys=KEYS)
+    refused = (uploads.AUTH, "WiGLE did not accept the key", NOW)
+    app.uploader.blocked["wigle"], app.uploader.last["wigle"] = True, refused
+    app.tester = lambda service, saved: uploads.Outcome(uploads.AUTH, "WiGLE did not accept the name and token")
+    app.test_key("wigle")
+    settle(app)
+    assert app.uploader.blocked == {"wigle": True} and app.uploader.last["wigle"] == refused
+    page = app.setup_server()
+    assert page.tester("wigle", KEYS).state == uploads.AUTH
+    assert app.uploader.blocked == {"wigle": True} and app.uploader.last["wigle"] == refused
+    app.tester = lambda service, saved: uploads.Outcome(uploads.DONE, "Signed in to WiGLE")
+    app.uploader._wake.clear()
+    assert page.tester("wigle", KEYS).detail == "Signed in to WiGLE"
+    assert app.uploader.blocked == {} and "wigle" not in app.uploader.last and app.uploader._wake.is_set()
 
 
 class Typist(ScriptedInput):
@@ -1383,6 +1577,37 @@ def test_the_port_of_the_gps_named_in_the_settings_is_never_offered_for_flashing
     assert screens.flash_targets(app) == []
 
 
+def test_a_dragon_detector_is_never_offered_for_flashing_nor_erased(tmp_path, drawn, ports_let_go):
+    from tests.test_drive_watch import Dragon
+    log, dragon = [], Dragon()
+    app, rig = node_app(tmp_path, ports={"ttyACM0": ("303a:1001", NATIVE, dragon),
+                                         "ttyACM1": ("303a:1001", "", Talker(b""))})
+    app.flasher_class = FakeFlasher(log)
+    path = rig.path("ttyACM0")
+    assert hardware.port_mark(path) == "dragon" and hardware.port_holder(path) == "node"
+    assert [target["title"] for target in screens.flash_targets(app)] == ["ESP32 on ttyACM1"]
+    open_setting(app, "flash_node")
+    text = screen_text(app, drawn)
+    assert "ESP32 on ttyACM1" in text and "ttyACM0" not in text
+    listed = {"node": None, "path": path, "native": True, "title": "ESP32 on ttyACM0", "detail": "No node firmware",
+              "mode": "first", "configured": False}
+    app.flash(listed, "first")
+    finish(app)
+    assert app.flash_job.state == "failed" and app.flash_job.error == flasher.DRAGON and log == []
+    assert flasher.DRAGON in screen_text(app, drawn).replace("\n", " ") and "Try again" not in drawn
+    assert app.screen.hints(app) == [("Esc", "Back")] and hardware.port_holder(path) == "node"
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.FlashTargets) and log == []
+    dragon.plugged = False
+    rig.manager.pump()
+    dragon.plugged = True
+    assert hardware.port_holder(path) is None and hardware.port_mark(path) == "dragon"
+    assert [target["title"] for target in screens.flash_targets(app)] == ["ESP32 on ttyACM1"]
+    app.flash(listed, "first")
+    finish(app)
+    assert app.flash_job.error == flasher.DRAGON and log == [] and hardware.port_holder(path) is None
+
+
 def hub_app(tmp_path):
     """ONE on USB, HUB on USB with the firmware for wireless nodes, both in the settings, and two wireless nodes near
     it that are not paired yet."""
@@ -1493,6 +1718,98 @@ def test_a_wireless_node_is_removed_and_the_hub_forgets_it(tmp_path, drawn, port
     rig.settle()
     assert ("FORGET", AIR1) in hub.hub_commands and AIR1 not in hub.admitted and app.toast_text == "Bow removed"
     assert [entry["id"] for entry in config.load(tmp_path / "config.json")["nodes"]] == [ONE, HUB]
+
+
+WARDRIVERS, PIGLET = ("3c84279a0b11", "3c84279a0b13", "3c84279a0b15"), "3c84279a0b22"
+
+
+def other_nodes_app(tmp_path):
+    """ONE on USB and HUB on USB as the hub, with three C5 Wardriver nodes, a Piglet node and AIR1 near it that are
+    not added yet."""
+    airs = [FakeAir(node_id, firmware="jcmk", board="c5", caps="wifi24+wifi5+block", flash_mb=0, psram_mb=0)
+            for node_id in WARDRIVERS]
+    airs += [FakeAir(PIGLET, firmware="piglet", board="c5", caps="wifi24+wifi5+block", flash_mb=0, psram_mb=0),
+             FakeAir(AIR1, board="stamp-c5")]
+    hub = FakeHub(HUB, airs=airs, firmware=screens.bundled_firmware())
+    ports = {"ttyACM0": ("303a:1001", NATIVE, FakeNode(ONE, firmware=screens.bundled_firmware())),
+             "ttyACM1": ("303a:1001", HUB_LINK, hub)}
+    app, rig = node_app(tmp_path, ports=ports, configured=(ONE, HUB))
+    rig.manager.set_hub(HUB, True)
+    rig.settle()
+    return app, rig, hub
+
+
+def test_a_c5_wardriver_or_piglet_node_has_no_bluetooth_switch_and_is_never_told_to_hold_boot(
+        tmp_path, drawn, ports_let_go):
+    app, rig, hub = other_nodes_app(tmp_path)
+    wardriver = WARDRIVERS[0]
+    rig.manager.pair()
+    rig.settle(2)
+    for node_id, name in ((wardriver, "Bow"), (PIGLET, "Mast"), (AIR1, "Stern")):
+        rig.manager.admit(node_id, name)
+    rig.settle(3)
+    for node_id in (wardriver, PIGLET):
+        assert [action for action, _, _ in screens.NodeDetail.actions(rig.manager.node(node_id))] == ["name", "forget"]
+        rig.manager.set_ble(node_id, True)
+    rig.settle()
+    assert rig.manager.node(wardriver)["error"] == rig.manager.node(PIGLET)["error"] == ""
+    open_node(app, wardriver)
+    app.screen.index = 1
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "The hub forgets it. It shows up again while pairing is open." in text and "BOOT" not in text
+    press(app, "ENTER")
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "The hub forgets Bow. It shows up again while pairing is open." in text and "BOOT" not in text
+    open_node(app, AIR1)
+    actions = [action for action, _, _ in app.screen.actions(rig.manager.node(AIR1))]
+    assert actions == ["name", "ble", "light", "identify", "forget"]
+    app.screen.index = 4
+    assert screens.NodeDetail.HELP["forget"] in screen_text(app, drawn).replace("\n", " ")
+    press(app, "ENTER")
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "The hub forgets Stern. Hold BOOT on it for 2 seconds to add it again." in text
+    for node_id in (wardriver, AIR1):
+        del hub.admitted[node_id]
+        hub.airs[node_id].hub = None
+    rig.settle(40)
+    assert rig.manager.node(wardriver)["error"] == rig.manager.node(AIR1)["error"] == nodes.NOT_ON_HUB
+    open_node(app, wardriver)
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "It shows up again while pairing is open. Add it from Nodes." in text and "BOOT" not in text
+    open_node(app, AIR1)
+    assert screens.NodeDetail.STRANDED in screen_text(app, drawn).replace("\n", " ")
+
+
+def test_a_c5_wardriver_node_is_added_with_every_digit_of_its_id_and_a_saved_or_typed_name_stays(
+        tmp_path, drawn, ports_let_go):
+    app, rig, hub = other_nodes_app(tmp_path)
+    first, second, saved = WARDRIVERS
+    rig.manager.pair()
+    rig.settle(2)
+    rig.manager.admit(saved, "C5 Wardriver 0B15")
+    rig.settle(3)
+    assert app.nodes.names()[saved] == "C5 Wardriver 0B1"
+    open_setting(app, "nodes")
+    app.screen.index = len(app.screen.rows(app)) - 1
+    press(app, "ENTER")
+    rig.settle(2)
+    text = screen_text(app, drawn)
+    assert "C5 Wardriver 0B11" in text and "C5 Wardriver 0B13" in text and "Piglet 0B22" in text
+    for _ in range(4):
+        app.screen.index = 0
+        press(app, "ENTER")
+        rig.settle(2)
+    names = {entry["id"]: entry["name"] for entry in config.load(tmp_path / "config.json")["nodes"]}
+    assert names == {ONE: "N0", HUB: "N1", saved: "C5 Wardriver 0B1", first: "Wardriver 0B11",
+                     second: "Wardriver 0B13", PIGLET: "Piglet 0B22", AIR1: "Stamp-C5 E4F5"}
+    assert "Wardriver 0B11" in screen_text(app, drawn).split("\n")
+    open_node(app, first)
+    press(app, "ENTER", *["BACKSPACE"] * len(names[first]))
+    typed(app, "Roof wardriver 1")
+    press(app, "ENTER")
+    rig.settle(3)
+    names = {entry["id"]: entry["name"] for entry in config.load(tmp_path / "config.json")["nodes"]}
+    assert names[first] == "Roof wardriver 1" and names[saved] == "C5 Wardriver 0B1"
 
 
 def test_moving_the_hub_asks_first_when_its_wireless_nodes_must_be_added_again(tmp_path, drawn, ports_let_go):
@@ -1650,6 +1967,60 @@ def test_aircraft_turned_off_by_hand_stays_off_after_a_restart(tmp_path):
 def hardware_text(app, drawn):
     app.open("Hardware")
     return screen_text(app, drawn)
+
+
+def card_titles(app, monkeypatch):
+    """The title of every card of the Hardware screen as it is drawn, scrolling through them all."""
+    found, put = [], gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        if f == gfx.font("bold", 10) and xy[0] == 37:
+            found.append(text)
+        return put(canvas, xy, text, f, fill, anchor)
+    with monkeypatch.context() as patch:
+        patch.setattr(gfx.Canvas, "put", record)
+        for top in range(len(app.screen.cards(app))):
+            app.screen.top = top
+            app.compose()
+    return found
+
+
+def test_long_adapter_names_keep_their_card_titles_whole(tmp_path, monkeypatch):
+    axml, ach = hardware.USB_ADAPTERS["0e8d:7961"], hardware.USB_ADAPTERS["0bda:8812"]
+    app = make_app(tmp_path, hw=Hardware(adapters=[dict(ADAPTERS[0], label=axml)] + ADAPTERS[1:]))
+    app.open("Hardware")
+    titles = card_titles(app, monkeypatch)
+    assert "wlan1  MT7921AU tri-band" in titles and "wlan2  RTL8812AU dual-band" in titles
+    assert "wlan0  Broadcom (built-in)" in titles and not [title for title in titles if title.endswith("…")]
+    assert "wlan1  " + axml in [card["title"] for card in app.screen.cards(app)]
+    app.start_wardrive()
+    real = app.drive.status
+
+    def status():
+        found = real()
+        power = dict(found.get("power") or {},
+                     revive={"1-1.4": {"label": ach, "tries": 3, "needs_power": True, "stalled": True}})
+        return dict(found, power=power, deep={"state": "ready", "monitor": {"interface": "qmmon0", "label": axml,
+                                                                             "original": "wlan1"}})
+    monkeypatch.setattr(app.drive, "status", status)
+    app.open("Hardware")
+    titles = card_titles(app, monkeypatch)
+    assert "qmmon0  MT7921AU tri-band" in titles and "RTL8812AU dual-band needs power" in titles
+    assert not [title for title in titles if title.endswith("…")]
+    cards = [card["title"] for card in app.screen.cards(app)]
+    assert "qmmon0  " + axml in cards and ach + " needs power" in cards
+    monkeypatch.setattr(app.drive, "status", real)
+    app.stop_wardrive()
+
+
+def test_the_helper_missing_words_fit_the_deep_scan_card(tmp_path, monkeypatch):
+    from quartermaster import radio_helper
+    app = make_app(tmp_path, deep_scan=True)
+    app.open("Hardware")
+    cards = app.screen.cards(app)
+    app.screen.top = next(i for i, card in enumerate(cards) if card["tag"] == "DEEP")
+    found = placed(app, monkeypatch)
+    assert radio_helper.WORDS["missing"] in found and found[radio_helper.WORDS["missing"]][1] == gfx.AMBER
 
 
 def test_the_hardware_screen_says_how_the_aircraft_radio_is(tmp_path, drawn):
@@ -1940,7 +2311,9 @@ def test_every_word_about_a_node_fits_where_it_is_shown():
     for words in said:
         assert canvas.text_width(words, gfx.font("mono", 8)) <= gfx.W - 26, words
         assert canvas.text_width(words, gfx.font("ui", 8)) <= gfx.W - 57, words
-    for words in list(screens.NodeDetail.HELP.values()) + [screens.NodeDetail.STRANDED]:
+    again = screens.NodeDetail.AGAIN
+    for words in list(screens.NodeDetail.HELP.values()) + [screens.NodeDetail.STRANDED, "The hub forgets it. " + again,
+                                                           again + " Add it from Nodes."]:
         assert canvas.text_width(words, gfx.font("ui", 9)) <= gfx.W - 20, words
 
 
@@ -2121,6 +2494,44 @@ def test_a_full_counter_row_still_shows_the_mesh_count_and_a_stopped_cap_is_said
     full.update(aircraft=None, mesh=None)
     assert "3 radios + 2 nodes" in placed(app, monkeypatch)
     monkeypatch.setattr(app.drive, "status", real)
+    press(app, "ENTER", "ENTER")
+
+
+def test_the_radios_count_never_runs_into_the_pills(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    press(app, "W")
+    real = app.drive.status
+    crowded = dict(bands={"2.4": 4321, "5": 2345, "6": 123}, watch={"alerts": 12, "urgent": False, "speaker": True},
+                   deep={"monitor": {"interface": "qmmon0"}, "counts": {"flock": 12},
+                         "listeners": [{"interface": "qmmon0"}, {"interface": "qmmon1"}]},
+                   adapters=[{"interface": "wlan1"}, {"interface": "wlan2"}, {"interface": "node1", "method": "node"}])
+
+    def row(**changes):
+        """Where the last pill ends, and where each text right of it is drawn and starts."""
+        ends, found, pill, put = [], {}, gfx.Canvas.pill, gfx.Canvas.put
+
+        def record_pill(canvas, x, y, text, *args, **kwargs):
+            width = pill(canvas, x, y, text, *args, **kwargs)
+            ends.append(x + width)
+            return width
+
+        def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+            if anchor == "ra":
+                found[text] = (xy, xy[0] - canvas.text_width(text, f))
+            return put(canvas, xy, text, f, fill, anchor)
+        with monkeypatch.context() as patch:
+            patch.setattr(app.drive, "status", lambda: dict(real(), **changes))
+            patch.setattr(gfx.Canvas, "pill", record_pill)
+            patch.setattr(gfx.Canvas, "put", record)
+            app.compose()
+        return max(ends), found
+    end, found = row(**crowded)
+    assert "2 radios + 1 node" not in found and found["3 radios"][1] >= end + 6
+    end, found = row(**dict(crowded, bands={"2.4": 12345, "5": 6789, "6": 3210}, watch=dict(crowded["watch"],
+                                                                                          alerts=123)))
+    assert end > gfx.W - 40 and not [text for text in found if "radio" in text or "node" in text]
+    end, found = row()
+    assert found["3 radios"][0] == (gfx.W - 4, screens.TOP + 46) and found["3 radios"][1] >= end + 6
     press(app, "ENTER", "ENTER")
 
 
@@ -2306,3 +2717,31 @@ def test_throwing_a_wardrive_away_counts_bluetooth_too_and_says_what_could_not_b
     monkeypatch.setattr(app.drive, "_throw_away", lambda: setattr(app.drive, "failed", "Some files stay"))
     press(app, "RIGHT", "ENTER")
     assert app.toast_text == "Some files stay" and app.toast_color == gfx.RED and not app.wardriving
+
+
+def test_the_screenshot_tool_draws_deep_scan_listening(tmp_path, noted, drawn):
+    from tools import render_screens
+    app = render_screens.build(tmp_path)
+    shown = {}
+
+    def shot(name):
+        del drawn[:]
+        render_screens.steady(app)
+        shown[name] = list(drawn)
+    render_screens.deep_scan(app, tmp_path, shot)
+    app.shutdown()
+    assert "DEEP F3" in shown["wardrive-deep"]
+    assert "qmmon0  MT7921AU (AC1200)" in shown["hardware-deep"]
+    assert not noted.exists()
+
+
+def test_the_screen_bytes_are_the_same_without_numpy(monkeypatch):
+    import sys
+    from PIL import Image
+    from quartermaster.ui import display
+    picture = Image.frombytes("RGB", (4097, 1), b"\xff\x00\x00" + bytes(range(256)) * 48)
+    with_numpy = display.to_rgb565(picture)
+    assert with_numpy[:2] == b"\x00\xf8"
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    assert display.to_rgb565(picture) == with_numpy
+    assert display.to_rgb565(picture.convert("RGBA")) == with_numpy

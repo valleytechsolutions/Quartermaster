@@ -21,7 +21,7 @@ jobs:
             packages: pillow==9.4.0 numpy==1.24.2
           - name: Debian 13 (Python 3.13)
             python: '3.13'
-            packages: pillow numpy
+            packages: pillow==11.1.0 numpy==2.2.4
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

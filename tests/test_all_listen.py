@@ -2,7 +2,7 @@ import random
 
 import pytest
 
-from quartermaster import config, deepscan, planner, powerguard, radio_helper
+from quartermaster import config, deepscan, hardware, planner, powerguard, radio_helper
 from quartermaster.engine import Wardrive
 from quartermaster.ui import gfx
 from tests.fakes import Fleet, Gps, NoBle, networks
@@ -485,6 +485,21 @@ def test_an_adapter_that_dropped_out_is_reset_three_times_further_apart_then_nee
         clock.tick(10.0)
     state = no_helper.revive["1-1.3"]
     assert state["tries"] == 0 and not state["needs_power"] and not state["possible"]
+
+
+def test_the_needs_power_notice_never_cuts_a_word(tmp_path):
+    clock = Clock()
+    stalled_rig(tmp_path)
+    for label, words in ((hardware.USB_ADAPTERS["0e8d:7961"], "MT7921AU tri-band needs power"),
+                         ("MT7925 tri-band Wi-Fi 7", "MT7925 tri-band Wi-Fi 7 needs power")):
+        guard = guard_for(tmp_path, clock)
+        guard.start([ALFA, usb("wlan3", ["2.4", "5", "6"]), BUILTIN])
+        item = {"usb_id": "0e8d:7961", "label": label, "port": "1-1.3", "disc": False}
+        for _ in range(120):
+            guard.revive_stalled(lambda port: True, [item])
+            clock.tick(2.0)
+        assert guard.status()["revive"]["1-1.3"]["tries"] == powerguard.RESET_TRIES
+        assert guard.notice["text"] == words
 
 
 def test_the_wardrive_resets_through_the_helper_and_says_so_when_there_is_none(tmp_path):

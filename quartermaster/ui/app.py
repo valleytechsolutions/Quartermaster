@@ -37,6 +37,7 @@ FLASH_WAIT = 60.0
 FINISH_WAIT = 30.0
 UPDATE_SECONDS = 15.0
 BISCUIT_ON = "Biscuit node mode is on. Stop it under Settings > Biscuit node first."
+BISCUIT_ON_SHORT = "Biscuit node mode is on. Stop it in Settings > Biscuit node."
 GONE = "The node is not plugged in any more. Plug it in again and retry."
 FLASH_LAST = "Battery almost empty. Closing once the board is flashed."
 BUSY = "Something else is using this board's port. Plug the board in again and retry."
@@ -69,6 +70,7 @@ class HardwareWatch:
         self.hub_power = lambda: False
         self.battery, self._battery_read = None, 0.0
         self._since, self._why = {}, {}
+        self._module_index = ()
         self._stop = threading.Event()
         self._thread = None
 
@@ -95,10 +97,19 @@ class HardwareWatch:
         found = {(item["port"], item["usb_id"], item.get("plugged", "")): item for item in found}
         self._since = {key: self._since.get(key, now) for key in found}
         stalled = {key: item for key, item in found.items() if now - self._since[key] >= STALL_SECONDS}
-        # Working out why reads the kernel log, so it is done once each time an adapter is plugged in.
-        keys = list(stalled)
-        self._why = {key: self._why.get(key) or hardware.explain(stalled[key]) for key in keys}
-        self.stalled = [self._why[key] for key in keys]
+        # A new driver can bind without unplugging. Recheck after depmod or a binding change,
+        # without rereading the kernel log during ordinary refreshes.
+        if stalled:
+            index = hardware.module_index_state()
+            if index != self._module_index:
+                self._why.clear()
+                self._module_index = index
+        reasons = {}
+        for key, item in stalled.items():
+            prior = self._why.get(key)
+            reasons[key] = prior if prior and prior.get("bound") == item.get("bound") else hardware.explain(item)
+        self._why = reasons
+        self.stalled = list(reasons.values())
 
     def addresses(self):
         return hardware.local_addresses()
@@ -171,11 +182,16 @@ class FlashJob:
             node_id = self.node_on(path)
             if node_id is not None:
                 return node_id
+            if hardware.port_mark(path) == "dragon":
+                raise flasher.FlashError(flasher.DRAGON)
             if time.monotonic() >= deadline:
                 raise flasher.FlashError(BUSY)
             self.waiting = True
             time.sleep(PORT_STEP)
         self.waiting = False
+        if hardware.port_mark(path) == "dragon":
+            hardware.let_go_port(path, "flash")
+            raise flasher.FlashError(flasher.DRAGON)
         return None
 
     def progress(self, done, total):
@@ -529,6 +545,8 @@ class App:
                 self.tests[service] = (outcome.state, outcome.detail)
             except Exception:
                 self.tests[service] = (uploads.RETRY, "The key could not be checked")
+            if self.tests[service][0] == uploads.DONE:
+                self.uploader.unblock(service)
             self.call_soon(self.keys_checked)
         self.tests[service] = ("busy", "Checking with %s…" % accounts.SERVICE_NAMES[service])
         self.dirty = True
@@ -637,9 +655,16 @@ class App:
 
         def ignored(items):
             self.call_soon(lambda: self.change("ignore", list(items)))
+
+        def tested(service, saved):
+            outcome = self.tester(service, saved)
+            if outcome.state == uploads.DONE:
+                self.uploader.unblock(service)
+                self.uploader.kick()
+            return outcome
         return self.setup_class(self.logs_dir, self.cfg, self.accounts_path, on_keys=changed, on_ignore=ignored,
-                                on_upload=lambda: self.call_soon(self.upload_now), marks=self.uploader.marks,
-                                diy=bool(self.square))
+                                on_upload=lambda: self.call_soon(self.upload_now), tester=tested,
+                                marks=self.uploader.marks, diy=bool(self.square))
 
     def sky_open(self):
         """The aircraft viewer's session, started when its screen opens."""
@@ -663,7 +688,7 @@ class App:
 
     def start_wardrive(self, ask=True):
         if self.biscuit.running:
-            self.toast(BISCUIT_ON, AMBER, 4)
+            self.toast(BISCUIT_ON if self.square else BISCUIT_ON_SHORT, AMBER, 4)
             return False
         if self.wardriving:
             if not isinstance(self.screen, screens.Wardrive):
@@ -694,8 +719,11 @@ class App:
         self.home()
         self.push(screens.Wardrive(self))
         if self.hw.stalled:
-            text = "%s is not starting. See Hardware" % self.hw.stalled[0]["label"]
+            label = self.hw.stalled[0]["label"]
+            text = "%s is not starting. See Hardware" % label
             if not (screens.Wardrive.warning(self, drive.status()) or ("",))[0].startswith(text):
+                if not self.square and font("bold", 10).getlength(text) > W - 32:
+                    text = text.replace(label, label.split(" (")[0], 1)
                 self.toast(text, AMBER, 5)
         return True
 
@@ -801,7 +829,7 @@ class App:
 
     def start_recon(self):
         if self.biscuit.running:
-            return self.toast(BISCUIT_ON, AMBER, 4)
+            return self.toast(BISCUIT_ON if self.square else BISCUIT_ON_SHORT, AMBER, 4)
         self.recon.cfg = dict(self.cfg)
         try:
             self.recon.start()

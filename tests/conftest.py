@@ -1,3 +1,4 @@
+import os
 import time
 
 import pytest
@@ -5,6 +6,8 @@ import pytest
 from quartermaster import drive_watch, engine, faults, hardware, lora, power, powerguard, radios, tones
 from quartermaster.names import one_line
 from quartermaster.ui import gfx, keys
+
+_umask = os.umask
 
 
 @pytest.fixture(autouse=True)
@@ -136,3 +139,13 @@ def later(monkeypatch):
 def no_speaker(monkeypatch):
     """No test plays a tone on the machine it runs on."""
     monkeypatch.setattr(tones, "find_player", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def no_umask_left_behind():
+    """main() sets a umask of 077 for the whole process. Left behind, it would make every later check that a log or a
+    key file is private pass, whatever mode the code gave the file."""
+    before = _umask(0o022)
+    _umask(before)
+    yield
+    assert _umask(before) == before
