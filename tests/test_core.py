@@ -80,6 +80,28 @@ def test_iw_scan_capabilities_and_bands():
     assert c["capabilities"] == "[WPA-PSK-TKIP][WPA2-EAP-CCMP][ESS]"
 
 
+def test_the_lines_about_rates_and_antennas_change_nothing_that_is_read():
+    """An access point prints far more lines about its rates and antennas than about itself, and they are skipped
+    unread. What is read must not depend on them."""
+    extra = ["\tSupported rates: 6.0* 9.0 12.0* 18.0 24.0* 36.0 48.0 54.0 ", "\tHT capabilities:",
+             "\t\tCapabilities: 0x9ef", "\t\t\tRX LDPC", "\t\t\tSM Power Save disabled", "\tHT operation:",
+             "\t\t * secondary channel offset: above", "\t\t * Pairwise ciphers: TKIP", "\t\t * RIFS: 0",
+             "\tBSS Load:", "\t\t * station count: 3", "\tWMM:\t * Parameter version 1", "\t\t * u-APSD",
+             "freq: 2412", "signal: -1.00 dBm", "SSID: other", "capability: IBSS", "", "\t", " ", "\tsignalling: 5",
+             "\tFreq: 5180", "\t\t\tfrequency: 2412", "\tRSNX: 1", "\tlast seen 5 ms ago"]
+    padded = []
+    for line in SCAN.split("\n"):
+        padded.append(line)
+        if line and not line.startswith(("\tRSN:", "\tWPA:", "\t\t")):
+            padded.extend(extra)
+    assert padded.count("\t\t\tRX LDPC") == 20 and parse_iw_scan("\n".join(padded)) == parse_iw_scan(SCAN)
+    odd = parse_iw_scan("BSS aa:bb:cc:dd:ee:09(on wlan1)\n\t\xa0freq: 5180\n  signal: -50.00 dBm\n\t\x0cSSID: x\n"
+                        "\t\x1fRSN:\t * Version: 1\n \t * Pairwise ciphers: GCMP-256\n\t\t * Authentication suites: SAE\n"
+                        "\t\t\tRX LDPC\n\t\t * Pairwise ciphers: TKIP\n\xa0freq: 2412\n")
+    assert len(odd) == 1 and (odd[0]["frequency"], odd[0]["rssi"], odd[0]["ssid"]) == (5180, -50.0, "x")
+    assert odd[0]["capabilities"] == "[RSN-SAE-GCMP-256][ESS]"
+
+
 def test_phy_bands():
     info = hardware.parse_iw_phy(PHY)
     assert info == {"bands": ["2.4", "5", "6"], "monitor": True}

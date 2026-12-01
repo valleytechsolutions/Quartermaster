@@ -15,7 +15,7 @@ from quartermaster import (accounts, config, drive_watch, flasher, hardware, nod
 from quartermaster.engine import Wardrive
 from quartermaster.nodes import NOT_PLUGGED, UNPLUGGED
 from quartermaster.recon_engine import Recon
-from quartermaster.ui import gfx, recon_screens, screens, sky_screens
+from quartermaster.ui import biscuit_screen, gfx, recon_screens, screens, sky_screens
 from quartermaster.ui.app import App, serial_ports
 from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, NO_FIX, Boards, Display, FakeAir, FakeFlasher, FakeHub, FakeNode, Fleet, Gps,
@@ -109,15 +109,19 @@ def test_menu_opens_every_screen_and_quits(tmp_path, drawn):
     text = screen_text(app, drawn)
     assert "QUARTERMASTER" in text and "3 radios" in text and "0 of 3 set" in text and "GPS 14" in text
     for letter, kind in (("L", screens.Logs), ("U", screens.Uploads), ("H", screens.Hardware),
-                         ("S", screens.Settings), ("K", screens.Keys), ("A", screens.About),
+                         ("S", screens.Settings), ("K", screens.Keys), ("B", biscuit_screen.BiscuitNode),
                          ("R", recon_screens.Recon)):
         press(app, letter)
         assert isinstance(app.screen, kind) and len(app.stack) == 2
         press(app, "ESC")
         assert isinstance(app.screen, screens.Home)
-    press(app, "A", "T")
+    press(app, "A")
+    assert isinstance(app.screen, screens.Home) and len(app.stack) == 1
+    press(app, "S", "UP", "ENTER")
+    assert isinstance(app.screen, screens.About) and app.stack[1].items[-1][0] == "about"
+    press(app, "T")
     assert isinstance(app.screen, screens.Tips)
-    press(app, "DOWN", "PAGEDOWN", "ESC", "ESC", "RIGHT", "DOWN", "ENTER")
+    press(app, "DOWN", "PAGEDOWN", "ESC", "ESC", "ESC", "B", "ESC", "RIGHT", "DOWN", "ENTER")
     assert isinstance(app.screen, screens.Hardware)         # right of the last tile wraps to the first, then down a row
     press(app, "ESC", "Q")
     assert isinstance(app.screen, screens.Confirm) and app.running
@@ -744,7 +748,7 @@ def test_every_list_stops_at_its_ends_for_a_page_and_goes_round_for_a_row(tmp_pa
     press(app, "ESC", "ESC", "S")
     settings = app.screen
     for name, kind, count in (("recon_alert_min", screens.Picker, len(recon.CONFIDENCE_BY_KEY)),
-                              ("recon_categories", recon_screens.Categories, len(drive_watch.SQUACHWATCH_ORDER))):
+                              ("recon_categories", recon_screens.Categories, len(drive_watch.KINDS))):
         settings.index = next(i for i, item in enumerate(settings.items) if item[0] == name)
         press(app, "ENTER")
         assert isinstance(app.screen, kind) and ends(app, count), name
@@ -2575,7 +2579,7 @@ def test_every_word_about_the_lora_cap_fits_on_its_card():
 
 def test_the_about_screen_thanks_the_people_who_helped(tmp_path, monkeypatch):
     app = make_app(tmp_path)
-    press(app, "A")
+    press(app, "S", "UP", "ENTER")
     found = placed(app, monkeypatch)
     lines = [text for text in found if text.startswith("Thanks to") or "Ekoms_Savior" in text or "Awok" in text]
     assert len(lines) == 3 and " ".join(lines) == screens.THANKS

@@ -17,8 +17,9 @@ from ..nodes import NodeManager
 from ..recon_engine import AlertSound, Recon
 from ..setup_server import SetupServer
 from . import icons, recon_screens, screens
-from .gfx import (AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE, TEXT, W, Canvas, clock,
-                  font, image)
+from .biscuit_screen import BiscuitNode
+from .gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE, TEXT, W, Canvas,
+                  clock, dim, font, set_theme)
 from .keys import navigation
 
 STALL_SECONDS = 10
@@ -30,14 +31,13 @@ EMPTY_SECONDS, CLOSING_SECONDS = 15, 10
 BATTERY_SILENCE = 60
 BANNER_GRACE = 1.0
 REPEATING = ("UP", "DOWN", "LEFT", "RIGHT", "PAGEUP", "PAGEDOWN", "BACKSPACE", "DELETE")
-REC_FILL = (70, 12, 14)
 NODES_SECONDS = 1.0
 PORT_WAIT, PORT_STEP = 20.0, 0.1
 FLASH_WAIT = 60.0
 FINISH_WAIT = 30.0
 UPDATE_SECONDS = 15.0
-BISCUIT_ON = "Biscuit node mode is on. Stop it under Settings > Biscuit node first."
-BISCUIT_ON_SHORT = "Biscuit node mode is on. Stop it in Settings > Biscuit node."
+BISCUIT_ON = "Biscuit node mode is on. Stop it under Biscuit Node in the menu first."
+BISCUIT_ON_SHORT = "Biscuit node mode is on. Stop it under Biscuit Node."
 GONE = "The node is not plugged in any more. Plug it in again and retry."
 FLASH_LAST = "Battery almost empty. Closing once the board is flashed."
 BUSY = "Something else is using this board's port. Plug the board in again and retry."
@@ -235,6 +235,7 @@ class App:
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
                  viewer=None):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
+        set_theme(cfg.get("theme"))
         self.square = None
         if getattr(display, "profile", None) in ("st7735-128", "st7789-240"):
             from .square import SquareUI
@@ -364,8 +365,7 @@ class App:
             return self.start_wardrive()
         factory = {"Recon": recon_screens.Recon, "Logs": screens.Logs, "Uploads": screens.Uploads,
                    "Hardware": screens.Hardware, "Settings": lambda: screens.Settings(diy=bool(self.square)),
-                   "Keys": screens.Keys,
-                   "About": screens.About}
+                   "Keys": screens.Keys, "Biscuit Node": BiscuitNode}
         self.home()
         self.push(factory[name]())
 
@@ -452,6 +452,8 @@ class App:
             self.gps.mode = value
         if key == "gps_power":
             self.gps.power = value
+        if key == "theme":
+            set_theme(value)
         if key == "ignore" and self.drive is not None:
             self.drive.set_ignore(value)
         if (key == "ignore" or key.startswith("drive_")) and self.drive is not None and self.wardriving:
@@ -952,7 +954,7 @@ class App:
     def status_bar(self, c, screen):
         c.rect((0, 0, W, STATUS_H - 1), fill=SURFACE)
         c.line((0, STATUS_H, W, STATUS_H), fill=LINE)
-        c.paste(image("quartermaster-logo-dark.png", (22, 16)), (3, 1))
+        c.paste(c.art("quartermaster-logo-dark.png", (22, 16)), (3, 1))
         f, battery = font("bold", 11), self.hw.battery
         parts = self.indicators(c)
         if battery:
@@ -1024,10 +1026,9 @@ class App:
         width = int(c.text_width(text, small)) + 18
 
         def paint(right):
-            c.rect((right - width, 3, right, 15), fill=REC_FILL if color == RED else SURFACE, radius=6)
+            c.rect((right - width, 3, right, 15), fill=ALARM_FILL if color == RED else SURFACE, radius=6)
             blink = int(time.monotonic() * 2) % 2 == 0
-            c.draw.ellipse((right - width + 5, 6, right - width + 11, 12),
-                           fill=color if blink else tuple(part // 2 for part in color))
+            c.draw.ellipse((right - width + 5, 6, right - width + 11, 12), fill=color if blink else dim(color))
             c.text((right - width + 14, 4), text, small, color)
         return width, paint
 

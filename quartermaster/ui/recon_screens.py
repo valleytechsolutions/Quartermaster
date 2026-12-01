@@ -4,19 +4,19 @@ import time
 
 from .. import config, drive_watch, recon, tones
 from . import icons
-from .gfx import (AMBER, BG, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GOLD_INK, GREEN, LINE, MUTED, RED, SURFACE, SURFACE_2,
-                  TEXT, VIOLET, W, ago, bearing, clock, compass, distance_m, font, human_distance, rssi_color)
+from .gfx import (ALARM_FILL, AMBER, BANNER_TEXT, BG, CONTENT_BOTTOM, CYAN, FAINT, GLASS_FILL, GOLD, GOLD_INK, GREEN,
+                  HACKER, LINE, MUTED, PINK, RED, ROSE, SURFACE, SURFACE_2, TEXT, VIOLET, W, WATCH_FILL, ago, bearing,
+                  clock, compass, distance_m, font, human_distance, lift, rssi_color)
 from .screens import TOP, Details, ListMixin, Screen, TextInput, empty_state, fmt_rssi, gps_text, plural, supported_alerts
 
-PINK = (255, 120, 200)
 CATEGORY_COLOR = {
     "flock": RED, "axon": RED, "glasses": AMBER, "skimmer": AMBER, "raven": AMBER, "airtag": PINK, "drone": CYAN,
     "alpr": RED, "camera": AMBER, "samsung_tag": PINK, "google_tag": PINK, "tile": PINK, "ring": AMBER,
-    "deauth": AMBER, "eviltwin": AMBER, "ibeacon": MUTED, "hacker": (180, 140, 255), "lorawan": GREEN, "mine": GOLD,
-    "listener": MUTED,
+    "deauth": AMBER, "eviltwin": AMBER, "ibeacon": MUTED, "hacker": HACKER, "lorawan": GREEN, "mine": GOLD,
+    "listener": MUTED, "adult": ROSE,
 }
-BANNER_FILL = {"flock": ((70, 12, 14), RED), "alpr": ((70, 12, 14), RED), "axon": ((70, 12, 14), RED),
-               "mine": ((60, 44, 8), GOLD), "glasses": ((40, 28, 70), VIOLET)}
+BANNER_FILL = {"flock": (ALARM_FILL, RED), "alpr": (ALARM_FILL, RED), "axon": (ALARM_FILL, RED),
+               "mine": (WATCH_FILL, GOLD), "glasses": (GLASS_FILL, VIOLET)}
 GRADE_COLOR = {recon.LOW: MUTED, recon.MEDIUM: AMBER, recon.STRONG: RED}
 BANNER_H = 26
 BANNER_TOP = CONTENT_BOTTOM - BANNER_H - 1
@@ -87,7 +87,7 @@ class Recon(Screen, ListMixin):
         rows = [("Radios", "%s + Bluetooth" % plural(radios, "Wi-Fi adapter") if radios else "Bluetooth only", TEXT),
                 ("Watching", "%d of %d kinds, %d Wardrive only" % (
                     len(watching), len(recon.CATEGORIES),
-                    len(supported_alerts(app, drive_watch.SQUACHWATCH_ORDER)) - len(recon.CATEGORIES)),
+                    len(supported_alerts(app, drive_watch.KINDS)) - len(recon.CATEGORIES)),
                  TEXT),
                 ("Show", "%s and stronger" % recon.CONFIDENCE_NAMES[r.display_min()].lower(), TEXT),
                 ("Alert", "%s and stronger%s" % (recon.CONFIDENCE_NAMES[r.alert_min()].lower(),
@@ -361,7 +361,7 @@ class Categories(Screen, ListMixin):
 
     def render(self, c, app):
         enabled = set(app.cfg.get("recon_categories", recon.CATEGORIES))
-        names = supported_alerts(app, drive_watch.SQUACHWATCH_ORDER)
+        names = supported_alerts(app, drive_watch.KINDS)
         self.clamp(len(names), self.VISIBLE)
         for row, name in enumerate(names[self.top:self.top + self.VISIBLE]):
             y = TOP + row * 16
@@ -380,7 +380,7 @@ class Categories(Screen, ListMixin):
         self.scrollbar(c, len(names), self.VISIBLE)
 
     def handle(self, key, app):
-        names = supported_alerts(app, drive_watch.SQUACHWATCH_ORDER)
+        names = supported_alerts(app, drive_watch.KINDS)
         if self.move(key, len(names), self.VISIBLE):
             return True
         enabled = app.cfg.get("recon_categories", recon.CATEGORIES)
@@ -417,14 +417,14 @@ def banner_box(c, y, fill, edge, age):
     """The frame of an alert banner. Its icon blinks once a second for the first seconds only."""
     c.rect((4, y, W - 4, y + BANNER_H), fill=fill, outline=edge, radius=6)
     lit = age >= BLINK_SECONDS or int(age * 2) % 2 == 0
-    icons.draw(c, "alert", 10, y + 4, 18, edge if lit else tuple(v * 2 for v in fill))
+    icons.draw(c, "alert", 10, y + 4, 18, edge if lit else lift(fill))
 
 
 def banner_text(c, y, title, detail, right, edge, note):
     small = font("mono", 8)
     room = W - 46 - (int(c.text_width(note, small)) + 8 if note else 0)
     c.text((34, y + 2), title, font("bold", 10), TEXT, width=W - 110)
-    c.text((34, y + 14), detail, font("ui", 8), (230, 220, 210), width=room)
+    c.text((34, y + 14), detail, font("ui", 8), BANNER_TEXT, width=room)
     if right:
         c.text_right(W - 12, y + 2, right, font("monob", 9), edge)
     if note:
@@ -438,7 +438,7 @@ def alert_banner(c, app, screen=None):
     if alert is None:
         return False
     strong = alert["confidence"] >= recon.STRONG or alert.get("follow")
-    fill, edge = ((70, 12, 14), RED) if strong else ((60, 44, 8), AMBER)
+    fill, edge = (ALARM_FILL, RED) if strong else (WATCH_FILL, AMBER)
     y = banner_y(app, screen)
     banner_box(c, y, fill, edge, r.clock() - alert["time"])
     detail = "%s  ·  %s" % (alert.get("name") or alert["address"], recon.CONFIDENCE_NAMES[alert["confidence"]])
@@ -630,7 +630,7 @@ def drive_alert_banner(c, app, screen=None):
     if view is None:
         return False
     shown = view["alert"]
-    fill, edge = BANNER_FILL.get(view["category"], ((60, 44, 8), AMBER))
+    fill, edge = BANNER_FILL.get(view["category"], (WATCH_FILL, AMBER))
     y = banner_y(app, screen)
     banner_box(c, y, fill, edge, view["age"] if view["category"] == "axon" else BLINK_SECONDS)
     fold = view["fold"]

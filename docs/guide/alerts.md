@@ -9,9 +9,9 @@ Quartermaster can warn you about cameras, trackers and other gear it hears. Ther
 
 A match is broadcast evidence. It is not proof that a device is recording, who owns it, or what it is for. Many products share radio parts, so weak hints are common.
 
-## The 20 kinds of device
+## The 21 kinds of device
 
-These are SquachWatch's detection types, with its names and in its order.
+The first 20 are SquachWatch's detection types, with its names and in its order. **18+** is Quartermaster's own.
 
 | Kind | What it covers | Drive Alerts default | In Recon |
 | --- | --- | --- | --- |
@@ -35,6 +35,7 @@ These are SquachWatch's detection types, with its names and in its order.
 | LoRaWAN networks | The operator of a LoRaWAN network in range, with the Cap LoRa-1262 | Off | Wardrive only |
 | My alerts | Your own names and addresses | On | Wardrive only |
 | Smart speakers | Sonos, HomePod, and Echo or Google speakers in setup | Off | Off |
+| 18+ | Connected adult toys, such as Lovense, We-Vibe, Kiiroo, The Handy and Satisfyer. See [18+ devices](#18-devices) | Off | Off |
 
 ## Drive Alerts
 
@@ -52,7 +53,29 @@ Open **Settings > Alert me about**:
 | **T** | Turn the tone of this kind off (the alert still shows) |
 | **D** | Restore the defaults |
 
-Fresh settings use **Crow caw** for Flock cameras, **Siren** for Axon body cams, **Ping** for Meta glasses and **Blip** for the other kinds. You can also choose **Yelp**, **Chirp**, **Shutter** or **Silent**. An upgrade keeps every saved tone, including Chirp. To change just the Flock tone, highlight **Flock cameras** in **Alert me about** and select **Crow caw**.
+Fresh settings use **Crow caw** for Flock cameras, **Siren** for Axon body cams, **Ping** for Meta glasses, **Wolf whistle** for 18+ and **Blip** for the other kinds. An upgrade keeps every saved tone, including Chirp. To change just the Flock tone, highlight **Flock cameras** in **Alert me about** and select **Crow caw**.
+
+There are 14 tones to choose from, and **Silent**:
+
+| Tone | What you hear |
+| --- | --- |
+| Siren | A slow siren that rises and falls once |
+| Yelp | A fast siren that rises and falls four times |
+| Chirp | Three short high chirps, then one that falls |
+| Crow caw | Two rough caws of a crow |
+| Shutter | Two clicks of a camera, then a rising whirr |
+| Ping | Two notes of a glass bell, the second one higher |
+| Blip | Two short, quiet beeps |
+| Scream | One long "aaaa", like the scream from the meme |
+| Hi-lo | A two-note siren, high then low, three times |
+| Sonar | A ping with two echoes that fade |
+| Laser | Three quick zaps that fall |
+| Owl hoot | Two short hoots and a long one |
+| Ship horn | One long, deep horn |
+| Wolf whistle | A whistle that rises, then one that rises and falls |
+| Silent | Nothing. The alert still shows. |
+
+**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. Quartermaster makes every tone itself. None of them is a recording.
 
 - **Settings > Alert tones** turns off Drive Alerts audio. Alerts still show on screen.
 - **Settings > Tone volume** sets the volume in Drive Alerts and Recon. Choose Loud, Medium (default) or Quiet.
@@ -118,9 +141,43 @@ On other screens, a Recon alert shows as a card at the bottom (or top), like Dri
 
 Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 
+## How Flock cameras are found
+
+A Flock camera is quiet most of the time, so Quartermaster uses every sign that a scan can hear. It works in two steps.
+
+**With Deep scan off,** a normal wardrive and Recon find a Flock camera from the Bluetooth adverts of its battery and from its own Wi-Fi network. Nothing needs to be set up. The check for the maker ID is the one that ESP32 Marauder's Flock Sniff makes.
+
+| What is heard | Graded as |
+| --- | --- |
+| A Bluetooth advert with the service of a Flock accessory | Strong signature |
+| A Bluetooth advert with the maker ID of Flock's batteries (Xuntong, 0x09C8), with no name or with a battery, serial number, `FS-` or Flock name | Medium evidence |
+| A Bluetooth battery name: `Penguin-` and 10 digits, or `FS Ext Battery` | Medium evidence |
+| A Bluetooth name of exactly 10 digits, the serial number of a battery, with no maker ID and on a random address that stays the same | Medium evidence |
+| A Wi-Fi network named `Flock-` and the last six characters of its own address, the name of a camera's own access point | Medium evidence |
+| A Wi-Fi network or Bluetooth device with the address prefix of Flock Safety itself (B4:1E:52) | Medium evidence |
+| Only a name with "Flock" or "Penguin" in it, a 10-digit name on any other kind of address, or an address prefix that Flock shares with other makers | Weak hint |
+
+Medium evidence and strong signatures alert with the settings a new install has. Weak hints are saved without an alert, because fitness machines, office gear and home networks match them too. A 10-digit name or an `FS-` name that comes with the maker ID of another company is not listed at all.
+
+**With Deep scan on,** all of that still works, and a spare USB adapter also hears the probe requests a camera sends while it looks for its network. A normal scan cannot hear those. This is the method of flock-you, and it finds cameras that show no network and no Bluetooth of their own. See [Deep scan](deep-scan.md). A Dragon Detector on USB hears the probes too.
+
+## 18+ devices
+
+**18+** covers connected adult toys. It is off until you turn it on: in **Settings > Alert me about** for Drive Alerts, and in the **Watch list** for Recon. In Drive Alerts its tone is **Wolf whistle**, and you can pick another one. In Recon it sounds the Recon beep, like most kinds.
+
+| What is heard | Graded as |
+| --- | --- |
+| The Bluetooth service that Lovense toys, and toys made from the same parts, advertise | Strong signature |
+| A product name that only such a toy uses, such as a name that starts with `LVS-`, `We-Vibe` or `OhMiBod`, or names such as `The Handy` and `KEON` | Medium evidence |
+| A Satisfyer name, which starts with `SF` and a space, together with the maker ID of its Bluetooth chip | Medium evidence |
+
+- The names come from the device list of the open source buttplug.io project. Short and common names, such as "Lush", "Pearl" or "Wand", are left out on purpose, because other products use them too.
+- Quartermaster only hears the adverts these toys send to everyone nearby. It never connects to one and cannot control one.
+- An alert tells you something private about a person nearby, so use it with care. The wardrive log is the same with 18+ on or off.
+
 ## What cannot be detected
 
-- **Flock cameras** often show no network or Bluetooth signal of their own. Without [Deep scan](deep-scan.md) (or a Dragon Detector) they are only found when they do. Deep scan hears their probe requests.
+- **Flock cameras** often show no network or Bluetooth signal of their own as you pass. Without [Deep scan](deep-scan.md) (or a Dragon Detector) they are only found when they do. See [How Flock cameras are found](#how-flock-cameras-are-found).
 - **Meta glasses** and other Bluetooth devices are only seen while they send Bluetooth adverts. A device that is not advertising as you pass is missed.
 - **Silent devices** that send nothing while you pass cannot be seen at all. A camera recording to a memory card, with its radio off, is invisible.
 - **LoRaWAN** is heard on one channel and one data rate only, so many networks are missed. See [LoRaWAN](aircraft-and-lora.md#lorawan-networks).
@@ -130,7 +187,7 @@ Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch li
 
 Drive Alerts and Recon work as on the CardputerZero. These things are different:
 
-- **LoRaWAN networks** is not offered, because it needs the Cap LoRa-1262. **Settings > Alert me about** lists the other 19 kinds.
+- **LoRaWAN networks** is not offered, because it needs the Cap LoRa-1262. **Settings > Alert me about** lists the other 20 kinds.
 - The HATs have no speaker. Quartermaster plays alert tones on the Pi's default sound output, if there is one. Alerts always show on the screen.
 - An alert shows as a box with a short line, such as "Flock camera", at the bottom of the screen. **Settings > Alert position** can put it at the top.
 - The small wardrive screen does not show the number of alerts or the quiet time left. Press **K3** and choose **Alerts** to see the alerts of the drive.

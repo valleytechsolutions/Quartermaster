@@ -314,8 +314,10 @@ class Splash(Screen):
 class Home(Screen):
     title = "QUARTERMASTER"
     TILES = [("W", "Wardrive", "wifi"), ("R", "Recon", "eye"), ("L", "Logs", "folder"), ("U", "Uploads", "cloud"),
-             ("H", "Hardware", "chip"), ("S", "Settings", "sliders"), ("K", "Keys", "key"), ("A", "About", "anchor")]
+             ("H", "Hardware", "chip"), ("S", "Settings", "sliders"), ("K", "Keys", "key"),
+             ("B", "Biscuit Node", "biscuit")]
     COLUMNS = 4
+    ICON, LOGO = 18, 26
 
     def __init__(self):
         self.index = 0
@@ -361,7 +363,10 @@ class Home(Screen):
             return "Scan and log", MUTED
         if label == "Keys":
             return "%d of 3 set" % len(accounts.ready(app.accounts())), MUTED
-        return "v" + __version__, MUTED
+        if label == "Biscuit Node":
+            from .biscuit_screen import tile
+            return tile(app)
+        return "", MUTED
 
     def render(self, c, app):
         gap, x0 = 4, 4
@@ -374,10 +379,15 @@ class Home(Screen):
             live = (label == "Wardrive" and app.wardriving) or (label == "Recon" and app.recon_running)
             c.rect((x, y, x + tw, y + th), fill=SURFACE_2 if selected else SURFACE, outline=GOLD if selected else LINE,
                    radius=6)
-            icons.draw(c, "record" if live and label == "Wardrive" else icon, x + 7, y + 7, 18,
+            size = self.LOGO if icon == "biscuit" else self.ICON
+            inset = 7 - (size - self.ICON) // 2
+            icons.draw(c, "record" if live and label == "Wardrive" else icon, x + inset, y + inset, size,
                        color if live else (GOLD if selected else TEXT))
             c.text((x + tw - 7, y + 6), letter, font("monob", 9), GOLD if selected else FAINT, anchor="ra")
-            c.text((x + 7, y + 32), label, font("bold", 11), TEXT, width=tw - 10)
+            face = font("bold", 11)
+            if c.text_width(label, face) > tw - 10:
+                face = font("bold", 10)
+            c.text((x + 7, y + 32), label, face, TEXT, width=tw - 10)
             c.text((x + 7, y + 48), text, font("mono", 8), color, width=tw - 10)
 
     def handle(self, key, app):
@@ -1514,6 +1524,8 @@ class Settings(Screen, ListMixin):
             return summary(app)[0]
         if key == "check_updates":
             return "v" + __version__
+        if key == "about":
+            return ""
         return config.shown(key, app.cfg.get(key))
 
     def helper_words(self, app, key):
@@ -1597,9 +1609,14 @@ class Settings(Screen, ListMixin):
         elif name == "biscuit_node":
             from .biscuit_screen import BiscuitNode
             app.push(BiscuitNode())
+        elif name == "biscuit_name" and app.biscuit.running:
+            from .biscuit_screen import RUNNING
+            app.toast(RUNNING, AMBER, 4)
         elif name == "check_updates":
             app.push(Updates())
             app.check_updates()
+        elif name == "about":
+            app.push(About())
         elif name == "deep_scan_adapter" and not self.locked(app, name):
             choices = [("auto", "Auto", "Picks a spare adapter")]
             for adapter in hardware.wifi_adapters():
@@ -2231,7 +2248,7 @@ class About(Screen):
         return [("T", "Tips"), ("Esc", "Back")]
 
     def render(self, c, app):
-        c.paste(image("quartermaster-logo-dark.png", (120, 84)), (8, TOP + 3))
+        c.paste(c.art("quartermaster-logo-dark.png", (120, 84)), (8, TOP + 3))
         c.text((126, TOP + 2), "Quartermaster", font("display", 17), GOLD)
         c.text((126, TOP + 23), "Version %s" % __version__, font("ui", 10), TEXT)
         c.text((126, TOP + 36), "Wardriver for every radio", font("ui", 9), MUTED)

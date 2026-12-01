@@ -39,10 +39,22 @@ TONES = {
                             _seg(700, 2600, 320, "sine", 0.55, "exp")]),
     "ping": ("Ping", [_seg(2093, 2093, 180, "glass"), _seg(2637, 2637, 320, "glass")]),
     "blip": ("Blip", [_seg(880, 880, 50, level=0.55), _rest(35), _seg(1320, 1320, 70, level=0.55)]),
+    "scream": ("Scream", [_seg(300, 440, 1700, "scream")]),
+    "hilo": ("Hi-lo", [_seg(932, 932, 220, "tri", 0.8), _seg(698, 698, 220, "tri", 0.8)] * 3),
+    "sonar": ("Sonar", [_seg(1340, 1318, 520, "decay"), _seg(1318, 1318, 430, "decay", 0.36),
+                        _seg(1318, 1318, 380, "decay", 0.13)]),
+    "laser": ("Laser", [_seg(3300, 420, 150, "square", 0.5, "exp"), _rest(60)] * 3),
+    "owl": ("Owl hoot", [_seg(585, 540, 180, "hoot"), _rest(95), _seg(585, 540, 180, "hoot"), _rest(270),
+                         _seg(560, 480, 430, "hoot")]),
+    "horn": ("Ship horn", [_seg(185, 185, 1150, "horn")]),
+    "whistle": ("Wolf whistle", [_seg(1000, 2350, 250, "sine", 0.8, "exp"), _rest(120),
+                                 _seg(1050, 2500, 540, "sine", 0.8, "arc")]),
 }
 TONES["silent"] = ("Silent", [])
 TONES["beep"] = ("Recon beep", [_seg(1760, 1760, 90, level=0.4), _rest(40), _seg(2349, 2349, 120, level=0.4)])
-ORDER = ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "silent")
+ORDER = ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "scream", "hilo", "sonar", "laser", "owl",
+         "horn", "whistle", "silent")
+VOWEL = ((820, 120, 1.0), (1220, 140, 0.85), (2650, 200, 0.5), (3500, 260, 0.3))
 
 
 def name(tone):
@@ -66,7 +78,15 @@ def render(tone, volume="high"):
             out.append(np.zeros(n))
             continue
         else:
-            freq = f0 * (f1 / f0) ** t if curve == "exp" else f0 + (f1 - f0) * t
+            if kind == "scream":
+                rise = np.minimum(1, t / 0.1)
+                freq = (f0 * (f1 / f0) ** rise) * (1 - 0.2 * np.maximum(0, (t - 0.72) / 0.28) ** 2)
+                seconds = np.arange(n) / RATE
+                freq = freq * (1 + 0.012 * np.sin(2 * math.pi * 5.6 * seconds) + 0.006 * np.sin(2 * math.pi * 31 * seconds))
+            elif curve == "arc":
+                freq = np.where(t < 0.4, f0 * (f1 / f0) ** (t / 0.4), f1 * (0.8 * f0 / f1) ** ((t - 0.4) / 0.6))
+            else:
+                freq = f0 * (f1 / f0) ** t if curve == "exp" else f0 + (f1 - f0) * t
             angle = phase + np.cumsum(2 * math.pi * freq / RATE)
             phase = float(angle[-1]) % (2 * math.pi)
             if kind == "tri":
@@ -81,6 +101,30 @@ def render(tone, volume="high"):
                          + 0.4 * np.sin(4 * angle)) / 2.85
                 rasp = 0.75 + 0.25 * np.sin(angle / 8)
                 wave_ = voice * rasp * np.minimum(1, t / 0.1) * np.minimum(1, (1 - t) / 0.28)
+            elif kind == "scream":
+                # A long open "aaaa": a rough voice through the mouth shape of that vowel.
+                voice = np.zeros(n)
+                for k in range(1, 13):
+                    partial = k * freq
+                    shape = sum(gain / (1 + ((partial - centre) / (width / 2)) ** 2) for centre, width, gain in VOWEL)
+                    voice += shape / k ** 0.6 * np.sin(k * angle) * (partial < RATE * 0.45)
+                voice += 0.12 * np.sin(angle / 2)
+                rough = 1 - 0.22 * (0.5 + 0.5 * np.sin(2 * math.pi * 68 * seconds))
+                breath = 0.05 * noise.uniform(-1.0, 1.0, n)
+                swell = np.minimum(1, t / 0.03) * np.minimum(1, (1 - t) / 0.22) ** 0.7
+                wave_ = (voice / np.max(np.abs(voice)) * rough + breath) * swell
+            elif kind == "decay":
+                wave_ = np.sin(angle) * np.exp(-5.5 * t)
+            elif kind == "hoot":
+                voice = (np.sin(angle) + 0.28 * np.sin(2 * angle) + 0.08 * np.sin(3 * angle)) / 1.36
+                wave_ = voice * np.sin(math.pi / 2 * np.minimum(1, t / 0.25)) ** 2 * \
+                    np.sin(math.pi / 2 * np.minimum(1, (1 - t) / 0.4)) ** 2
+            elif kind == "horn":
+                voice = np.zeros(n)
+                for ratio in (1.0, 1.26):
+                    for k in range(1, 17):
+                        voice += np.sin(k * ratio * angle) / k
+                wave_ = voice / np.max(np.abs(voice)) * np.minimum(1, t / 0.1) * np.minimum(1, (1 - t) / 0.2)
             else:
                 wave_ = np.sin(angle)
         fade = max(1, min(int(RATE * 0.004), n // 2))

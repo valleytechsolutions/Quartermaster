@@ -104,7 +104,7 @@ def test_pi_hardware_choices_and_gps_help(app, drawn):
     for name in (recon_screens.Categories, recon_screens.AlertTypes):
         screen = name()
         app.push(screen)
-        options = drive_watch.TYPES if name is recon_screens.AlertTypes else drive_watch.SQUACHWATCH_ORDER
+        options = drive_watch.TYPES if name is recon_screens.AlertTypes else drive_watch.KINDS
         for i in range(len(options) - 1):
             screen.index = i
             assert "LoRaWAN networks" not in screen_text(app, drawn)

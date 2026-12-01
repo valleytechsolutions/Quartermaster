@@ -51,7 +51,7 @@ RESET_GAP, RESET_MAX, RESET_WINDOW = 5.0, 3, 600.0
 USBDEVFS_RESET = 0x5514
 COMMANDS = {"hello": (), "adapters": (), "scan": ("iface", "freqs"), "tune": ("iface",), "untune": ("iface",),
             "monitor_start": ("iface",), "hop_plan": ("vif", "plan"), "capture": ("vif", "mgmt_only"),
-            "monitor_stop": ("vif",), "usb_reset": ("port",), "biscuit_node": ("vif", "device")}
+            "monitor_stop": ("vif",), "usb_reset": ("port",), "biscuit_node": ("vif", "device", "tag")}
 REQUIRED = {"scan": ("iface",), "tune": ("iface",), "untune": ("iface",), "monitor_start": ("iface",),
             "hop_plan": ("vif", "plan"), "capture": ("vif",), "monitor_stop": ("vif",), "usb_reset": ("port",),
             "biscuit_node": ("vif", "device")}
@@ -687,13 +687,16 @@ class Session:
         relay.start()
         return {}
 
-    def do_biscuit_node(self, vif, device):
+    def do_biscuit_node(self, vif, device, tag=False):
         """Biscuit node mode on a monitor this connection owns, with nothing else running on it. It joins the
-        Biscuit that answers, as CodeHedge's Pager node does; pairing is done on the Biscuit. Its messages come
-        back as B frames: {"kind": "status" | "error", ...}."""
+        Biscuit that answers, as CodeHedge's Pager node does; pairing is done on the Biscuit. `tag` adds
+        QUARTERMASTER after the Pager name it reports. Its messages come back as B frames:
+        {"kind": "status" | "error", ...}."""
         vif, entry = self._owned(vif)
         if device not in BISCUIT_DEVICES:
             raise Refused("bad device")
+        if not isinstance(tag, bool):
+            raise Refused("bad tag")
         for part in ("relay", "hopper", "node"):
             worker = entry.get(part)
             if worker is not None and worker.is_alive():
@@ -715,7 +718,7 @@ class Session:
             except OSError:
                 node.stop()
         node = entry["node"] = BiscuitNode(lambda freq: self.system.set_freq(vif, ifindex, freq), radio, report,
-                                           channels)
+                                           channels, firmware=BISCUIT_FIRMWARE + BISCUIT_TAG if tag else BISCUIT_FIRMWARE)
         node.start()
         return {"channels": len(channels)}
 
@@ -853,6 +856,7 @@ class Relay(threading.Thread):
 
 
 BISCUIT_FIRMWARE = b"Pager:v1.1.0"
+BISCUIT_TAG = b" QUARTERMASTER"
 BISCUIT_DEVICES = ("cardputer", "pi")
 BISCUIT_HOME = 2437
 ESPRESSIF = b"\x18\xfe\x34"
@@ -1076,10 +1080,10 @@ class BiscuitNode(threading.Thread):
     """A Biscuit Pager node on one monitor interface: it reports as a Pager node, scans 6 GHz and nothing else,
     and goes to channel 6 only to talk to the Biscuit."""
 
-    def __init__(self, tune, radio, report, channels, clock=time.monotonic):
+    def __init__(self, tune, radio, report, channels, clock=time.monotonic, firmware=BISCUIT_FIRMWARE):
         super().__init__(daemon=True, name="biscuit-node")
         self.tune_to, self.radio, self.report, self.channels = tune, radio, report, channels
-        self.clock = clock
+        self.clock, self.firmware = clock, firmware
         self.stopped = threading.Event()
         self.core, self.ap6, self.role, self.name = None, False, 0, ""
         self.state = "searching"
@@ -1233,7 +1237,7 @@ class BiscuitNode(threading.Thread):
 
     def check_in(self, now):
         if now >= self.next["firmware"]:
-            self.send(self.core, enow(FW_VERSION, 0, BISCUIT_FIRMWARE))
+            self.send(self.core, enow(FW_VERSION, 0, self.firmware))
             self.firmware_tries += 1
             self.next["firmware"] = now + (FIRMWARE_GAP if self.firmware_tries < 3 else FIRMWARE_AGAIN)
         if now >= self.next["heartbeat"]:
@@ -1280,7 +1284,7 @@ class BiscuitNode(threading.Thread):
                 "updates": self.sent, "queued": sum(len(ids) for _, ids in self.outbox), "acks": self.acks,
                 "tx_errors": self.tx_errors, "channel": self.channel, "sweeps": self.sweeps,
                 "heard_ago": round(self.clock() - self.last_heard, 1) if self.last_heard is not None else None,
-                "tune_failures": self.tune_failures, "final": final}
+                "tune_failures": self.tune_failures, "firmware": self.firmware.decode("ascii"), "final": final}
 
     def run(self):
         try:

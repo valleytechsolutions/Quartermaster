@@ -16,6 +16,8 @@ from . import faults, radio_helper
 OFF, STARTING, SEARCHING, JOINED, SCANNING, SECURE, OLD, STOPPING, FAILED = (
     "off", "starting", "searching", "joined", "scanning", "secure", "old", "stopping", "failed")
 FIRMWARE = "Pager:v1.1.0"
+TAG = " QUARTERMASTER"
+OLD_HELPER = "The radio helper is still the last version. Try again in a minute."
 SIX_GHZ = range(5955, 7116)
 HOME = 2437
 DRIVERS = ("mt7921u", "mt7925u")
@@ -44,6 +46,7 @@ class BiscuitLink:
 
     def __init__(self, device="cardputer", connect=radio_helper.connect, diy=False):
         self.device, self.connect, self.diy = device, connect, diy
+        self.tag = False
         self.state, self.error = OFF, ""
         self.live = {}
         self.adapter = ""
@@ -60,6 +63,11 @@ class BiscuitLink:
     @property
     def running(self):
         return self.state not in (OFF, FAILED)
+
+    @property
+    def firmware(self):
+        """What the node tells the Biscuit it is: what the helper says it sends, or what it will be asked to send."""
+        return self.live.get("firmware") or FIRMWARE + (TAG if self.tag else "")
 
     def start(self):
         with self._lock:
@@ -85,7 +93,12 @@ class BiscuitLink:
             self.adapter = adapter["interface"]
             vif = client.request("monitor_start", iface=adapter["interface"])["vif"]
             client.biscuit = self._message
-            client.request("biscuit_node", vif=vif, device=self.device)
+            try:
+                client.request("biscuit_node", vif=vif, device=self.device, **({"tag": True} if self.tag else {}))
+            except radio_helper.HelperError as exc:
+                if self.tag and "unexpected argument" in str(exc):
+                    raise radio_helper.HelperError(OLD_HELPER)
+                raise
             if self._wanted:
                 self.state = SEARCHING
             while self._wanted and not client.closed.wait(0.5):

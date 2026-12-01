@@ -17,7 +17,11 @@ Then the menu shows eight tiles. Press the letter to jump straight to one:
 | **H** | Hardware | Everything that is plugged in, and any problem with it. |
 | **S** | Settings | See [Settings](settings.md). |
 | **K** | Keys | Your upload keys. See [Uploads](uploads.md). |
-| **A** | About | Version, credits, and **T** for tips. |
+| **B** | Biscuit Node | Be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra. See [Biscuit node](biscuit.md). |
+
+**About** is the last line of **Settings**, with the version, the credits and **T** for tips. To get there fast, press **S** and move up once: the list goes round to its last line. Before 1.4.0, About was a tile on the menu.
+
+**Settings > Theme** changes the colors of every screen. See [Themes](settings.md#themes).
 
 If you have not added any upload keys yet, a note says "Press K to add your upload keys".
 

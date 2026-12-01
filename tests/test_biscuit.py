@@ -5,14 +5,15 @@ import threading
 import time
 
 import pytest
+from PIL import Image
 
-from quartermaster import biscuit, radio_helper
-from quartermaster.ui import biscuit_screen, gfx, screens
-from quartermaster.ui.app import BISCUIT_ON
+from quartermaster import biscuit, config, radio_helper
+from quartermaster.ui import biscuit_screen, gfx, icons, screens
+from quartermaster.ui.app import BISCUIT_ON, BISCUIT_ON_SHORT
 from tests import test_pi_words, test_radiod
-from tests.test_pi_words import look, said
+from tests.test_pi_words import act, look, said
 from tests.test_radiod import ask, radiod, session
-from tests.test_ui import make_app, press
+from tests.test_ui import make_app, placed, press, screen_text
 
 device = test_pi_words.device
 radios = test_radiod.radios
@@ -472,12 +473,16 @@ class Link:
 
     def __init__(self, state=biscuit.OFF, **live):
         self.state, self.live = state, live
-        self.name, self.error, self.device, self.diy = "", "", "cardputer", False
+        self.name, self.error, self.device, self.diy, self.tag = "", "", "cardputer", False, False
         self.started = 0
 
     @property
     def running(self):
         return self.state not in (biscuit.OFF, biscuit.FAILED)
+
+    @property
+    def firmware(self):
+        return biscuit.BiscuitLink.firmware.fget(self)
 
     def status(self):
         return dict(self.live, state=self.state, error=self.error, adapter="wlan1", seconds=95)
@@ -522,6 +527,49 @@ def test_the_biscuit_screen_in_every_state_on_every_screen(device, tmp_path, dra
     assert any("Pager:v1.1.0" in text for text in drawn) and any("Biscuit Pro" in text for text in drawn)
 
 
+def test_on_a_hat_the_node_screen_shows_whole_sentences_and_names_the_biscuit(device, tmp_path, drawn):
+    """The 1.44 inch screen has room for seven short lines. What to do comes first while the node waits, and a
+    line that would stop halfway is left out."""
+    app = make_app(tmp_path)
+    if app.square is None:
+        return
+    app.biscuit = link = Link()
+    app.push(biscuit_screen.BiscuitNode())
+
+    def shown():
+        return " ".join(screen_text(app, drawn).split("\n"))
+    for state in (biscuit.STARTING, biscuit.SEARCHING, biscuit.JOINED, biscuit.SECURE, biscuit.OLD, biscuit.STOPPING):
+        link.state, link.name = state, "Biscuit Pro 4C1E" if state == biscuit.JOINED else ""
+        text = shown()
+        word, detail, _ = biscuit_screen.WORDS[state]
+        assert word in text and detail in text, state
+        assert "6 GHz heard" not in text and ("Biscuit Pro 4C1E" in text) == (state == biscuit.JOINED)
+    link.state, link.name = biscuit.SCANNING, "Biscuit Pro 4C1E"
+    link.live = {"heard": 148, "sent": 131, "updates": 412, "queued": 17, "channel": 37}
+    text = shown()
+    for words in ("Scanning", "Biscuit Pro 4C1E", "6 GHz heard 148", "Sent 131", "Waiting 17", "6 GHz channel 37"):
+        assert words in text, words
+    detail = biscuit_screen.WORDS[biscuit.SCANNING][1]
+    assert (detail in text) == app.square.large and ("for the" in text) == app.square.large
+    link.state = biscuit.JOINED
+    text = shown()
+    assert biscuit_screen.WORDS[biscuit.JOINED][1] in text
+    assert ("6 GHz heard 148" in text) == ("Waiting 17" in text) == app.square.large
+    link.state, link.live, link.name = biscuit.FAILED, {}, ""
+    link.error = "No 6 GHz channels on the USB adapter. Set the Wi-Fi country first."
+    text = shown()
+    assert link.error in text and "Reports as Pager:v1.1.0" in text
+    assert ("Set the Biscuit to Extended node mode" in text) == ("Needs a 6 GHz USB adapter." in text) == \
+        app.square.large
+    link.state, link.error = biscuit.OFF, ""
+    text = shown()
+    assert "Set the Biscuit to Extended node mode" in text and "Needs a 6 GHz USB adapter." in text
+    app.change("biscuit_name", "quartermaster")
+    text = shown()
+    assert ("Reports as Pager:v1.1.0 QUARTERMASTER" in text) == app.square.large and "Needs a 6 GHz" in text
+    assert not [line for line in drawn if "…" in line]
+
+
 def test_big_node_counts_fit_their_tiles(tmp_path, monkeypatch):
     app = make_app(tmp_path)
     app.biscuit = Link(biscuit.SCANNING, heard=148, sent=100000, updates=1234567, queued=7, channel=37)
@@ -563,7 +611,8 @@ def test_the_node_mode_toasts_are_whole_on_every_screen(device, tmp_path, monkey
     app = make_app(tmp_path)
     face = gfx.font("bold", 10) if app.square is None else app.square.small
     app.biscuit = Link(biscuit.SCANNING)
-    on = BISCUIT_ON if app.square else "Biscuit node mode is on. Stop it in Settings > Biscuit node."
+    on = BISCUIT_ON if app.square else BISCUIT_ON_SHORT
+    assert on.endswith("Stop it under Biscuit Node in the menu first." if app.square else "Stop it under Biscuit Node.")
     for start in (app.start_wardrive, app.start_recon):
         app.home()
         start()
@@ -578,3 +627,227 @@ def test_the_node_mode_toasts_are_whole_on_every_screen(device, tmp_path, monkey
         assert app.biscuit.started == 0 and app.toast_text == "Stop %s first: node mode scans 6 GHz only." % words
         assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)) == app.toast_text
         stop()
+
+
+def test_the_menu_ends_with_the_biscuit_node_tile_and_the_biscuit_shop_logo(tmp_path, monkeypatch, drawn):
+    app = make_app(tmp_path)
+    app.biscuit = Link()
+    home = app.screen
+    assert home.TILES[-1] == ("B", "Biscuit Node", "biscuit") and len(home.TILES) == 8
+    assert "About" not in [label for _, label, _ in home.TILES]
+    assert not {letter for letter, _, _ in home.TILES} & set("FXZC")
+    drew, real = [], icons.draw
+
+    def record(canvas, name, x, y, size, color):
+        drew.append((name, x, y, size))
+        real(canvas, name, x, y, size, color)
+    with monkeypatch.context() as patch:
+        patch.setattr(icons, "draw", record)
+        picture = app.compose()
+    name, x, y, size = drew[-1]
+    assert (name, size) == ("biscuit", home.LOGO) and size >= icons.BISCUIT_WHOLE
+    inked = [picture.getpixel((x + dx, y + dy)) for dx in range(size) for dy in range(size)]
+    assert gfx.TEXT in inked and 300 < sum(pixel != gfx.SURFACE for pixel in inked) < size * size - 100
+    found = placed(app, monkeypatch)
+    assert found["Biscuit Node"][0] >= y + size and found["6 GHz node"] == (found["Biscuit Node"][0] + 16, gfx.MUTED)
+    for state, words in ((biscuit.SEARCHING, ("Waiting", gfx.AMBER)), (biscuit.SCANNING, ("Scanning", gfx.GREEN)),
+                         (biscuit.FAILED, ("Stopped", gfx.AMBER)), (biscuit.OFF, ("6 GHz node", gfx.MUTED))):
+        app.biscuit = Link(state)
+        assert home.subtitle("Biscuit Node", app) == words and words[0] in screen_text(app, drawn)
+    press(app, "LEFT")
+    assert home.index == 7 and gfx.GOLD in [app.compose().getpixel((x + dx, y + dy))
+                                            for dx in range(size) for dy in range(size)]
+
+
+def test_the_logo_is_whole_on_the_menu_and_the_biscuit_alone_where_it_is_small():
+    logo = gfx.image(icons.BISCUIT_LOGO).getchannel("A")
+
+    def shrunk(size):
+        return logo.resize((size, size), Image.Resampling.LANCZOS)
+
+    def stronger(picture, than):
+        return all(ours >= theirs for ours, theirs in zip(picture.tobytes(), than.tobytes()))
+    for size in (24, 26, 48):
+        whole = icons.biscuit(size)
+        assert (whole.size, whole.mode, whole.getextrema()) == ((size, size), "L", (0, 255))
+        assert stronger(whole, shrunk(size)) and whole.tobytes() != shrunk(size).tobytes()
+        assert [bool(level) for level in whole.tobytes()] == [bool(level) for level in shrunk(size).tobytes()]
+    for size in (14, 18, 23):
+        small = icons.biscuit(size)
+        assert (small.size, small.mode, small.getextrema()) == ((size, size), "L", (0, 255))
+        left, top, right, bottom = small.point(lambda level: 255 * (level > 100)).getbbox()
+        assert right - left >= size - 2 and bottom - top >= size - 2
+        assert [small.getpixel((x, y)) for x in (0, size - 1) for y in (0, size - 1)] == [0] * 4
+        assert sum(level > 128 for level in small.tobytes()) > sum(level > 128 for level in shrunk(size).tobytes())
+    assert icons.render("biscuit", 26, gfx.TEXT).getchannel("A").tobytes() == icons.biscuit(26).tobytes()
+    assert icons.render("biscuit", 14, gfx.GOLD).getpixel((7, 0))[:3] == gfx.GOLD
+
+
+def test_about_is_the_last_setting_and_opens_from_there(device, tmp_path, drawn):
+    assert config.SECTIONS[-1][0] == "ABOUT" and config.SETTINGS[-1][:2] == ("about", "About")
+    app = make_app(tmp_path)
+    app.open("Settings")
+    press(app, "UP")
+    assert app.screen.items[app.screen.index][0] == "about" and app.screen.index == len(app.screen.items) - 1
+    assert app.screen.value(app, "about") == ""
+    look(app)
+    assert "About" in drawn
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.About) and len(app.stack) == 3
+    look(app)
+    press(app, "ESC")
+    assert isinstance(app.screen, screens.Settings)
+    said(device, drawn, [])
+
+
+def test_the_biscuit_node_tab_opens_from_the_menu_and_names_the_node(device, tmp_path, drawn):
+    app = make_app(tmp_path)
+    app.biscuit = Link()
+    if app.square is None:
+        look(app)
+        assert "Biscuit Node" in drawn
+        press(app, "B")
+    else:
+        press(app, *["DOWN"] * 7)
+        text = screen_text(app, drawn)
+        assert "Biscuit Node" in text and "6 GHz node" in text
+        press(app, "ENTER")
+    assert isinstance(app.screen, biscuit_screen.BiscuitNode) and len(app.stack) == 2
+    assert biscuit_screen.reports_as(app) == "Pager:v1.1.0" and app.cfg["biscuit_name"] == "pager"
+    look(app)
+    assert any("Reports as Pager:v1.1.0" in text and "adds QUARTERMASTER" in text for text in drawn)
+    act(app, "Name")
+    assert app.cfg["biscuit_name"] == "quartermaster" and app.toast_text == "Reports as Pager:v1.1.0 QUARTERMASTER"
+    assert config.load(tmp_path / "config.json")["biscuit_name"] == "quartermaster"
+    del drawn[:]
+    look(app)
+    assert any("Reports as Pager:v1.1.0 QUARTERMASTER" in text and "takes it off" in text for text in drawn)
+    assert not [text for text in drawn if "…" in text]
+    press(app, "ENTER")
+    assert app.biscuit.started == 1 and app.biscuit.tag is True
+    assert (app.biscuit.device, app.biscuit.diy) == (("pi", True) if app.square else ("cardputer", False))
+    assert "Name" not in [label for _, label in app.screen.hints(app)]
+    press(app, "N")
+    assert app.cfg["biscuit_name"] == "quartermaster" and app.toast_text == biscuit_screen.RUNNING
+    look(app)
+    press(app, "ENTER")
+    assert app.biscuit.state == biscuit.OFF
+    act(app, "Name")
+    assert app.cfg["biscuit_name"] == "pager" and app.toast_text == "Reports as Pager:v1.1.0"
+    press(app, "ENTER")
+    assert app.biscuit.started == 2 and app.biscuit.tag is False
+    said(device, drawn, [])
+
+
+def test_a_running_node_shows_the_name_the_helper_sends(tmp_path, drawn):
+    app = make_app(tmp_path, biscuit_name="quartermaster")
+    app.biscuit = Link(biscuit.SCANNING, firmware="Pager:v1.1.0")
+    assert biscuit_screen.reports_as(app) == "Pager:v1.1.0"
+    app.push(biscuit_screen.BiscuitNode())
+    text = screen_text(app, drawn)
+    assert "Reports as Pager:v1.1.0" in text and "QUARTERMASTER" not in text
+    app.biscuit = Link(biscuit.SCANNING, firmware="Pager:v1.1.0 QUARTERMASTER")
+    lines = screen_text(app, drawn).split("\n")
+    at = lines.index("Reports as Pager:v1.1.0")
+    assert lines[at + 1] == "QUARTERMASTER" and lines[at + 2] == "On for 00:01:35"
+    assert not [line for line in lines if "…" in line]
+    app.biscuit = Link(biscuit.SEARCHING)
+    app.biscuit.tag = True
+    assert biscuit_screen.reports_as(app) == "Pager:v1.1.0 QUARTERMASTER"
+
+
+def test_the_name_setting_is_under_nodes_and_waits_for_the_node_to_stop(tmp_path, drawn):
+    entries = dict(config.SECTIONS)["NODES"]
+    assert [key for key, *_ in entries][-2:] == ["biscuit_node", "biscuit_name"]
+    assert config.DEFAULTS["biscuit_name"] == "pager"
+    saved = tmp_path / "config.json"
+    saved.write_text(json.dumps({"biscuit_name": "Flipper"}), encoding="utf-8")
+    assert config.load(saved)["biscuit_name"] == "pager"
+    app = make_app(tmp_path)
+    app.biscuit = Link()
+    app.open("Settings")
+    app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == "biscuit_name")
+    text = screen_text(app, drawn)
+    assert "Name on the Biscuit" in text and "Pager is the tested name." in text.replace("\n", " ")
+    press(app, "ENTER")
+    assert app.cfg["biscuit_name"] == "quartermaster"
+    assert "Pager QUARTERMASTER" in screen_text(app, drawn)
+    app.biscuit.state = biscuit.SCANNING
+    press(app, "ENTER")
+    assert app.cfg["biscuit_name"] == "quartermaster" and app.toast_text == biscuit_screen.RUNNING
+    app.biscuit.state = biscuit.OFF
+    press(app, "LEFT")
+    assert app.cfg["biscuit_name"] == "pager"
+
+
+def test_the_link_asks_for_the_name_only_when_it_is_wanted():
+    clients = []
+
+    def opened():
+        clients.append(FakeClient([{"kind": "status", "state": "scanning", "firmware": "Pager:v1.1.0 QUARTERMASTER"}]))
+        return clients[-1], "ready", ""
+    link = biscuit.BiscuitLink(device="cardputer", connect=opened)
+    assert link.tag is False and link.firmware == "Pager:v1.1.0"
+    link.tag = True
+    assert link.firmware == "Pager:v1.1.0 QUARTERMASTER"
+    assert link.start()
+    assert wait_for(lambda: link.state == biscuit.SCANNING)
+    assert clients[-1].requests[-1] == {"cmd": "biscuit_node", "vif": "qmmon0", "device": "cardputer", "tag": True}
+    assert link.firmware == link.status()["firmware"] == "Pager:v1.1.0 QUARTERMASTER"
+    link.stop(wait=True)
+    link.tag = False
+    assert link.start()
+    assert wait_for(lambda: link.state == biscuit.SCANNING)
+    assert clients[-1].requests[-1] == {"cmd": "biscuit_node", "vif": "qmmon0", "device": "cardputer"}
+    link.stop(wait=True)
+
+
+def test_a_helper_of_the_last_version_is_told_apart_from_a_failure():
+    class Old(FakeClient):
+        def request(self, cmd, timeout=None, **args):
+            if cmd == "biscuit_node" and "tag" in args:
+                raise radio_helper.HelperError("unexpected argument")
+            return super().request(cmd, timeout, **args)
+    link = biscuit.BiscuitLink(connect=lambda: (Old(), "ready", ""))
+    link.tag = True
+    assert link.start()
+    assert wait_for(lambda: link.state == biscuit.FAILED)
+    assert link.error == biscuit.OLD_HELPER == "The radio helper is still the last version. Try again in a minute."
+    link.tag = False
+    assert link.start()
+    assert wait_for(lambda: link.state == biscuit.SEARCHING)
+    link.stop(wait=True)
+    assert link.state == biscuit.OFF and link.error == ""
+
+
+def test_the_node_adds_quartermaster_after_the_pager_name_only_when_asked():
+    fake = FakeBiscuit()
+    radio = FakeRadio([fake], 70.0)
+    node = radiod.BiscuitNode(radio.tune, radio, lambda kind, body: None, set(radiod.ALL_6GHZ), clock=radio.clock,
+                              firmware=radiod.BISCUIT_FIRMWARE + radiod.BISCUIT_TAG)
+    radio.node = node
+    node.run()
+    assert len(fake.firmware) >= 5 and set(fake.firmware) == {b"Pager:v1.1.0 QUARTERMASTER"}
+    assert fake.texts == [] and node.state == "scanning" and fake.records
+    assert node.status()["firmware"] == "Pager:v1.1.0 QUARTERMASTER"
+    plain, _, reports = run_node([FakeBiscuit()], limit=6)
+    assert plain.firmware == b"Pager:v1.1.0" == radiod.BISCUIT_FIRMWARE
+    assert [body for kind, body in reports if kind == "status"][-1]["firmware"] == "Pager:v1.1.0"
+    assert biscuit.FIRMWARE.encode() == radiod.BISCUIT_FIRMWARE and biscuit.TAG.encode() == radiod.BISCUIT_TAG
+
+
+def test_the_helper_takes_the_name_switch_and_nothing_else(radios):  # noqa: F811
+    _, sess = session(radios)
+    sess.system.node_socket = lambda vif: QuietSocket(PAGER)
+    for bad in ("yes", 1, None, "QUARTERMASTER", ["x"]):
+        vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
+        assert ask(sess, cmd="biscuit_node", vif=vif, device="cardputer", tag=bad)["error"] == "bad tag", bad
+        assert "node" not in sess.monitors[vif]
+        ask(sess, cmd="monitor_stop", vif=vif)
+    for tag, name in ((True, b"Pager:v1.1.0 QUARTERMASTER"), (False, b"Pager:v1.1.0"), (None, b"Pager:v1.1.0")):
+        vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
+        extra = {} if tag is None else {"tag": tag}
+        assert ask(sess, cmd="biscuit_node", vif=vif, device="cardputer", **extra)["ok"]
+        assert sess.monitors[vif]["node"].firmware == name
+        ask(sess, cmd="monitor_stop", vif=vif)
+    sess.restore()

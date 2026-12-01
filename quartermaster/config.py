@@ -71,8 +71,10 @@ SECTIONS = [
          "name or update them here."),
         ("flash_node", "Flash a node", None, "Put the node firmware on an ESP32-C5, C3, C6 or S3 board, or update a "
          "node."),
-        ("biscuit_node", "Biscuit node", None, "Be a Pager 6 GHz node for a Biscuit or Biscuit Pro, with a 6 GHz "
-         "USB adapter. Add it from a node search on the Biscuit."),
+        ("biscuit_node", "Biscuit node", None, "Be a Pager 6 GHz node for a Biscuit, Biscuit Pro or Biscuit Ultra, "
+         "with a 6 GHz USB adapter. Add it from a node search on the Biscuit."),
+        ("biscuit_name", "Name on the Biscuit", [("pager", "Pager"), ("quartermaster", "Pager QUARTERMASTER")],
+         "What a Biscuit node reports as. Pager is the tested name. The other adds QUARTERMASTER after it."),
     ]),
     ("LOGGING", [
         ("log_rows", "Rows per device", [("extremes", "Closest + furthest"), ("track", "Full track")],
@@ -131,6 +133,8 @@ SECTIONS = [
         ("recon_categories", "Watch list", None, "Kinds of devices Recon looks for."),
     ]),
     ("SCREEN", [
+        ("theme", "Theme", [("dark", "Dark"), ("light", "Light"), ("bwm", "BWM"), ("wdgwars", "WDGWars")],
+         "The colors of every screen. Dark is the classic black and gold."),
         ("live_list", "Live list shows", [("all", "Wi-Fi + BLE"), ("wifi", "Wi-Fi"), ("ble", "Bluetooth")],
          "What scrolls on the wardrive screen."),
         ("auto_start", "Start wardrive on launch", [(False, "No"), (True, "Yes")],
@@ -140,6 +144,7 @@ SECTIONS = [
     ("ABOUT", [
         ("check_updates", "Check for updates", None, "Asks the AppStore and GitHub for a newer version. Nothing "
          "is downloaded."),
+        ("about", "About", None, "The version, who made Quartermaster, its license, the thanks and the tips."),
     ]),
 ]
 SETTINGS = [item for _, items in SECTIONS for item in items]

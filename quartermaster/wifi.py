@@ -17,6 +17,10 @@ from . import faults
 
 
 _SEEN = re.compile(r"\n\tlast seen: ([0-9]{1,12}) ms ago")
+# The lines of scan output that parse_iw_scan reads. A modern access point prints over a hundred lines, and all
+# but a dozen of them are about data rates and antennas.
+_READ = re.compile(r"BSS |[\t ]\s*(?:freq:|signal:|last seen:|SSID:|DS Parameter set: channel|\* primary channel:"
+                   r"|RSN:|WPA:|WPS:|capability:)").match
 
 
 class ScanUnavailable(RuntimeError):
@@ -142,6 +146,8 @@ def parse_iw_scan(text):
     """Networks from `iw dev <if> scan` or `scan dump`, with everything WiGLE wants."""
     networks, current, block = [], None, None
     for line in text.split("\n"):
+        if block is None and not _READ(line):
+            continue
         if line.startswith("BSS "):
             match = re.match(r"BSS ((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})", line)
             if match:

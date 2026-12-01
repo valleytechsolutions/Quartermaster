@@ -203,3 +203,31 @@ def test_wardrive_and_recon_never_run_together(tmp_path):
         Wardrive({"ble": False}, FakeGPS(FIX), root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet).start()
     r.stop()
     assert radios.owner() is None
+
+
+def remote_id_beacon(oui, address="60601f000001"):
+    import struct as s
+    basic = bytes([0x02, 0x12]) + b"1581F5FKD229N00A".ljust(20, b"\0") + bytes(3)
+    location = bytes([0x12, 0x20, 0, 20, 0]) + s.pack("<ii", 407000000, -740000000) + s.pack("<HHH", 2200, 2200, 2100) + \
+        bytes(6)
+    pack = bytes([0xF2, 25, 2]) + basic + location
+    body = oui + bytes([0x0D, 7]) + pack
+    mac = bytes.fromhex(address)
+    return b"\x80\x00\x00\x00" + b"\xff" * 6 + mac + mac + b"\x00\x00" + bytes(12) + bytes([0, 0]) + \
+        bytes([221, len(body)]) + body
+
+
+@pytest.mark.parametrize("oui", [b"\xfa\x0b\xbc", b"\x90\x3a\xe6"])
+def test_a_drone_remote_id_beacon_decodes_under_both_vendor_ids(oui):
+    result = recon.classify_wifi("60:60:1F:00:00:01", frame=remote_id_beacon(oui))
+    assert (result["category"], result["confidence"]) == ("drone", recon.STRONG)
+    assert result["remote_id"]["id"] == "1581F5FKD229N00A"
+    assert round(result["remote_id"]["latitude"], 3) == 40.7
+
+
+def test_an_unknown_vendor_element_is_not_a_drone():
+    result = recon.classify_wifi("AA:BB:CC:00:00:01", frame=remote_id_beacon(b"\x00\x11\x22", "aabbcc000001"))
+    assert result["category"] is None
+    for oui in (b"\xfa\x0b\xbc", b"\x90\x3a\xe6"):
+        result = recon.classify_wifi("AA:BB:CC:00:00:01", frame=remote_id_beacon(oui, "aabbcc000001"))
+        assert result["category"] == "drone" and result["remote_id"]["has_location"]

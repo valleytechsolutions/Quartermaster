@@ -441,13 +441,13 @@ class SquareUI:
     def render(self, app, banners):
         screen = app.screen
         self.sync(screen)
-        c = self.canvas()
         if isinstance(screen, screens.Splash):
-            source = Canvas()
+            c, source = Canvas((self.size, self.size), plain=True), Canvas(plain=True)
             screen.render(source, app)
             source.image.thumbnail((self.size, self.size), Image.Resampling.LANCZOS)
             c.paste(source.image, (0, (self.size - source.image.height) // 2))
             return c.image
+        c = self.canvas()
         self.heading(c, screen.title or "Quartermaster", app.hw.battery)
         foot = "OK select · K3 actions"
         if self.mode == "actions":

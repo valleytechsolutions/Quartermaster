@@ -268,7 +268,7 @@ def test_the_gauge_turns_amber_then_red_and_green_while_charging(tmp_path, drawn
 
 def test_the_tips_say_what_happens_when_the_battery_is_almost_empty(tmp_path, drawn):
     app = make_app(tmp_path)
-    press(app, "A", "T")
+    press(app, "S", "UP", "ENTER", "T")
     pages = []
     for _ in range(4):
         pages.append(screen_text(app, drawn).replace("\n", " "))
@@ -356,7 +356,7 @@ def marks(app, monkeypatch):
 
 def test_the_marks_beside_the_battery_show_what_is_going_on_and_no_more(tmp_path, monkeypatch):
     app = make_app(tmp_path)
-    press(app, "A")
+    app.push(screens.About())
 
     def bar(waiting=0, uploading=False, keys=0, **fix):
         app.gps.fix = fix

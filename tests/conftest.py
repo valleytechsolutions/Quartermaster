@@ -19,6 +19,13 @@ def no_real_power_readings(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(power, "SUPPLIES", nowhere)
 
 
+@pytest.fixture(autouse=True)
+def dark_theme_again():
+    """The theme belongs to the whole program, so a test that changes it must not colour the tests after it."""
+    yield
+    gfx.set_theme("dark")
+
+
 @pytest.fixture
 def drawn(monkeypatch):
     """Every string a screen draws, so a test can read the screen."""
