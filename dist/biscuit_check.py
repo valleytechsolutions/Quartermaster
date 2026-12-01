@@ -23,7 +23,7 @@ if not vifs:
     sys.exit("No Quartermaster monitor is running. Start Biscuit Node first, then run this again.")
 vif = vifs[0]
 own = open("/sys/class/net/%s/address" % vif).read().strip().upper()
-print("Listening on %s (adapter %s, node sends as %s) for 40 seconds..." % (
+print("Listening on %s (adapter %s, node sends as %s) for 40 seconds. Please wait..." % (
     vif, own, mac(radiod.pager_address(bytes.fromhex(own.replace(":", ""))))
     if hasattr(radiod, "pager_address") else own))
 me = {own, mac(radiod.pager_address(bytes.fromhex(own.replace(":", "")))) if hasattr(radiod, "pager_address") else own}
@@ -65,7 +65,7 @@ while time.monotonic() < end:
     mine = mac(src) in me
     if not mine:
         others += 1
-    if (not mine or shown < 5) and shown < 60:
+    if not mine and shown < 15:
         shown += 1
         print("  %s -> %s  %-14s %s%s" % (src.hex(":").upper(), dst.hex(":").upper(), kind, text,
                                           "" if head else "  [REFUSED by radiotap check]"))
