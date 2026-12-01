@@ -18,6 +18,7 @@ import threading
 import time
 import urllib.parse
 import uuid
+import zlib
 
 from . import __version__, accounts as keys, adsb, faults, mesh, wigle
 
@@ -223,7 +224,7 @@ def _wardrift_aircraft(path, accounts, base):
     """Aircraft go to Wardrift as gzipped JSON with their times counted back from now, in parts of 5000 at most."""
     try:
         data = adsb.load(path)
-    except (OSError, EOFError, ValueError):
+    except (OSError, EOFError, ValueError, zlib.error):
         return Outcome(REJECTED, "The aircraft file cannot be read")
     now = time.time()
     headers = {"X-API-Key": accounts["wardrift_key"], "Content-Type": "application/gzip"}
@@ -276,7 +277,7 @@ def _wdgwars_mesh(path, accounts, base):
     """Mesh nodes go to WDGWars signed, 1000 at a time. A reply that counts none of them took none of them."""
     try:
         data = mesh.load(path)
-    except (OSError, EOFError, ValueError):
+    except (OSError, EOFError, ValueError, zlib.error):
         return Outcome(REJECTED, "The mesh file cannot be read")
     records = mesh.wdgwars_records(data)
     if not records:
@@ -355,7 +356,7 @@ def _wardrift_mesh(path, accounts, base, reporter, sent=0):
     The first `sent` nodes were confirmed on an earlier try and are not sent again."""
     try:
         data = mesh.load(path)
-    except (OSError, EOFError, ValueError):
+    except (OSError, EOFError, ValueError, zlib.error):
         return Outcome(REJECTED, "The mesh file cannot be read")
     now = time.time()
     nodes = mesh.wardrift_nodes(data, now)
@@ -454,11 +455,14 @@ class Ledger:
     def reopen(self, name=None):
         """Let refused files be sent again: one file, or all of them."""
         with self.lock:
+            changed = False
             for file_name, services in self.data.items():
                 if name in (None, file_name):
                     for service in [s for s, e in services.items() if e.get("state") == REJECTED]:
                         del services[service]
-            self._save()
+                        changed = True
+            if changed:
+                self._save()
 
     def forget(self, name):
         with self.lock:
@@ -470,7 +474,7 @@ class Ledger:
         try:
             fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as out:
-                json.dump(self.data, out, indent=1, sort_keys=True)
+                out.write(json.dumps(self.data, indent=1, sort_keys=True))
             os.replace(tmp, self.path)
         except OSError:
             pass
@@ -522,6 +526,11 @@ class Uploader:
         self.ledger.reopen(name)
         self.kick(manual=True)
 
+    def unblock(self, service):
+        self.blocked.pop(service, None)
+        if self.last.get(service, ("",))[0] == AUTH:
+            self.last.pop(service, None)
+
     def _loop(self):
         delay = 8
         while not self._stop.is_set():
@@ -531,7 +540,7 @@ class Uploader:
             manual, self._manual = self._manual, False
             self._wake.clear()
             if not manual and not self.cfg.get("auto_upload", True):
-                delay = IDLE_CHECK
+                delay, self.next_try = IDLE_CHECK, None
                 continue
             try:
                 retry = self.run_pass()
@@ -540,7 +549,7 @@ class Uploader:
                 retry = True
             self.failures = self.failures + 1 if retry else 0
             delay = BACKOFF[min(self.failures, len(BACKOFF)) - 1] if retry else IDLE_CHECK
-            self.next_try = self.clock() + delay if retry else None
+            self.next_try = self.clock() + delay if retry and self.cfg.get("auto_upload", True) else None
 
     def logs(self):
         """Finished logs with at least one row, and aircraft and mesh files, oldest first. The file still being
@@ -637,5 +646,6 @@ class Uploader:
                 "last_state": state, "last": detail, "last_time": when}
         waiting = sum(s["waiting"] for s in services.values())
         return {"files": len(files), "services": services, "waiting": waiting, "current": self.current,
-                "uploading": self.current is not None, "next_try": self.next_try,
+                "uploading": self.current is not None,
+                "next_try": self.next_try if self.cfg.get("auto_upload", True) else None,
                 "auto": bool(self.cfg.get("auto_upload", True)), "keys": len(keys.ready(accounts))}

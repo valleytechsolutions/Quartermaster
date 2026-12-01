@@ -1149,7 +1149,8 @@ class NodeManager:
         plan = self.plans.get(node_id)
         if plan is not None and self.refused.get(node_id) == plan.version:
             return REFUSED
-        if entry is not None and entry["ble"] and self.ble and link.hello and "ble" not in link.hello["capabilities"]:
+        if entry is not None and entry["ble"] and self.ble and link.hello and \
+                "ble" not in link.hello["capabilities"] and "block" not in link.hello["capabilities"]:
             return NO_BLE
         return ""
 

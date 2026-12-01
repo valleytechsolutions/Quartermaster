@@ -7,7 +7,8 @@ import time
 import pytest
 
 from quartermaster import biscuit, radio_helper
-from quartermaster.ui import biscuit_screen, screens
+from quartermaster.ui import biscuit_screen, gfx, screens
+from quartermaster.ui.app import BISCUIT_ON
 from tests import test_pi_words, test_radiod
 from tests.test_pi_words import look, said
 from tests.test_radiod import ask, radiod, session
@@ -324,6 +325,8 @@ def test_picking_the_adapter():
     assert biscuit.pick_adapter(five) is None and "6 GHz" in biscuit.why_none(five)
     busy = [dict(ADAPTERS6[1], connected=True)]
     assert biscuit.pick_adapter(busy) is None and "in use" in biscuit.why_none(busy)
+    for adapters in (ADAPTERS6[:1], five, busy):
+        assert len(biscuit.why_none(adapters)) <= 120
     assert radiod.biscuit_name(BISCUIT) == "Biscuit 00B1"
     assert radiod.biscuit_name(BISCUIT, b"wdbatch=1 name=Pro") == "Pro"
 
@@ -394,6 +397,35 @@ def test_a_missing_helper_is_said_in_the_words_of_the_device(tmp_path):
     assert link.error == radio_helper.words("missing", diy=True)
 
 
+def drawn_in(app, monkeypatch, color, face=None):
+    """The texts the screen draws now in one colour, and in one font when given."""
+    found, put = [], gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        if fill == color and face in (None, f):
+            found.append(text)
+        return put(canvas, xy, text, f, fill, anchor)
+    with monkeypatch.context() as patch:
+        patch.setattr(gfx.Canvas, "put", record)
+        app.compose()
+    return found
+
+
+def test_the_no_6ghz_reason_is_shown_whole(device, tmp_path, monkeypatch):
+    five = [dict(ADAPTERS6[1], freqs=[2437, 5180])]
+
+    class NoSix(FakeClient):
+        def request(self, cmd, timeout=None, **args):
+            return {"adapters": five} if cmd == "adapters" else super().request(cmd, timeout, **args)
+    app = make_app(tmp_path)
+    app.biscuit = biscuit.BiscuitLink(connect=lambda: (NoSix(), "ready", ""))
+    app.push(biscuit_screen.BiscuitNode())
+    press(app, "ENTER")
+    assert wait_for(lambda: app.biscuit.state == biscuit.FAILED)
+    assert app.biscuit.error == biscuit.why_none(five) and app.biscuit.error.endswith(" allows 6 GHz.")
+    assert " ".join(drawn_in(app, monkeypatch, gfx.RED)) == app.biscuit.error
+
+
 class Link:
     """Node mode in the state a test puts it in."""
 
@@ -449,12 +481,59 @@ def test_the_biscuit_screen_in_every_state_on_every_screen(device, tmp_path, dra
     assert any("Pager:v1.1.0" in text for text in drawn) and any("Biscuit Pro" in text for text in drawn)
 
 
+def test_big_node_counts_fit_their_tiles(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    app.biscuit = Link(biscuit.SCANNING, heard=148, sent=100000, updates=1234567, queued=7, channel=37)
+    app.push(biscuit_screen.BiscuitNode())
+    found, put = {}, gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        found[text] = f
+        return put(canvas, xy, text, f, fill, anchor)
+    monkeypatch.setattr(gfx.Canvas, "put", record)
+    app.compose()
+    app.biscuit.live.update(heard=99999, sent=999999)
+    app.compose()
+    assert not [text for text in found if "…" in text]
+    assert found["148"] == found["7"] == found["99,999"] == gfx.font("display", 17)
+    assert found["100,000"] == found["999,999"] == gfx.font("display", 15)
+    assert found["1,234,567"] == gfx.font("display", 12)
+
+
 def test_node_mode_waits_for_a_wardrive_or_recon_to_stop(tmp_path):
     app = make_app(tmp_path)
     app.biscuit = Link()
     app.start_wardrive()
     app.push(biscuit_screen.BiscuitNode())
     press(app, "ENTER")
-    assert app.biscuit.started == 0 and app.toast_text == biscuit_screen.BUSY
+    assert app.biscuit.started == 0 and app.toast_text == "Stop the wardrive first: node mode scans 6 GHz only."
     app.stop_wardrive()
     assert isinstance(app.screen, (screens.Summary, screens.Home, biscuit_screen.BiscuitNode))
+    app.start_recon()
+    app.push(biscuit_screen.BiscuitNode())
+    press(app, "ENTER")
+    assert app.biscuit.started == 0 and app.toast_text == "Stop Recon first: node mode scans 6 GHz only."
+    app.stop_recon()
+    press(app, "ENTER")
+    assert app.biscuit.started == 1
+
+
+def test_the_node_mode_toasts_are_whole_on_every_screen(device, tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    face = gfx.font("bold", 10) if app.square is None else app.square.small
+    app.biscuit = Link(biscuit.SCANNING)
+    on = BISCUIT_ON if app.square else "Biscuit node mode is on. Stop it in Settings > Biscuit node."
+    for start in (app.start_wardrive, app.start_recon):
+        app.home()
+        start()
+        assert not app.wardriving and not app.recon_running and app.toast_text == on
+        assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)) == on
+    app.biscuit = Link()
+    for start, stop, words in ((app.start_wardrive, app.stop_wardrive, "the wardrive"),
+                               (app.start_recon, app.stop_recon, "Recon")):
+        start()
+        app.push(biscuit_screen.BiscuitNode())
+        press(app, "ENTER")
+        assert app.biscuit.started == 0 and app.toast_text == "Stop %s first: node mode scans 6 GHz only." % words
+        assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)) == app.toast_text
+        stop()
