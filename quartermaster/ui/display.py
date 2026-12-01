@@ -16,8 +16,11 @@ def to_rgb565(img):
         value = ((a[..., 0] >> 3) << 11) | ((a[..., 1] >> 2) << 5) | (a[..., 2] >> 3)
         return value.astype("<u2").tobytes()
     except ImportError:
-        # Pillow's packer is fast enough when numpy is missing.
-        return img.convert("RGB").tobytes("raw", "BGR;16")
+        from PIL import Image, ImageChops
+        r, g, b = img.convert("RGB").split()
+        high = ImageChops.add(r.point(lambda v: v & 0xF8), g.point(lambda v: v >> 5))
+        low = ImageChops.add(g.point(lambda v: v << 3 & 0xE0), b.point(lambda v: v >> 3))
+        return Image.merge("LA", (low, high)).tobytes()
 
 
 class FramebufferDisplay:

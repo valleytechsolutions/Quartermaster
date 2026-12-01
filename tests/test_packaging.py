@@ -139,6 +139,10 @@ def test_the_package_passes_the_store_checks(tmp_path):
         assert services and not any(runs_as_root(members.extractfile(files[n]).read().decode()) for n in services)
         assert members.extractfile(files["usr/lib/quartermaster/radiod.py"]).read() == \
             (PACKAGING / "radiod.py").read_bytes()
+        for name in [n for n in files if n.startswith("usr/share/APPLaunch/apps/") and n.endswith(".py")]:
+            folder, _, module = name.rpartition("/")
+            cached = "%s/__pycache__/%s.%s.pyc" % (folder, module[:-3], sys.implementation.cache_tag)
+            assert cached in files and members.extractfile(files[cached]).read(8)[4:] == b"\x03\x00\x00\x00", name
         copyright = members.extractfile(files["usr/share/doc/quartermaster/copyright"]).read().decode()
         assert "SquachWatch-CYD (GPL-3.0)" in copyright and "flock-you by colonelpanichacks (MIT)" in copyright
     control = tmp_path / "control"
