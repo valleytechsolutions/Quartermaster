@@ -21,16 +21,17 @@ vif = vifs[0]
 own = bytes.fromhex(open("/sys/class/net/%s/address" % vif).read().strip().replace(":", ""))
 phy = os.path.basename(os.path.realpath("/sys/class/net/%s/phy80211" % vif))
 driver = os.path.basename(os.path.realpath("/sys/class/net/%s/device/driver" % vif))
-shared = sorted(os.path.basename(os.path.dirname(os.path.dirname(p)))
-                for p in glob.glob("/sys/class/net/*/phy80211") if os.path.basename(os.path.realpath(p)) == phy)
-print("Listening on %s for 40 seconds. Please wait..." % vif)
+shared = sorted(p.split("/")[4] for p in glob.glob("/sys/class/net/*/phy80211")
+                if os.path.basename(os.path.realpath(p)) == phy)
+print("Listening on %s for 60 seconds. Please wait..." % vif)
 sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(3))
 sock.bind((vif, 0))
 sock.settimeout(0.5)
-end = time.monotonic() + 40
+end = time.monotonic() + 60
 kinds = {"beacon": 0, "probe": 0, "action": 0, "data": 0, "control": 0, "other": 0}
 to_me = 0
 espnow = {}
+samples = {}
 while time.monotonic() < end:
     try:
         raw = sock.recv(4096)
@@ -62,7 +63,10 @@ while time.monotonic() < end:
         msg = radiod.read_enow(got[2]) if got else None
         key = "%s->%s" % (mac(fr[10:16]), "ALL" if fr[4:10] == b"\xff" * 6 else mac(fr[4:10]))
         espnow.setdefault(key, set()).add(str(msg[0]) if msg else "?")
+        samples.setdefault(mac(fr[10:16]), raw[:head[1]].hex())
 print("Radio %s %s (%s), interfaces on it: %s" % (phy, driver, mac(own), " ".join(shared)))
 print("Heard: " + ", ".join("%s %d" % kv for kv in kinds.items()) + ", addressed to us %d" % to_me)
 print("ESP-NOW from other devices: " + (" | ".join("%s types %s" % (k, ",".join(sorted(v))) for k, v in
                                                   sorted(espnow.items())[:6]) or "none"))
+for who, data in sorted(samples.items())[:3]:
+    print("Sample from %s: %s" % (who, data[:160]))
