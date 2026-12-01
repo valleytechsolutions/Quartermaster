@@ -46,7 +46,7 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 Quartermaster comes in two versions, made from the same code. The CardputerZero version runs on the M5Stack CardputerZero. The DIY version runs on a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. The two versions are installed in different ways, so find the column for your device and follow only that one.
 
-The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.3.2. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought.
+The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.0. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
 <table>
   <tr>
@@ -55,7 +55,7 @@ The two versions have their own releases, so their version numbers can differ. T
     <th>DIY with the Waveshare 1.3inch LCD HAT</th>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screens/home.png" width="270" alt="The CardputerZero menu: eight tiles, from Wardrive to About"></td>
+    <td align="center"><img src="docs/screens/home.png" width="270" alt="The CardputerZero menu: eight tiles, from Wardrive to Biscuit Node"></td>
     <td align="center"><img src="docs/screens/diy/128/menu.png" width="200" alt="The DIY menu on the 1.44inch HAT: a list with Wardrive chosen, and 3 radios under it"></td>
     <td align="center"><img src="docs/screens/diy/240/menu.png" width="200" alt="The DIY menu on the 1.3inch HAT: a list with Wardrive chosen, and 3 radios under it"></td>
   </tr>
@@ -83,13 +83,13 @@ The two versions have their own releases, so their version numbers can differ. T
   <tr><th colspan="3">What to download</th></tr>
   <tr>
     <td>Nothing with the AppStore. The one command fetches <code>quartermaster.deb</code> by itself.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.3.2-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.3.2-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.0-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.0-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
   </tr>
   <tr><th colspan="3">Where it comes from</th></tr>
   <tr>
     <td>The AppStore, or <a href="https://github.com/valleytechsolutions/Quartermaster/releases/latest">the GitHub release with the <b>Latest</b> badge</a>. Its tag starts with <code>v</code>. The package is <code>quartermaster</code>.</td>
-    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.3.2">Raspberry Pi release pi-v1.3.2</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
+    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.0">Raspberry Pi release pi-v1.4.0</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
   </tr>
   <tr><th colspan="3">How to update</th></tr>
   <tr>
@@ -177,17 +177,17 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. It only asks the AppStore and GitHub, and never downloads anything.
 
-The AppStore and the one command can give you an older version than 1.3.2. Then some things on this page are not on your Cardputer yet, such as **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have.
+The AppStore and the one command can give you an older version than 1.4.0. Then some things on this page are not on your Cardputer yet, such as the themes, the **Biscuit Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have.
 
 ### On a DIY Raspberry Pi
 
-The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.3.2 for the Pi is in the release called [Quartermaster 1.3.2 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.3.2). A new Pi release is marked **Pre-release** until it has been tested.
+The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.4.0 for the Pi is in the release called [Quartermaster 1.4.0 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.0). A new Pi release is marked **Pre-release** until it has been tested.
 
 It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. The easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
 
 1. Install the newest [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer.
-2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.3.2/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
-3. Choose your Pi model, then **Quartermaster 1.3.2**, then the image for your HAT: **Quartermaster 1.3.2 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.3.2 for the Waveshare 1.3inch LCD HAT (240×240)**.
+2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.4.0/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
+3. Choose your Pi model, then **Quartermaster 1.4.0**, then the image for your HAT: **Quartermaster 1.4.0 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.4.0 for the Waveshare 1.3inch LCD HAT (240×240)**.
 4. Choose your microSD card, 8 GB or more. Go through Imager's set-up pages. Give it your Wi-Fi network, and choose your capital city on **Localisation**. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network. Then write the card.
 5. With the Pi off, put the HAT on the 40-pin header and plug in the GPS. On a Zero, plug the GPS into the port marked **USB** and the power into **PWR IN**.
 6. Put the card in the Pi and switch it on. The first start takes a few minutes, and the Pi may restart once. Then the Quartermaster menu shows on the HAT.
@@ -200,8 +200,8 @@ The [DIY guide](docs/diy.md#easiest-way-flash-a-ready-image) has every step in m
 
 | Your HAT | Its image file |
 | --- | --- |
-| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.3.2-waveshare-1.44inch-lcd-hat.img.xz` |
-| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.3.2-waveshare-1.3inch-lcd-hat.img.xz` |
+| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.4.0-waveshare-1.44inch-lcd-hat.img.xz` |
+| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.4.0-waveshare-1.3inch-lcd-hat.img.xz` |
 
 A card written from one of these files has no Wi-Fi network and no Wi-Fi country, because Imager shows no set-up pages for a file you choose yourself. **Flashing an image file yourself** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows how to add them.
 
@@ -226,6 +226,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 - **No adapter needed.** The built-in Wi-Fi radio, Bluetooth and a GPS make a full wardriver.
 - **Nodes.** Small ESP32-C5, C3, C6 and S3 boards scan Wi-Fi beside your adapters. Quartermaster shares the channels out between them.
 - **Wireless nodes.** One node stays plugged in as a hub. Up to 17 more run on a battery and send what they hear to it by radio, through each other when the hub is out of reach.
+- **A 6 GHz node for a Biscuit.** With a 6 GHz USB adapter, Quartermaster can be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra. It joins as a Pager node, from the **Biscuit Node** tile on the menu. See [Biscuit node](docs/guide/biscuit.md).
 - **Aircraft.** Plug in an RTL-SDR stick and the aircraft around you are logged. The aircraft viewer lists them live, shows the route each one flew and saves captures.
 - **LoRa mesh.** On the CardputerZero, fit the Cap LoRa-1262 and the Meshtastic and MeshCore nodes around you are logged. It only listens, and never sends.
 - **GPS from anything.** A USB receiver or gpsd, and on the CardputerZero also the Cap LoRa-1262 or a Grove GPS unit, found by itself.
@@ -239,9 +240,10 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 
 **And more**
 
-- **Drive Alerts.** While you wardrive, a banner and a tone warn you about Flock cameras, Axon body cams, Meta glasses and any other kind you pick, from what the wardrive already hears. Each kind can have its own tone, such as a siren for body cameras. See [Drive Alerts](#drive-alerts).
+- **Drive Alerts.** While you wardrive, a banner and a tone warn you about Flock cameras, Axon body cams, Meta glasses and any other kind you pick, from what the wardrive already hears. Each kind can have its own tone, out of 14, such as a siren for body cameras and a crow caw for Flock cameras. See [Drive Alerts](#drive-alerts).
 - **Recon.** A separate mode that watches for ALPR and Flock cameras, body cameras, doorbell and security cameras, Meta glasses, trackers such as AirTag, Samsung SmartTag, Google Find Hub tags and Tile, Remote ID drones and more. It grades the evidence, warns you, tells you if a device seems to follow you, and has a signal finder to walk it down.
 - **One job at a time.** Recon and a wardrive never run together, so every radio does one job well. Drive Alerts use no radio of their own.
+- **Four themes.** Dark, the classic black and gold, and Light, BWM and WDGWars. See [Themes](#themes).
 - **The battery in view.** The level is at the top of every screen, with a notice at 20 % and at 10 %. At 5 % a running wardrive is saved in full and keeps recording. When the battery is almost empty, a running wardrive is saved and Quartermaster closes, so the Cardputer can switch off safely. A DIY Pi has no battery of its own, so it does this only when its power supply reports a battery.
 
 <table>
@@ -345,6 +347,16 @@ If the fix is lost later in the drive, logging pauses and the screen says so, bu
     <td align="center">Recon</td>
     <td align="center">Device details</td>
     <td align="center">Signal finder</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screens/biscuit.png" width="270" alt="Biscuit Node before the node is started"></td>
+    <td><img src="docs/screens/biscuit-node.png" width="270" alt="Biscuit Node while it scans 6 GHz for a Biscuit Pro"></td>
+    <td><img src="docs/screens/settings-theme.png" width="270" alt="Settings on the Theme setting"></td>
+  </tr>
+  <tr>
+    <td align="center">Biscuit Node</td>
+    <td align="center">Biscuit Node, scanning 6 GHz</td>
+    <td align="center">The Theme setting</td>
   </tr>
 </table>
 
@@ -731,7 +743,7 @@ What is not there yet: Quartermaster listens on one uplink channel and one data 
 | **OK** (Enter) | Open or confirm |
 | **Esc** | Back |
 | **Space** | Start or stop a wardrive from the menu |
-| **W R L U H S K A** | From the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Keys, About |
+| **W R L U H S K B** | From the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Keys, Biscuit Node |
 | **Tab** | On the wardrive screen: show Wi-Fi, Bluetooth or both. In a text box: list every symbol |
 | **A** | On the wardrive screen: the alerts of this wardrive |
 | **N** | On an alert's details (OK on an alert in that list, then N): no more alerts for that device |
@@ -785,7 +797,8 @@ A DIY Pi has the same settings, except **LoRa mesh** and **Cap and Grove power**
 | | Radio tuning | Off, During a wardrive | Off |
 | Nodes | Nodes | The nodes in use, and new ones to add | |
 | | Flash a node | Install or update the node firmware | |
-| | Biscuit node | Be a Pager 6 GHz node for a Biscuit or Biscuit Pro, with a 6 GHz USB adapter. See [Biscuit node](docs/guide/biscuit.md) | |
+| | Biscuit node | Be a Pager 6 GHz node for a Biscuit, Biscuit Pro or Biscuit Ultra, with a 6 GHz USB adapter. The same screen as **Biscuit Node** on the menu. See [Biscuit node](docs/guide/biscuit.md) | |
+| | Name on the Biscuit | Pager, Pager QUARTERMASTER. What a Biscuit node reports as | Pager |
 | Logging | Rows per device | Closest + furthest, Full track | Closest + furthest |
 | | Log when signal changes (Full track) | 2, 4, 6, 10 dB | 4 dB |
 | | Log again after moving (Full track) | 10, 25, 50, 100 m | 25 m |
@@ -809,11 +822,38 @@ A DIY Pi has the same settings, except **LoRa mesh** and **Cap and Grove power**
 | Recon | Show devices from | Weak hints, Medium evidence, Strong only | Weak hints |
 | | Alert from | Weak hints, Medium evidence, Strong only | Medium evidence |
 | | Alert sound | On, Off | On |
-| | Watch list | The kinds of device Recon looks for. Deauth floods, evil twin APs, LoRaWAN networks and My alerts are Wardrive only | All but proximity beacons and smart speakers |
-| Screen | Live list shows | Wi-Fi + BLE, Wi-Fi, Bluetooth | Wi-Fi + BLE |
+| | Watch list | The kinds of device Recon looks for. Deauth floods, evil twin APs, LoRaWAN networks and My alerts are Wardrive only | All but proximity beacons, smart speakers and 18+ |
+| Screen | Theme | Dark, Light, BWM, WDGWars. See [Themes](#themes) | Dark |
+| | Live list shows | Wi-Fi + BLE, Wi-Fi, Bluetooth | Wi-Fi + BLE |
 | | Start wardrive on launch | No, Yes | No |
 | | Boot animation | On, Off | On |
 | About | Check for updates | Asks the AppStore and GitHub. A DIY Pi asks GitHub only | |
+| | About | The version, who made Quartermaster, its license, the thanks and the tips | |
+
+### Themes
+
+**Settings > Theme** changes the colors of every screen, on the CardputerZero and on the square screens of a DIY Pi. The change shows at once, also during a wardrive, and is kept for the next start.
+
+<table>
+  <tr>
+    <td><img src="docs/screens/theme-dark.png" width="320" alt="A wardrive in the Dark theme: black with brass gold"></td>
+    <td><img src="docs/screens/theme-light.png" width="320" alt="The same wardrive in the Light theme: a light ground with dark text"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Dark</b>: black and brass gold, the look a new install starts with</td>
+    <td align="center"><b>Light</b>: a light ground with dark text, for bright daylight</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screens/theme-bwm.png" width="320" alt="The same wardrive in the BWM theme: black and red"></td>
+    <td><img src="docs/screens/theme-wdgwars.png" width="320" alt="The same wardrive in the WDGWars theme: black with cyan, purple and pink"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>BWM</b>: black and red</td>
+    <td align="center"><b>WDGWars</b>: black with the cyan, purple and pink of the WDGWars site</td>
+  </tr>
+</table>
+
+A theme changes colors only. Every screen keeps its layout and takes the same time to draw in every theme. The boot animation is the same black and gold ship in each of them. See [Themes](docs/guide/settings.md#themes) in the user guide.
 
 ## Logs
 
@@ -835,7 +875,7 @@ Everything is kept in the `quartermaster` folder in your home directory. On a DI
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.3.2,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.4.0,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
@@ -860,7 +900,7 @@ A match is broadcast evidence. It is not proof that a device is recording, who o
 
 Recon also knows dashcams and fleet cameras, smart speakers with microphones, AirTags with or without their owner and AirTags not set up yet, and the Dragon Detector fox test beacon.
 
-The kinds of device are SquachWatch's detection types, with its names and in its order, in Recon and in Drive Alerts alike:
+The first 20 kinds of device are SquachWatch's detection types, with its names and in its order, in Recon and in Drive Alerts alike. **18+** is Quartermaster's own:
 
 | SquachWatch type | Shown as | What it covers |
 | --- | --- | --- |
@@ -884,6 +924,7 @@ The kinds of device are SquachWatch's detection types, with its names and in its
 | LORAWAN | LoRaWAN networks | The operator of a LoRaWAN network in range, with the Cap LoRa-1262. See [LoRaWAN networks](#lorawan-networks) |
 | MINE | My alerts | Your own names and addresses |
 | LISTENER | Smart speakers | Sonos, HomePod, and Echo or Google speakers in setup. Off in Recon until you turn it on |
+| Quartermaster's own | 18+ | Connected adult toys, such as Lovense, We-Vibe, Kiiroo, The Handy and Satisfyer. Off until you turn it on. See [18+ devices](docs/guide/alerts.md#18-devices) |
 
 Recon hears Wi-Fi and Bluetooth only, so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 
@@ -898,8 +939,8 @@ While you wardrive, Quartermaster can warn you about the devices you pick, from 
   <img src="docs/screens/alert-types.png" width="320" alt="Alert me about: each kind with its tone and switch">
 </p>
 
-- **What alerts.** Out of the box: Flock cameras, Axon body cams, Meta glasses and My alerts. **Settings > Alert me about** turns every other kind on or off, from ALPR and Ring cameras to AirTags, Samsung, Google and Tile trackers, evil twin APs, hacker hardware and LoRaWAN networks.
-- **Tones.** Fresh settings use Crow caw for Flock cameras, Siren for Axon body cams, Ping for Meta glasses and Blip for the other kinds. You can also choose Yelp, Chirp, Shutter or Silent. An upgrade keeps your saved choices. To change just one, open **Alert me about**, highlight the kind and use **Z** or **C** to pick and preview its tone. **P** plays it again, **T** mutes that kind and **D** restores all defaults. **Alert tones** turns off Drive Alerts audio.
+- **What alerts.** Out of the box: Flock cameras, Axon body cams, Meta glasses and My alerts. **Settings > Alert me about** turns every other kind on or off, from ALPR and Ring cameras to AirTags, Samsung, Google and Tile trackers, evil twin APs, hacker hardware, LoRaWAN networks and 18+ devices.
+- **Tones.** Fresh settings use Crow caw for Flock cameras, Siren for Axon body cams, Ping for Meta glasses, Wolf whistle for 18+ and Blip for the other kinds. There are 14 tones and Silent: Siren, Yelp, Chirp, Crow caw, Shutter, Ping and Blip, and from 1.4.0 also Scream, Hi-lo, Sonar, Laser, Owl hoot, Ship horn and Wolf whistle. [Choosing kinds and tones](docs/guide/alerts.md#choosing-kinds-and-tones) says what each one sounds like. An upgrade keeps your saved choices. To change just one, open **Alert me about**, highlight the kind and use **Z** or **C** to pick and preview its tone. **P** plays it again, **T** mutes that kind and **D** restores all defaults. **Alert tones** turns off Drive Alerts audio.
 - **Recon audio.** The separate Recon screen uses these same Flock and body-camera sound choices and mutes. Other Recon categories use its usual beep. **Settings > Alert sound** controls audio in Recon.
 - **The banner.** A card at the bottom, just above the key hints, for 6 seconds, 10 for a body camera. **Alert position** can put it at the top instead; on the wardrive screen it then sits just under the counters. It never covers the counters, and **OK** still stops the wardrive. **Del** hides it at once; the alert stays in the list and the next new alert still shows. The icon pulses once a second for the first 3 seconds, then stays still. More of the same kind add to the card (×3) instead of replacing it. A more urgent kind takes its place at once; others wait their turn, and several waiting together show as one card, such as "3 new alerts". The wardrive screen counts the alerts, and **A** lists them.
 - **Not too many.** A device alerts once while it is around. Flock and other fixed cameras alert once per drive, however often you pass them; body cameras and other moving devices alert again after they have been gone for 15 minutes (**Alert again (moving devices)**). The log still notes every pass. One camera heard on Wi-Fi and Bluetooth, a Bluetooth device that changes its address, and a Dragon Detector line about a camera the scan just heard are each one alert. Weak hints are saved but do not alert. Most kinds need two sightings first; cameras, Meta glasses, drones, hacker hardware, LoRaWAN networks and My alerts alert at once. A LoRaWAN network alerts once per drive.
@@ -909,7 +950,7 @@ While you wardrive, Quartermaster can warn you about the devices you pick, from 
 - **My alerts.** Up to 8 Wi-Fi or Bluetooth names, patterns or addresses that always alert, whatever kind of device: `veh` catches every name that starts with veh, `*` and `?` match any text, and capitals do not matter.
 - **Dragon Detector.** Plug a [Dragon Detector](https://github.com/valleytechsolutions/dragon-detector) into USB and its alerts join in, graded the same way. Its radar hears what scanning cannot, such as Flock cameras that only send probe requests.
 
-Without a Dragon Detector, a Flock camera alerts when it shows its own Wi-Fi network or Bluetooth signal. Detection is best effort: a device may be quiet as you pass it.
+**Flock cameras with Deep scan off.** A normal wardrive finds a Flock camera from the Bluetooth signal of its battery or accessory, from the Wi-Fi network of the camera itself, and from Flock Safety's own address prefix. The check for the maker ID of the battery is the one that ESP32 Marauder's Flock Sniff makes. A name alone that other products use too, such as a network that is just called Flock, stays a weak hint and does not alert. With [Deep scan](#deep-scan) on, or a Dragon Detector on USB, the probe requests of a camera are heard as well. [How Flock cameras are found](docs/guide/alerts.md#how-flock-cameras-are-found) lists every sign and its grade. Detection is best effort: a device may be quiet as you pass it.
 
 ## Deep scan
 
@@ -959,11 +1000,13 @@ Recon and Drive Alerts build on this work and research:
 - SquachWatch, created by Talking Sasquach, through [SquachWatch-CYD](https://github.com/skizzophrenic/SquachWatch-CYD) by skizzophrenic, GPL-3.0, at commit `4dba83c0494d789bff952f74b8b39046ff06c3c9`: the detection types with their names and order, how trackers split into Samsung, Google and Tile, fleet camera, dashcam, fleet router and smart speaker address prefixes, hotspot names, AirTag owner and HomePod adverts, evil twin, flood and burst checks, My alerts, and the LoRaWAN frame layout, NetID registry and one-alert-per-operator rule.
 - [Dragon Detector](https://github.com/valleytechsolutions/dragon-detector) by Valleytech Custom Solutions, MIT: the classifier Recon is ported from, its alert rules, its tone queue, and the alerts it sends over USB.
 - Flock Noir (Your Pal Kal, MIT): Flock facts.
-- [flock-you](https://github.com/colonelpanichacks/flock-you) by colonelpanichacks, MIT, with research by NitekryDPaul, DeFlockJoplin and wgreenberg. Deep scan's Flock probe tiers and IE signature come from flock-you, with community research by @NitekryDPaul and DeFlockJoplin.
+- [flock-you](https://github.com/colonelpanichacks/flock-you) by colonelpanichacks, MIT, with research by NitekryDPaul, DeFlockJoplin and wgreenberg. Deep scan's Flock probe tiers and IE signature come from flock-you, with community research by @NitekryDPaul and DeFlockJoplin. The name of a camera's own access point, `Flock-` and the end of its address, is documented by flock-you and Unified Blue.
 - Deep scan's deauth, 5 GHz slice and evil-twin logic are ported from SquachWatch-CYD (GPL-3.0).
-- OUI Spy, Unified Blue and AXEOFF by colonelpanichacks, MIT: body camera research.
+- OUI Spy, Unified Blue, Sky Spy and AXEOFF by colonelpanichacks, MIT: body camera research, and the Remote ID element that Parrot drones send.
 - [nyanBOX](https://github.com/jbohack/nyanBOX) by jbohack, MIT: AirTag and Find My adverts.
-- ESP32 Marauder by justcallmekoko: Pwnagotchi and DULT details.
+- [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) by justcallmekoko, MIT: Pwnagotchi and DULT details, the maker ID check of its Flock Sniff for the batteries of Flock cameras, and the Remote ID element that Parrot drones send.
+- The device list of [buttplug.io](https://github.com/buttplugio/buttplug), Copyright (c) 2016-2023 Nonpolynomial Labs, LLC, BSD-3-Clause: the Bluetooth names and the Lovense-type service of the 18+ kind.
+- The Biscuit Pager node for the Hak5 Pager by GSHD and CodeHedge: what a Pager node says to a Biscuit. The Biscuit Shop logo on the Biscuit Node tile belongs to [BiscuitShop](https://biscuitshop.us).
 - The IEEE registration authority (address prefixes), the Bluetooth SIG assigned numbers, the Google Find Hub specification and OpenDroneID (ASTM F3411).
 
 ### Thanks

@@ -2,9 +2,12 @@
 
 from functools import lru_cache
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
+
+from .gfx import image
 
 INK, HOLE = 255, 0
+BISCUIT_LOGO, BISCUIT_WHOLE, BISCUIT_GAIN = "biscuitshop-logo.png", 24, 1.6
 
 
 def _disc(d, cx, cy, r, fill=INK):
@@ -112,15 +115,36 @@ ICONS = {"wifi": wifi, "eye": eye, "folder": folder, "cloud": cloud, "chip": chi
          "anchor": anchor, "pin": pin, "alert": alert, "record": record, "phone": phone, "bolt": bolt}
 
 
+@lru_cache(maxsize=None)
+def biscuit(size):
+    """The Biscuit Shop logo as an icon, its thin lines drawn stronger so that they stay clear. From BISCUIT_WHOLE
+    pixels up it is the whole logo. Smaller than that the ring of words around it cannot be read, so it is the
+    biscuit in its middle."""
+    shape = image(BISCUIT_LOGO).getchannel("A")
+    if size < BISCUIT_WHOLE:
+        side = shape.width * 8
+        first, last = int(side * 0.26), int(side * 0.74)
+        middle = Image.new("L", (side, side), 0)
+        ImageDraw.Draw(middle).ellipse((first, first, last, last), fill=INK)
+        shape = ImageChops.multiply(shape.resize((side, side), Image.Resampling.LANCZOS), middle)
+        shape = shape.crop((first, first, last, last))
+    return shape.resize((size, size), Image.Resampling.LANCZOS).point(
+        lambda level: min(255, int(level * BISCUIT_GAIN)))
+
+
 @lru_cache(maxsize=256)
 def render(name, size, color):
     scale = 4
-    mask = Image.new("L", (size * scale, size * scale), 0)
-    ICONS[name](ImageDraw.Draw(mask), size * scale)
+    if name == "biscuit":
+        mask = biscuit(size)
+    else:
+        mask = Image.new("L", (size * scale, size * scale), 0)
+        ICONS[name](ImageDraw.Draw(mask), size * scale)
+        mask = mask.resize((size, size), Image.Resampling.LANCZOS)
     picture = Image.new("RGBA", (size, size), tuple(color) + (0,))
-    picture.putalpha(mask.resize((size, size), Image.Resampling.LANCZOS))
+    picture.putalpha(mask)
     return picture
 
 
 def draw(canvas, name, x, y, size, color):
-    canvas.paste(render(name, int(size), tuple(color)), (x, y))
+    canvas.paste(render(name, int(size), canvas.hue(tuple(color))), (x, y))

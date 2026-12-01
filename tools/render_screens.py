@@ -17,8 +17,8 @@ from PIL import features
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from quartermaster import (accounts, adsb, config, deepscan, drive_watch, lora, mesh, skyview, tones,  # noqa: E402
-                           uploads, wigle)
+from quartermaster import (accounts, adsb, biscuit, config, deepscan, drive_watch, lora, mesh, skyview,  # noqa: E402
+                           tones, uploads, wigle)
 from quartermaster.recon import STRONG  # noqa: E402
 from quartermaster.engine import Wardrive  # noqa: E402
 from quartermaster.nodes import NodeManager  # noqa: E402
@@ -49,7 +49,9 @@ HAT_TILES = ("menu", "settings", "wardrive", "confirm", "hardware")
 HAT_SLOT, HAT_GAP, HAT_LABEL = 256, 2, 19
 HAT_GROUND = (24, 32, 40)
 DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "keys",
-       "phone-setup", "keyboard", "aircraft", "aircraft-detail", "aircraft-route", "recon", "about")
+       "phone-setup", "keyboard", "aircraft", "aircraft-detail", "aircraft-route", "recon", "about", "biscuit",
+       "biscuit-node")
+NODE_SECONDS = 754
 NO_RAQM = "Pillow lays out text here without raqm, so its letters are spaced differently from the DIY pictures."
 
 
@@ -144,9 +146,10 @@ class Listening(deepscan.DeepScan):
         self.listeners = {}
 
 
-def build(root, display=None):
+def build(root, display=None, theme="dark"):
     cfg = config.load(root / "config.json")
-    cfg.update(ble_interval=0.5, country_set=True, ignore=["Black Pearl Guest", "My iPhone", "a4:91:b1:20:7c:5e"])
+    cfg.update(ble_interval=0.5, country_set=True, theme=theme,
+               ignore=["Black Pearl Guest", "My iPhone", "a4:91:b1:20:7c:5e"])
     accounts.save(KEYS, root / "accounts.json")
     gps = Gps(FIX)
     ticks = iter(range(NOW, NOW + 10 ** 7, 3))
@@ -248,12 +251,15 @@ def lit(at):
 
 
 def steady(app):
-    """The screen as a picture: no toast over it, every blinking mark lit, and a wardrive 26 minutes old."""
+    """The screen as a picture: no toast over it, every blinking mark lit, a wardrive 26 minutes old and a Biscuit
+    node on for 12 minutes and 34 seconds."""
     app.toast_until = 0
     while not (lit(time.monotonic()) and lit(time.monotonic() + 0.1)):
         time.sleep(0.005)
     if app.wardriving and not app.drive.waiting:
         app.drive._started = time.monotonic() - 1574
+    if app.biscuit.running:
+        app.biscuit.started = time.monotonic() - NODE_SECONDS
     return app.compose()
 
 
@@ -352,9 +358,32 @@ def diy(root):
         app.stop_recon()
         plug_in_stick(app)
         sky(app, home, shot)
-        app.open("About")
+        app.home()
+        app.push(screens.About())
         shot("about")
+        app.open("Biscuit Node")
+        shot("biscuit")
+        joined(app)
+        shot("biscuit-node")
+        app.biscuit.state, app.biscuit.live, app.biscuit.adapter = biscuit.OFF, {}, ""
         app.shutdown()
+    return pictures
+
+
+def themes(root):
+    """The same wardrive in every theme, as {theme: picture}."""
+    pictures = {}
+    try:
+        for name in gfx.THEMES:
+            home = root / ("theme-" + name)
+            old_logs(home)
+            app = build(home, theme=name)
+            press(app, "W")
+            heard(app)
+            pictures[name] = steady(app).copy()
+            app.shutdown()
+    finally:
+        gfx.set_theme("dark")
     return pictures
 
 
@@ -363,6 +392,14 @@ def flock(app):
     app.drive.watch._show({"time": NOW, "category": "flock", "label": drive_watch.LABELS["flock"],
                            "name": "Flock-3A1007", "address": "B4:1E:52:3A:10:07", "rssi": -71, "confidence": STRONG,
                            "evidence": "Flock Safety OUI", "transport": "wifi"}, False)
+
+
+def joined(app):
+    """Biscuit node mode 12 minutes in, scanning 6 GHz for a Biscuit Pro."""
+    link = app.biscuit
+    link.state, link.adapter, link.started = biscuit.SCANNING, "wlan1", time.monotonic() - NODE_SECONDS
+    link.live = {"state": biscuit.SCANNING, "name": "Biscuit Pro 4C1E", "heard": 148, "sent": 131, "updates": 412,
+                 "queued": 17, "channel": 37}
 
 
 def flagged(app):
@@ -546,6 +583,7 @@ def main():
                         help="also write both Waveshare HAT screens as waveshare-preview.png")
     parser.add_argument("--diy", action="store_true",
                         help="write only the pictures of the DIY screens, in diy/128 and diy/240 under --out")
+    parser.add_argument("--theme", default="dark", choices=sorted(gfx.THEMES), help="the theme the screens are in")
     args = parser.parse_args()
     if args.diy and not features.check("raqm"):
         sys.exit(NO_RAQM + " Install libraqm0 and libfribidi0 first.")
@@ -577,13 +615,15 @@ def main():
                        duration=[66] * count + [int(splash.HOLD * 1000) + 1200])
 
     old_logs(root)
-    app = build(root)
+    app = build(root, theme=args.theme)
 
     def shot(name):
         save(steady(app), name)
 
     tour(app, root, shot)
     app.shutdown()
+    for name, picture in themes(root).items():
+        save(picture, "theme-" + name)
     if args.hats:
         hats(root / "hats").save(out / "waveshare-preview.png")
     print("%d screenshots in %s" % (len(list(out.glob("*.png"))), out))
@@ -669,11 +709,23 @@ def tour(app, root, shot):
     for device in app.bus.devices.values():
         device.unplug()
     app.nodes.pump()
-    press(app, "ESC", "ESC", "ESC", "A")
+    app.home()
+    press(app, "S")
+    app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == "theme")
+    press(app)
+    shot("settings-theme")
+    app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == "about")
+    press(app, "ENTER")
     shot("about")
     press(app, "T")
     shot("tips")
-    press(app, "ESC", "ESC", "R")
+    app.home()
+    press(app, "B")
+    shot("biscuit")
+    joined(app)
+    shot("biscuit-node")
+    app.biscuit.state, app.biscuit.live, app.biscuit.adapter = biscuit.OFF, {}, ""
+    press(app, "ESC", "R")
     shot("recon-ready")
     press(app, "T")
     shot("watch-list")

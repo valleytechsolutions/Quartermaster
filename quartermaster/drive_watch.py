@@ -5,11 +5,12 @@ thread, which grades them with Recon's classifier, decides whether they are wort
 their own and plays the tone. The WiGLE logs are never touched.
 
 The alert rules follow Dragon Detector's alert policy and SquachWatch's alert controls. The kinds of device are
-SquachWatch's detection types, in its order.
+SquachWatch's detection types, in its order, and then Quartermaster's own.
 """
 
 from collections import OrderedDict, deque
 from fnmatch import fnmatchcase
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -34,22 +35,24 @@ NAMES = {"flock": "Flock cameras", "axon": "Axon body cams", "glasses": "Meta gl
          "camera": "Cameras", "samsung_tag": "Samsung tags", "google_tag": "Google tags", "tile": "Tile trackers",
          "ring": "Ring cameras", "deauth": "Deauth floods", "eviltwin": "Evil twin APs",
          "ibeacon": "Proximity beacons", "hacker": "Hacker hardware", "lorawan": "LoRaWAN networks",
-         "mine": "My alerts", "listener": "Smart speakers"}
+         "mine": "My alerts", "listener": "Smart speakers", "adult": "18+"}
 FLOOD_NAMES = {"flock": "Flock cameras", "axon": "Axon body cams", "glasses": "Meta glasses",
                "skimmer": "card skimmers", "raven": "Raven sensors", "airtag": "AirTags", "drone": "drones",
                "alpr": "ALPR cameras", "camera": "cameras", "samsung_tag": "Samsung tags", "google_tag": "Google tags",
                "tile": "Tile trackers", "ring": "Ring cameras", "deauth": "deauth floods", "eviltwin": "evil twin APs",
                "ibeacon": "proximity beacons", "hacker": "hacker devices", "lorawan": "LoRaWAN networks",
-               "mine": "watched devices", "listener": "smart speakers"}
+               "mine": "watched devices", "listener": "smart speakers", "adult": "18+ devices"}
 FIRST = ("flock", "axon", "glasses", "mine")
 SQUACHWATCH_ORDER = ("flock", "axon", "glasses", "skimmer", "raven", "airtag", "drone", "alpr", "camera",
                      "samsung_tag", "google_tag", "tile", "ring", "deauth", "eviltwin", "ibeacon", "hacker", "lorawan",
                      "mine", "listener")
-TYPES = FIRST + tuple(k for k in SQUACHWATCH_ORDER if k not in FIRST)
+OWN = ("adult",)
+KINDS = SQUACHWATCH_ORDER + OWN
+TYPES = FIRST + tuple(k for k in KINDS if k not in FIRST)
 RENAMED = {"tracker": ("samsung_tag", "google_tag", "tile")}
 FOLDED = {"burst": "hacker", "fox": "hacker"}
 DEFAULT_TYPES = ["flock", "axon", "glasses", "mine"]
-DEFAULT_TONES = dict({key: "blip" for key in TYPES}, axon="siren", flock="caw", glasses="ping")
+DEFAULT_TONES = dict({key: "blip" for key in TYPES}, axon="siren", flock="caw", glasses="ping", adult="whistle")
 FIRST_HIT = {"flock", "alpr", "axon", "ring", "camera", "glasses", "drone", "hacker", "lorawan", "mine"}
 FIXED = frozenset({"flock", "alpr", "ring", "camera", "raven", "lorawan"})
 TONE_GAP = {"flock": 60.0, "axon": 300.0, "glasses": 120.0, "mine": 30.0}
@@ -115,6 +118,7 @@ _UUID16_HINT.update((uuid, "hacker") for uuid in range(0x3080, 0x3084))
 _UUID16_HINT.update((uuid, "raven") for uuid in range(0x3100, 0x3501, 0x100))
 _UUID128_HINT = {_uuid_text(recon._FOX): "hacker", _uuid_text(recon._BISCUIT): "hacker",
                  _uuid_text(recon._FLOCK_SERVICE): "flock", _uuid_text(recon._DULT): "google_tag"}
+_LOVENSE_TAIL = "-4bd4-bbd5-a6920e4c5653"
 _MARKERS = (b"BWCDEVICE", b"ECIVEDCWB")
 _MARKER_HEX = tuple(marker.hex() for marker in _MARKERS)
 _NAME_HINT = re.compile(
@@ -125,16 +129,18 @@ _NAME_HINT = re.compile(
     r"|meye_|gw_ipc|ipc_ap_)|^[0-9]{10}$")
 
 
+@lru_cache(maxsize=2048)
 def _name_hint(name):
     if not name:
         return None
-    if _NAME_HINT.search(name.lower()) or recon._P2P_CAMERA.fullmatch(name) or recon._V380.fullmatch(name):
+    if _NAME_HINT.search(name.lower()) or recon._P2P_CAMERA.fullmatch(name) or recon._V380.fullmatch(name) or \
+            name.startswith("SF ") or recon.adult_name(name):
         return "?"
     return None
 
 
-def wifi_hint(bssid, ssid):
-    """The kind of device a network may be, "?" when only its name says so, or None when it cannot be one."""
+@lru_cache(maxsize=4096)
+def _wifi_hint(bssid, ssid):
     try:
         prefix = int(bssid[0:2] + bssid[3:5] + bssid[6:8], 16)
     except (TypeError, ValueError):
@@ -146,12 +152,27 @@ def wifi_hint(bssid, ssid):
     return _name_hint(ssid)
 
 
+def wifi_hint(bssid, ssid):
+    """The kind of device a network may be, "?" when only its name says so, or None when it cannot be one. A drive
+    hears the same networks sweep after sweep, so the answers are remembered."""
+    try:
+        return _wifi_hint(bssid, ssid)
+    except TypeError:
+        return _wifi_hint.__wrapped__(bssid, ssid)
+
+
 def _uuid_hint(text):
-    text = str(text).lower()
+    return _uuid_kind(str(text).lower())
+
+
+@lru_cache(maxsize=1024)
+def _uuid_kind(text):
     if len(text) == 4:
         text = "0000%s-0000-1000-8000-00805f9b34fb" % text
     if text in _UUID128_HINT:
         return _UUID128_HINT[text]
+    if text.endswith(_LOVENSE_TAIL):
+        return "adult"
     try:
         short = int(text[4:8], 16)
     except ValueError:

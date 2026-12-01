@@ -26,7 +26,9 @@ COPYRIGHT = ("Quartermaster\nCopyright (c) 2026 Valleytech Custom Solutions (You
              "License: GPL-3.0-only from 1.2.2. Earlier releases are MIT.\n\n"
              "Deep scan: deauth, 5 GHz slice and evil-twin logic ported from SquachWatch-CYD (GPL-3.0).\n"
              "Flock probe tiers and IE signature from flock-you by colonelpanichacks (MIT), with community research "
-             "by @NitekryDPaul and DeFlockJoplin.\n\n")
+             "by @NitekryDPaul and DeFlockJoplin.\n"
+             "18+ device names and the Lovense-type service from the buttplug.io device list, Copyright (c) "
+             "2016-2023 Nonpolynomial Labs, LLC (BSD-3-Clause).\n\n")
 UNITS = ("quartermaster-radio.socket", "quartermaster-radio.service")
 # The AppStore installs with plain dpkg when Depends are met, so anything left in Recommends would never arrive.
 # rtl-sdr brings rtl_adsb for aircraft, the stick's udev rules and the TV driver blacklist, and starts no service.

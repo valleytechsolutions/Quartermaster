@@ -141,7 +141,7 @@ def draw_route(c, box, parts, here, face, heading=None):
         c.draw.ellipse((x - 3, y - 3, x + 3, y + 3), fill=GOLD)
         if heading is not None:
             angle = math.radians(heading)
-            c.line((x, y, x + 9 * math.sin(angle), y - 9 * math.cos(angle)), fill=WHITE)
+            c.line((x, y, x + 9 * math.sin(angle), y - 9 * math.cos(angle)), fill=WHITE if c.plain else TEXT)
     return outer
 
 

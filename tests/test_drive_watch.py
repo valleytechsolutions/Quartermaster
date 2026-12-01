@@ -139,13 +139,36 @@ def test_the_look_up_passes_little_of_an_ordinary_street():
     assert ble_hint(dict(AXON_BLE, manufacturer={}, uuids=[])) is None
 
 
+def test_a_remembered_answer_is_the_one_a_fresh_look_gives():
+    """A drive hears the same networks sweep after sweep, so the look-ups remember their answers."""
+    rnd = random.Random(4)
+    fresh_wifi, fresh_name = drive_watch._wifi_hint.__wrapped__, drive_watch._name_hint.__wrapped__
+    prefixes = [row[0] for row in VENDOR_PREFIXES]
+    for _ in range(3000):
+        bssid = random_mac(rnd, rnd.choice(prefixes) if rnd.random() < 0.3 else None)
+        ssid = rnd.choice(WORDS + ["", "Flock-A1B2C3", "LVS-Lush", "SF Curvy 2+", "0123456789"])
+        first, again = wifi_hint(bssid, ssid), wifi_hint(bssid, ssid)
+        assert first == again == fresh_wifi(bssid, ssid), (bssid, ssid)
+        assert drive_watch._name_hint(ssid) == fresh_name(ssid)
+    for uuid in ("fd6f", "FD6F", "0000fd6f-0000-1000-8000-00805f9b34fb", "0000FD5A-0000-1000-8000-00805F9B34FB", "zz", ""):
+        assert drive_watch._uuid_hint(uuid) == drive_watch._uuid_kind.__wrapped__(uuid.lower()) == \
+            drive_watch._uuid_hint(uuid)
+    assert wifi_hint(None, "Flock-A1B2C3") is None and wifi_hint("zz", "Flock-A1B2C3") is None
+    assert wifi_hint(["AA:BB:CC"], "Flock-A1B2C3") is None and wifi_hint(b"B4:1E:52:00:00:01", "") == "flock"
+    assert drive_watch._uuid_hint(0xfd6f) is None and drive_watch._uuid_hint(None) is None
+    for i in range(6000):
+        wifi_hint("AA:BB:CC:%02X:%02X:01" % (i >> 8, i & 255), "net %d" % i)
+    assert drive_watch._wifi_hint.cache_info().currsize <= 4096 >= drive_watch._name_hint.cache_info().maxsize
+
+
 def test_types_tones_and_settings_start_as_kal_chose(tmp_path):
     cfg = config.load(tmp_path / "none.json")
     assert cfg["drive_alerts"] is True and cfg["drive_alert_tones"] is True
     assert set(cfg["drive_alert_types"]) == {"flock", "axon", "glasses", "mine"}
     sounds = cfg["drive_alert_sounds"]
     assert (sounds["axon"], sounds["flock"], sounds["glasses"]) == ("siren", "caw", "ping")
-    assert {sounds[k] for k in drive_watch.TYPES if k not in ("axon", "flock", "glasses")} == {"blip"}
+    assert {sounds[k] for k in drive_watch.TYPES if k not in ("axon", "flock", "glasses", "adult")} == {"blip"}
+    assert sounds["adult"] == "whistle" and "adult" not in cfg["recon_categories"]
     assert cfg["drive_alert_min"] == "medium" and cfg["drive_alert_again"] == 900 and cfg["drive_watch"] == []
     assert not {"fleet", "listener", "fox"} & set(cfg["recon_categories"])
 
@@ -534,7 +557,8 @@ def test_alerts_turn_on_and_off_during_a_wardrive(tmp_path):
 
 
 def test_the_tone_picker_has_only_our_own_tones():
-    assert tones.ORDER == ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "silent")
+    assert tones.ORDER == ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "scream", "hilo", "sonar",
+                           "laser", "owl", "horn", "whistle", "silent")
     assert not [key for key in tones.TONES if key.startswith("dd_") or "Dragon" in tones.name(key)]
     assert set(tones.TONES) == set(tones.ORDER) | {"beep"}
 
@@ -572,6 +596,51 @@ def test_crow_caw_is_two_descending_calls_with_a_quiet_gap():
         assert dominant(window(start)) > dominant(window(start + 115)) > 300
     assert not np.any(window(315))
     assert np.max(np.abs(samples)) > np.max(np.abs(tones.render("caw", "low")))
+
+
+NEW_TONES = ("scream", "hilo", "sonar", "laser", "owl", "horn", "whistle")
+
+
+def test_the_seven_new_tones_are_their_own_sounds():
+    assert tones.ORDER[7:-1] == NEW_TONES and tones.ORDER[-1] == "silent"
+    assert [tones.name(tone) for tone in NEW_TONES] == ["Scream", "Hi-lo", "Sonar", "Laser", "Owl hoot", "Ship horn",
+                                                        "Wolf whistle"]
+    rendered = {tone: tones.render(tone).astype(float) for tone in tones.ORDER if tone != "silent"}
+    for tone in NEW_TONES:
+        assert 0.4 * tones.RATE < len(rendered[tone]) < 2 * tones.RATE
+        assert 8000 < np.abs(rendered[tone]).max() <= 32767 * tones.VOLUMES["high"] + 1
+        assert np.array_equal(tones.render(tone), tones.render(tone))
+    shapes = {tone: (len(samples), dominant(samples)) for tone, samples in rendered.items()}
+    assert len(set(shapes.values())) == len(shapes)
+
+
+def test_the_scream_is_one_long_open_vowel():
+    samples = tones.render("scream").astype(float)
+    assert 1.5 * tones.RATE < len(samples) < 1.9 * tones.RATE
+    window = tones.RATE // 10
+    loud = [np.sqrt(np.mean(samples[i:i + window] ** 2)) for i in range(0, len(samples) - window, window)]
+    assert min(loud[1:12]) > 0.6 * max(loud)
+    spectrum = np.abs(np.fft.rfft(samples[tones.RATE // 2:tones.RATE] * np.hanning(tones.RATE // 2)))
+    hz = np.fft.rfftfreq(tones.RATE // 2, 1 / tones.RATE)
+
+    def band(low, high):
+        return spectrum[(hz >= low) & (hz < high)].max()
+
+    assert band(700, 1400) > 2 * band(1500, 2300) and band(700, 1400) > band(300, 600)
+    peaks = hz[np.argsort(spectrum)[-3:]]
+    assert all(abs(p / 440 - round(p / 440)) < 0.08 for p in peaks)
+
+
+def test_the_wolf_whistle_rises_then_rises_and_falls():
+    samples = tones.render("whistle").astype(float)
+
+    def pitch(ms):
+        start = ms * tones.RATE // 1000
+        return dominant(samples[start:start + tones.RATE // 40])
+
+    assert pitch(20) < pitch(120) < pitch(215)
+    assert not np.any(samples[280 * tones.RATE // 1000:350 * tones.RATE // 1000])
+    assert pitch(390) < pitch(560) and pitch(600) > pitch(720) > pitch(860)
 
 
 class Child:

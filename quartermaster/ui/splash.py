@@ -53,7 +53,7 @@ def _hull():
 def frame(t):
     """The animation at time t from 0 to 1: the ship glides in, its sails drop one by one
     carrying the three logos, and the name appears on the hull."""
-    c = Canvas()
+    c = Canvas(plain=True)
     c.rect((0, 0, W, H), fill=NIGHT)
     for i, (x, y) in enumerate(STARS):
         twinkle = 0.55 + 0.45 * math.sin(t * 9 + i * 1.7)

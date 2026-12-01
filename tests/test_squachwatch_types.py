@@ -1,4 +1,5 @@
-"""The kinds of device in Recon and Drive Alerts are SquachWatch's detection types, and saved settings follow them."""
+"""The kinds of device in Recon and Drive Alerts are SquachWatch's detection types and Quartermaster's own 18+, and
+saved settings follow them."""
 
 import json
 import time
@@ -12,6 +13,7 @@ from tests.test_drive_watch import watch, wifi
 
 SQUACHWATCH = ("flock", "axon", "glasses", "skimmer", "raven", "airtag", "drone", "alpr", "camera", "samsung_tag",
                "google_tag", "tile", "ring", "deauth", "eviltwin", "ibeacon", "hacker", "lorawan", "mine", "listener")
+OWN = ("adult",)
 
 
 def ble(manufacturer=None, uuids=(), service_data=None, name=None):
@@ -23,22 +25,27 @@ def uuid16(short):
     return "0000%04x-0000-1000-8000-00805f9b34fb" % short
 
 
-def test_the_kinds_are_squachwatchs_twenty_with_flock_axon_glasses_and_my_alerts_first():
+def test_the_kinds_are_squachwatchs_twenty_then_18_plus_with_flock_axon_glasses_and_my_alerts_first():
     assert drive_watch.SQUACHWATCH_ORDER == SQUACHWATCH and len(set(SQUACHWATCH)) == 20
+    assert drive_watch.OWN == OWN and drive_watch.KINDS == SQUACHWATCH + OWN
     assert drive_watch.TYPES == ("flock", "axon", "glasses", "mine") + tuple(
-        k for k in SQUACHWATCH if k not in ("flock", "axon", "glasses", "mine"))
+        k for k in SQUACHWATCH + OWN if k not in ("flock", "axon", "glasses", "mine"))
     for table in (drive_watch.LABELS, drive_watch.SHORT, drive_watch.NAMES, drive_watch.PRIORITY,
-                  drive_watch.DEFAULT_TONES, recon_screens.CATEGORY_COLOR):
-        assert set(table) == set(SQUACHWATCH)
-    assert recon.CATEGORIES == tuple(k for k in SQUACHWATCH if k not in ("deauth", "eviltwin", "lorawan", "mine"))
+                  drive_watch.DEFAULT_TONES, recon_screens.CATEGORY_COLOR, drive_watch.FLOOD_NAMES):
+        assert set(table) == set(SQUACHWATCH + OWN)
+    assert recon.CATEGORIES == tuple(k for k in SQUACHWATCH + OWN
+                                     if k not in ("deauth", "eviltwin", "lorawan", "mine"))
+    assert (drive_watch.NAMES["adult"], drive_watch.SHORT["adult"], drive_watch.LABELS["adult"]) == (
+        "18+", "18+", "18+ device")
     assert drive_watch.NAMES["glasses"] == drive_watch.LABELS["glasses"] == "Meta glasses"
     assert drive_watch.LABELS["hacker"] == "Hacker hardware" and drive_watch.LABELS["lorawan"] == "LoRaWAN network"
     assert drive_watch.SHORT["samsung_tag"] == "SMARTTAG" and drive_watch.SHORT["google_tag"] == "FIND HUB"
     assert drive_watch.DEFAULT_TYPES == ["flock", "axon", "glasses", "mine"]
-    assert {k for k, v in drive_watch.DEFAULT_TONES.items() if v != "blip"} == {"axon", "flock", "glasses"}
+    assert {k for k, v in drive_watch.DEFAULT_TONES.items() if v != "blip"} == {"axon", "flock", "glasses", "adult"}
     assert (drive_watch.DEFAULT_TONES["axon"], drive_watch.DEFAULT_TONES["flock"],
-            drive_watch.DEFAULT_TONES["glasses"]) == ("siren", "caw", "ping")
-    assert recon.OFF_BY_DEFAULT == ("ibeacon", "listener")
+            drive_watch.DEFAULT_TONES["glasses"], drive_watch.DEFAULT_TONES["adult"]) == (
+        "siren", "caw", "ping", "whistle")
+    assert recon.OFF_BY_DEFAULT == ("ibeacon", "listener", "adult")
     labels = list(drive_watch.LABELS.values())
     assert len(labels) == len(set(labels)) and not any("Dragon" in label or "candidate" in label for label in labels)
 
@@ -334,24 +341,28 @@ def test_hacker_hardware_sends_apple_adverts_to_the_slow_line(tmp_path):
     w.stop()
 
 
-def test_recon_lists_all_twenty_with_four_wardrive_only(tmp_path, drawn):
+def test_recon_lists_every_kind_with_four_wardrive_only(tmp_path, drawn):
     from tests.test_ui import make_app, press, screen_text
     app = make_app(tmp_path)
     press(app, "R")
-    assert "14 of 16 kinds, 4 Wardrive only" in screen_text(app, drawn)
+    assert "14 of 17 kinds, 4 Wardrive only" in screen_text(app, drawn)
     press(app, "T")
     screen = app.screen
     assert isinstance(screen, recon_screens.Categories)
     seen = []
-    for _ in SQUACHWATCH:
-        seen.append(drive_watch.SQUACHWATCH_ORDER[screen.index])
+    for _ in SQUACHWATCH + OWN:
+        seen.append(drive_watch.KINDS[screen.index])
         before = list(app.cfg["recon_categories"])
         if seen[-1] not in recon.CATEGORIES:
             assert "Wardrive only" in screen_text(app, drawn)
             press(app, "ENTER")
             assert app.cfg["recon_categories"] == before
         press(app, "DOWN")
-    assert seen == list(SQUACHWATCH)
+    assert seen == list(SQUACHWATCH + OWN)
+    assert "adult" not in app.cfg["recon_categories"]
+    press(app, "UP")
+    press(app, "ENTER")
+    assert "adult" in app.cfg["recon_categories"]
 
 
 def test_a_lorawan_alert_shows_its_netid(tmp_path, drawn):
@@ -362,3 +373,74 @@ def test_a_lorawan_alert_shows_its_netid(tmp_path, drawn):
     app.push(recon_screens.DriveAlertDetail(shown))
     text = screen_text(app, drawn)
     assert "NetID" in text and "000013" in text and "02:4C:57" not in text
+
+
+LOVENSE = "50300001-0024-4bd4-bbd5-a6920e4c5653"
+NORDIC_UART = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+
+
+def test_18_plus_matches_lovense_and_other_toys_by_exact_signatures_only():
+    toy = ble(uuids=[LOVENSE])
+    assert (toy["category"], toy["confidence"], toy["label"]) == ("adult", recon.STRONG, "18+ device")
+    for uuid in ("57300001-0023-4bd4-bbd5-a6920e4c5653", "53300031-0060-4bd4-bbd5-a6920e4c5653"):
+        assert ble(uuids=[uuid])["category"] == "adult"
+    for name in ("LVS-Lush07", "LVS-Edge36", "XXD-Lush1", "The Handy", "OHD_hw2_1a2b", "OhMiBod ESCA", "KEON",
+                 "We-Vibe Rocketman", "Picobong Egg", "HISMITH S2", "MV Crescendo", "ZALO-Queen", "Sex toys"):
+        got = ble(name=name)
+        assert (got["category"], got["confidence"]) == ("adult", recon.MEDIUM), name
+        assert drive_watch.ble_hint({"name": name}) == "?", name
+    satisfyer = ble({0x005D: bytes([0, 0, 39])}, name="SF Curvy 2+")
+    assert (satisfyer["category"], satisfyer["confidence"]) == ("adult", recon.MEDIUM)
+    assert drive_watch.ble_hint({"uuids": [LOVENSE]}) == "adult"
+    for name in ("LVS", "lvs-lush", "My LVS-Lush", "Keon", "Keon's AirPods", "The Handyman", "OHD_hw9_1", "SF Giants",
+                 "Onyx", "Pearl", "Titan", "Launch", "Wand", "Melt", "Chorus", "LUNA fofo", "Boost", "M2", "S6", "BT05",
+                 "Magic Wand", "PowerShot", "Lioness", "LOVE-Lush", "Lush", "Hush"):
+        assert ble(name=name)["category"] is None, name
+    for uuid in (NORDIC_UART, "49535343-fe7d-4ae5-8fa9-9fafd205e455", "0000fff0-0000-1000-8000-00805f9b34fb",
+                 "50300001-0024-4bd4-bbd5-a6920e4c5654", "00001523-1212-efde-1523-785feabcd123"):
+        assert ble(uuids=[uuid])["category"] is None, uuid
+        assert drive_watch.ble_hint({"uuids": [uuid]}) is None, uuid
+    assert ble({0x005D: bytes([0, 0, 39])}, name="JBL Flip")["category"] is None
+    assert ble({0x005D: bytes([0, 0, 39])})["category"] is None
+
+
+def test_18_plus_is_off_until_chosen_and_then_alerts_with_the_wolf_whistle(tmp_path):
+    toy = {"address": "D1:22:33:44:55:66", "address_type": 1, "rssi": -70, "name": "LVS-Lush07", "uuids": [LOVENSE],
+           "manufacturer": {}, "service_data": {}}
+    w = watch(tmp_path / "off")
+    for _ in range(3):
+        w.offer_ble(toy)
+        w.drain()
+        w.monotonic.advance(2)
+    assert w.alert_list() == [] and w.player.calls == []
+    w.stop()
+    w = watch(tmp_path / "on", drive_alert_types=["flock", "adult"])
+    w.offer_ble(toy)
+    w.drain()
+    assert w.alert_list() == []
+    w.monotonic.advance(2)
+    w.offer_ble(toy)
+    w.drain()
+    shown = w.alert_list()
+    assert [(a["category"], a["label"], a["name"]) for a in shown] == [("adult", "18+ device", "LVS-Lush07")]
+    assert w.player.calls == [("whistle", "adult")]
+    w.stop()
+    cfg = config.load(tmp_path / "none.json")
+    assert "adult" not in cfg["drive_alert_types"] and "adult" not in cfg["recon_categories"]
+    assert cfg["drive_alert_sounds"]["adult"] == "whistle"
+
+
+def test_18_plus_shows_in_recon_only_when_it_is_on_the_watch_list(tmp_path):
+    from tests.test_recon import make
+    item = {"address": "D1:22:33:44:55:66", "address_type": 1, "rssi": -60, "name": "LVS-Lush07", "uuids": [LOVENSE],
+            "manufacturer": {}, "service_data": {}}
+    r = make(tmp_path / "off", {"recon_categories": [c for c in recon.CATEGORIES if c not in recon.OFF_BY_DEFAULT]})
+    r.start()
+    r.observe("ble", item)
+    assert r.device_list() == [] and len(r.alerts) == 0
+    r.stop()
+    r = make(tmp_path / "on")
+    r.start()
+    r.observe("ble", item)
+    assert [d["category"] for d in r.device_list()] == ["adult"]
+    r.stop()

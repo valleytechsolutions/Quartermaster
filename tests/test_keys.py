@@ -316,10 +316,12 @@ def test_a_held_arrow_changes_a_choice_once_and_does_not_run_on(device):
 def test_a_held_key_stays_with_the_screen_it_was_pressed_on(device):
     app = device
     app.keyboard.devices = dict.fromkeys(app.keyboard.devices, False)
-    app.send(tap(CODE["a"]), tap(CODE["t"]))
+    app.send(tap(CODE["s"]), tap(103), tap(ENTER), tap(CODE["t"]))
     assert isinstance(app.screen, screens.Tips)
     app.send(hold(BACKSPACE, 4))
     assert isinstance(app.screen, screens.About)
+    app.send(hold(BACKSPACE, 4))
+    assert isinstance(app.screen, screens.Settings)
     app.send(hold(BACKSPACE, 4))
     assert isinstance(app.screen, screens.Home)
     app.push(screens.IgnoreList())
@@ -336,12 +338,12 @@ def test_a_held_key_moves_by_exactly_as_many_rows_as_it_repeats(device):
     assert isinstance(app.screen, screens.Keys) and app.screen.index == 3
     app.send(hold(103, 1), hold(CODE["x"], 1))
     assert app.screen.index == 3
-    app.send(tap(ESC), tap(CODE["a"]), tap(CODE["t"]))
+    app.send(tap(ESC), tap(CODE["s"]), tap(103), tap(ENTER), tap(CODE["t"]))
     app.send(hold(109, 2))
     assert isinstance(app.screen, screens.Tips) and app.screen.top == 3 * app.screen.VISIBLE
     app.send(hold(104, 1))
     assert app.screen.top == app.screen.VISIBLE
-    app.send(tap(ESC), tap(ESC), tap(CODE["r"]), hold(57, 3))
+    app.send(tap(ESC), tap(ESC), tap(ESC), tap(CODE["r"]), hold(57, 3))
     assert isinstance(app.screen, recon_screens.Recon) and app.recon_running
 
 

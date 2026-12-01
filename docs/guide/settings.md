@@ -50,7 +50,8 @@ If the radio helper is not ready, the help line says "Helper:" and what to do.
 | --- | --- |
 | Nodes | ESP32 boards that scan Wi-Fi beside your adapters, on USB or wireless. Add, name or update them here. See [Nodes](nodes.md). |
 | Flash a node | Puts the node firmware on an ESP32-C5, C3, C6 or S3 board, or updates a node. |
-| Biscuit node | Makes Quartermaster a Pager 6 GHz node for a Biscuit or Biscuit Pro, with a 6 GHz USB adapter. Add it from a node search on the Biscuit. See [Biscuit node](biscuit.md). |
+| Biscuit node | Makes Quartermaster a Pager 6 GHz node for a Biscuit, Biscuit Pro or Biscuit Ultra, with a 6 GHz USB adapter. Add it from a node search on the Biscuit. This opens the same screen as **Biscuit Node** on the menu. See [Biscuit node](biscuit.md). |
+| Name on the Biscuit | What a Biscuit node reports as: **Pager**, or Pager QUARTERMASTER. Pager is the tested name. The other adds QUARTERMASTER after it. It cannot be changed while the node runs. See [The name on the Biscuit](biscuit.md#the-name-on-the-biscuit). |
 
 ## Logging
 
@@ -84,7 +85,7 @@ See [Drive Alerts and Recon](alerts.md).
 | Setting | Choices | What it does |
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
-| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 20). |
+| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 21). There are 14 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
 | Tone volume | Loud, **Medium**, Quiet | How loud alert tones play, in wardrive alerts and in Recon. |
 | Alert position | **Bottom**, Top | Where alert banners show, in wardrive alerts and in Recon. |
@@ -101,12 +102,13 @@ See [Drive Alerts and Recon](alerts.md).
 | Show devices from | **Weak hints**, Medium evidence, Strong only | The weakest evidence listed in Recon. |
 | Alert from | **Medium evidence**, Strong only, Weak hints | Evidence needed before Recon alerts you. |
 | Alert sound | **On**, Off | Enable Recon sounds. Flock and body-camera alerts use their choices from **Alert me about**. Other alerts use the Recon beep. |
-| Watch list | A list | Kinds of device Recon looks for. By default 14 of 16: all but Proximity beacons and Smart speakers. |
+| Watch list | A list | Kinds of device Recon looks for. By default 14 of 17: all but Proximity beacons, Smart speakers and 18+. |
 
 ## Screen
 
 | Setting | Choices | What it does |
 | --- | --- | --- |
+| Theme | **Dark**, Light, BWM, WDGWars | The colors of every screen. Dark is the classic black and gold. See [Themes](#themes). |
 | Live list shows | **Wi-Fi + BLE**, Wi-Fi, Bluetooth | What scrolls on the wardrive screen. |
 | Start wardrive on launch | **No**, Yes | Skip the menu and start scanning. |
 | Boot animation | **On**, Off | Show the ship at launch. |
@@ -116,6 +118,41 @@ See [Drive Alerts and Recon](alerts.md).
 | Setting | What it does |
 | --- | --- |
 | Check for updates | Asks the AppStore and GitHub for a newer version. Nothing is downloaded. See [Install and update](install.md). |
+| About | The last line of Settings. It shows the version, who made Quartermaster, its license and the thanks. **T** on that screen opens the tips. Before 1.4.0, About was a tile on the menu. |
+
+## Themes
+
+**Settings > Theme** changes the colors of every screen. The change shows at once and is kept for the next start.
+
+| Theme | What it looks like |
+| --- | --- |
+| Dark | Black and brass gold. This is the look Quartermaster has always had, and the one a new install starts with. |
+| Light | A light ground with dark text, for bright daylight. |
+| BWM | Black and red. |
+| WDGWars | Black with the cyan, purple and pink of the WDGWars site. |
+
+<table>
+  <tr>
+    <td><img src="../screens/theme-dark.png" width="320" alt="A wardrive in the Dark theme: black with brass gold"></td>
+    <td><img src="../screens/theme-light.png" width="320" alt="The same wardrive in the Light theme: a light ground with dark text"></td>
+  </tr>
+  <tr>
+    <td align="center">Dark</td>
+    <td align="center">Light</td>
+  </tr>
+  <tr>
+    <td><img src="../screens/theme-bwm.png" width="320" alt="The same wardrive in the BWM theme: black and red"></td>
+    <td><img src="../screens/theme-wdgwars.png" width="320" alt="The same wardrive in the WDGWars theme: black with cyan, purple and pink"></td>
+  </tr>
+  <tr>
+    <td align="center">BWM</td>
+    <td align="center">WDGWars</td>
+  </tr>
+</table>
+
+- A theme changes colors only. Every screen keeps its layout, and a screen takes the same time to draw in every theme.
+- Each theme has its own color for good news, for a warning and for each Wi-Fi band, so the marks keep their meaning. In BWM a GPS fix is white, because red is the color of the theme.
+- The boot animation is the same black and gold ship in every theme.
 
 ## Where settings are kept
 
@@ -132,9 +169,11 @@ The Settings screen shows one setting at a time. At the top is its section, such
 What is different on a Pi:
 
 - **LoRa mesh** and **Cap and Grove power** are not there, and **GPS source** has no **Cap / Grove** choice. They are for the Cap LoRa-1262 and the Grove port of the CardputerZero.
-- **Alert me about** has no **LoRaWAN networks**, because LoRaWAN needs the cap. It lists 19 kinds, and 4 of them are on by default.
+- **Alert me about** has no **LoRaWAN networks**, because LoRaWAN needs the cap. It lists 20 kinds, and 4 of them are on by default.
 - **Country** sets the Wi-Fi channels that nodes use and that [Deep scan](deep-scan.md) listens on. There is no LoRa band to set. It does not change the Pi's own Wi-Fi country. See [First start](first-start.md#on-a-diy-raspberry-pi).
 - **Send logs** on **Automatic** sends finished logs whenever the Pi is online.
 - **Check for updates** asks GitHub for a newer Pi release. It does not ask the AppStore. See [Install and update](install.md#checking-for-updates-on-a-pi).
+- **About** is the last setting. **OK** opens it. On that screen, **K3** offers **Tips**.
+- **Theme** changes the colors of the square screens too.
 - The lists, such as **Ignored networks**, **My alerts** and **Alert me about**, show the CardputerZero layout. Their letter keys are in the **K3** list, such as **Add** and **Remove**. See [Drive Alerts](alerts.md#on-a-diy-raspberry-pi) for **Alert me about**.
 - A ready SD card image keeps the settings in another folder. See [Files and logs](files.md#on-a-diy-raspberry-pi).
