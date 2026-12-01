@@ -7,7 +7,7 @@ import sys
 import threading
 import types
 
-from quartermaster import gnss, hardware, wigle
+from quartermaster import ble, gnss, hardware, wigle
 from quartermaster.gnss import GPS, nmea_fix
 from quartermaster.power import Rails
 from quartermaster.tracker import BLE, Ends, Tracker, WIFI
@@ -367,6 +367,67 @@ def test_managed_sweep_waits_for_results(monkeypatch):
     assert sum(1 for c in calls if c[-1] == "scan") == 1          # direct trigger is not retried
 
 
+def test_a_sweep_reads_the_whole_dump_once_and_counts_fresh_networks_by_their_last_seen_lines(monkeypatch):
+    from quartermaster import wifi
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    now, dumps, parsed = [0.0], [], []
+    stale = SCAN.replace("120 ms ago", "60000 ms ago").replace("10 ms ago", "70000 ms ago")
+
+    class Result:
+        def __init__(self, code=0, out="", err=""):
+            self.returncode, self.stdout, self.stderr = code, out, err
+
+    def runner(args, **_):
+        if args[:1] == ["iw"] and args[-1] == "scan":
+            return Result(255, "", "command failed: Operation not permitted (-1)")
+        if args[-1] != "dump":
+            return Result()
+        dumps.append(stale if not dumps else SCAN)
+        return Result(0, dumps[-1])
+
+    parse = wifi.parse_iw_scan
+    monkeypatch.setattr(wifi, "parse_iw_scan", lambda text: parsed.append(text) or parse(text))
+    scanner = wifi.AdapterScanner({"interface": "wlan1"}, runner=runner, clock=lambda: now[0])
+    scanner.sleep = lambda s: now.__setitem__(0, now[0] + s)
+    found = scanner.scan()
+    assert [n["bssid"][-2:] for n in found] == ["01", "03"] and len(dumps) == 3 and parsed == [SCAN]
+
+
+def test_stopping_the_fleet_ends_the_sweep_in_progress_and_keeps_the_sweeps_already_heard(monkeypatch):
+    import time
+    from quartermaster import wifi
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    dumps, sweeping = [], threading.Event()
+
+    class Result:
+        def __init__(self, code=0, out="", err=""):
+            self.returncode, self.stdout, self.stderr = code, out, err
+
+    def runner(args, **_):
+        if args[:1] == ["iw"] and args[-1] == "scan":
+            return Result(255, "", "command failed: Operation not permitted (-1)")
+        if args[-1] != "dump":
+            return Result()
+        dumps.append(args)
+        if len(dumps) > 2:
+            sweeping.set()
+        return Result(0, SCAN if len(dumps) <= 2 else "")
+
+    class Scanner(wifi.AdapterScanner):
+        def __init__(self, adapter):
+            super().__init__(adapter, runner=runner)
+            self.poll_seconds, self.sweep_timeout = 0.05, 5.0
+
+    handed = []
+    fleet = wifi.WifiFleet([{"interface": "wlan1"}], lambda found, adapter: handed.append(found), scanner=Scanner)
+    fleet.start()
+    assert sweeping.wait(3)
+    began = time.monotonic()
+    fleet.stop()
+    assert time.monotonic() - began < 0.5
+    assert [[n["bssid"][-2:] for n in found] for found in handed] == [["01", "03"]]
+
+
 def test_closest_and_furthest_are_the_strongest_and_the_weakest_sighting_that_can_be_trusted():
     def ends(*points):
         found = Ends()
@@ -661,6 +722,58 @@ def test_a_radio_keeps_what_iw_said_last_while_iw_cannot_answer(tmp_path, monkey
     assert len(asked) == 3
 
 
+def test_a_signal_switches_the_gps_supplies_off_while_the_app_is_still_closing(tmp_path, monkeypatch):
+    import signal
+    import time
+    from quartermaster import __main__ as entry, config, faults, gnss, power, wigle
+    from quartermaster.ui import app as app_module, display, keys
+    rails = [tmp_path / "ext_5v_out", tmp_path / "grove_5v_out"]
+    for path in rails:
+        path.write_text("0")
+    handlers, seen = {}, {}
+
+    class Gps:
+        def __init__(self, source, candidates=None, rails=None, power=True):
+            self.rails = rails
+
+        def run(self, stopped):
+            self.rails.on()
+            stopped.wait()
+            self.rails.restore("gps")
+
+    class App:
+        def __init__(self, *args, **kwargs):
+            self.running, self.logs_dir = True, tmp_path
+
+        def run(self):
+            while rails[1].read_text() != "1":
+                time.sleep(0.01)
+            handlers[signal.SIGTERM]()
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline and any(p.read_text() != "0" for p in rails):
+                time.sleep(0.01)
+            seen["rails"] = [p.read_text() for p in rails]
+
+    class Screen:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(entry.os, "umask", lambda _: None)
+    monkeypatch.setattr(display, "FramebufferDisplay", Screen)
+    monkeypatch.setattr(keys, "EvdevInput", Screen)
+    real_rails = power.Rails
+    monkeypatch.setattr(power, "Rails", lambda paths=None: real_rails(rails if paths is None else paths))
+    monkeypatch.setattr(gnss, "GPS", Gps)
+    monkeypatch.setattr(app_module, "App", App)
+    monkeypatch.setattr(app_module, "HardwareWatch", lambda **kwargs: None)
+    monkeypatch.setattr(config, "load", lambda: dict(config.DEFAULTS))
+    monkeypatch.setattr(faults, "path", tmp_path / "errors.log")
+    monkeypatch.setattr(wigle, "prune_empty", lambda logs: None)
+    monkeypatch.setattr(signal, "signal", lambda sig, handler: handlers.__setitem__(sig, handler))
+    assert entry.main(["--no-splash"]) == 0
+    assert seen["rails"] == ["0", "0"]
+
+
 def test_a_terminal_start_finds_the_radio_tools_in_sbin(monkeypatch):
     from quartermaster import __main__ as entry
     monkeypatch.setattr(entry.os, "umask", lambda _: None)
@@ -670,3 +783,23 @@ def test_a_terminal_start_finds_the_radio_tools_in_sbin(monkeypatch):
     monkeypatch.setenv("PATH", "/usr/sbin:/usr/bin")
     entry.main(["--version"])
     assert entry.os.environ["PATH"] == "/usr/sbin:/usr/bin:/sbin"
+
+
+def test_advertisement_bytes_are_asked_for_as_byte_arrays_and_read_the_same():
+    asked = []
+    device = {"Address": "c0:11:22:33:44:55", "AddressType": "random", "RSSI": -61,
+              "ManufacturerData": {76: b"\x02\x15\x01"}, "ServiceData": {"0000fef3-0000-1000-8000-00805f9b34fb": b"\x09"}}
+
+    class Manager:
+        def GetManagedObjects(self, **kwargs):
+            asked.append(kwargs)
+            return {"/org/bluez/hci0/dev_C0_11_22_33_44_55": {"org.bluez.Device1": device}}
+
+    scanner = ble.BleScanner()
+    scanner.started, scanner.manager, scanner.adapter_path = True, Manager(), "/org/bluez/hci0"
+    scanner.dbus = types.SimpleNamespace(exceptions=types.SimpleNamespace(DBusException=RuntimeError))
+    found = scanner.scan()
+    assert asked == [{"byte_arrays": True}]
+    as_lists = dict(device, ManufacturerData={76: [2, 21, 1]}, ServiceData={"0000fef3-0000-1000-8000-00805f9b34fb": [9]})
+    assert found == [ble.BleScanner._record(as_lists)]
+    assert found[0]["manufacturer"] == {76: b"\x02\x15\x01"}

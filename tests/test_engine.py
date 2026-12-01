@@ -452,6 +452,39 @@ def test_a_replacement_using_the_same_interface_waits_for_the_old_scan(gap):
         fleet.stop()
 
 
+def test_stop_does_not_wait_for_the_wifi_sweep_in_progress_and_keeps_every_row_and_count(tmp_path, monkeypatch):
+    from quartermaster import wifi
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    dumps, sweeping = [], threading.Event()
+
+    def runner(args, **_):
+        if args[:1] == ["iw"] and args[-1] == "scan":
+            return subprocess.CompletedProcess(args, 255, "", "command failed: Operation not permitted (-1)")
+        if args[-1] != "dump":
+            return subprocess.CompletedProcess(args, 0, "", "")
+        dumps.append(args)
+        if len(dumps) > 2:
+            sweeping.set()
+        return subprocess.CompletedProcess(args, 0, SCAN if len(dumps) <= 2 else "", "")
+
+    class Scanner(wifi.AdapterScanner):
+        def __init__(self, adapter):
+            super().__init__(adapter, runner=runner)
+            self.poll_seconds, self.sweep_timeout = 0.05, 5.0
+
+    drive = Wardrive(dict(TRACK), FakeGPS(FIX), root=tmp_path, adapters=ADAPTERS[:1],
+                     fleet=functools.partial(wifi.WifiFleet, scanner=Scanner), clock=lambda: NOW)
+    drive.start()
+    assert sweeping.wait(3)
+    before = drive.status()
+    began = time.monotonic()
+    drive.stop()
+    assert time.monotonic() - began < 1
+    after = drive.status()
+    assert (before["wifi"], before["rows"]) == (after["wifi"], after["rows"]) == (2, 2)
+    assert sorted(row[0] for row in rows_of(drive.log_path)) == ["aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:03"]
+
+
 def test_an_all_day_drive_makes_room_in_memory_and_still_summarises_every_device(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "MAX_TRACKED", 10)
     clock = [NOW]
