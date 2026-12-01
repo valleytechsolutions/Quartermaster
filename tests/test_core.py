@@ -644,6 +644,23 @@ def test_what_iw_says_about_a_radio_is_kept_a_minute_while_it_stays_plugged_in(t
     assert len(other) == 2                           # a runner a caller passes in is always asked
 
 
+def test_a_radio_keeps_what_iw_said_last_while_iw_cannot_answer(tmp_path, monkeypatch, later):
+    _, asked, _ = one_radio(tmp_path, monkeypatch)
+    assert hardware.wifi_adapters()[0]["bands"] == ["2.4", "5", "6"]
+    for answer in (types.SimpleNamespace(returncode=1, stdout=""), hardware.subprocess.TimeoutExpired(["iw"], 5)):
+        def run(args, answer=answer, **_):
+            asked.append(args)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+        monkeypatch.setattr(hardware.subprocess, "run", run)
+        monkeypatch.setattr(hardware.wifi_adapters, "__defaults__", (tmp_path / "net", run))
+        later(hardware.PHY_INFO_SECONDS)
+        adapter = hardware.wifi_adapters()[0]
+        assert adapter["bands"] == ["2.4", "5", "6"] and adapter["monitor"]
+    assert len(asked) == 3
+
+
 def test_a_terminal_start_finds_the_radio_tools_in_sbin(monkeypatch):
     from quartermaster import __main__ as entry
     monkeypatch.setattr(entry.os, "umask", lambda _: None)

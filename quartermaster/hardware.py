@@ -244,12 +244,13 @@ def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
             product = " ".join(x for x in (_read(usb / "manufacturer"), _read(usb / "product")) if x)
         info = {"bands": [], "monitor": False}
         # The Hardware watch asks every few seconds, so what iw said is kept a minute: the bands still follow a Wi-Fi
-        # country set meanwhile. A radio plugged in again gets a new phy name, so it is asked again.
+        # country set meanwhile, and stay while iw cannot answer. A radio plugged in again gets a new phy name, so it
+        # is asked again.
         key = (phy, driver, usb_id, str(usb) if usb is not None else "")
         cached = _phy_info.get(key) if runner is subprocess.run else None
-        if cached is not None and time.monotonic() - cached[0] < PHY_INFO_SECONDS:
+        if cached is not None:
             info = cached[1]
-        elif phy and shutil.which("iw"):
+        if (cached is None or time.monotonic() - cached[0] >= PHY_INFO_SECONDS) and phy and shutil.which("iw"):
             try:
                 result = runner(["iw", "phy", phy, "info"], capture_output=True, text=True, errors="replace", timeout=5,
                                 check=False)
