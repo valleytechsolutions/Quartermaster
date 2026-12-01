@@ -853,28 +853,45 @@ def test_the_helper_takes_the_name_switch_and_nothing_else(radios):  # noqa: F81
     sess.restore()
 
 
-def test_the_node_sends_from_a_pager_address_that_keeps_the_adapter_s_own_ending(monkeypatch):
+def test_the_pager_address_keeps_the_adapter_s_own_ending_and_the_node_sends_from_its_monitor_s_address(monkeypatch):
     assert radiod.pager_address(bytes.fromhex("a0d76840e9b5")) == bytes.fromhex("001337" + "40e9b5")
     system = radiod.System.__new__(radiod.System)
-    system.mac = lambda vif: "a0:d7:68:40:e9:b5"
+    system.mac = lambda vif: "00:13:37:40:e9:b5"
     made = []
     monkeypatch.setattr(radiod, "NodeSocket", lambda vif, mac: made.append((vif, mac)) or "socket")
     assert system.node_socket("qmmon0") == "socket"
     assert made == [("qmmon0", bytes.fromhex("00133740e9b5"))]
 
 
-def test_the_node_gives_its_monitor_a_pager_address_and_tunes_with_iw_as_the_pager_payload_does(radios):  # noqa: F811
+def test_the_node_gives_its_monitor_a_pager_address_that_the_radio_answers_and_tunes_with_iw(radios):  # noqa: F811
     _, sess = session(radios)
     sess.system.node_socket = lambda vif: QuietSocket(PAGER)
     tuned = []
     sess.system.set_freq = lambda vif, ifindex, freq: tuned.append((vif, ifindex, freq))
     vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
     mac = sess.system.mac(vif)
+    before = len(radios.calls)
     assert ask(sess, cmd="biscuit_node", vif=vif, device="cardputer")["ok"]
     pager = "00:13:37" + mac[8:]
-    assert ["ip", "link", "set", vif, "address", pager] in radios.calls
+    changes = [c for c in radios.calls[before:] if c[0] == "ip" or c[3:4] == ["set"]]
+    assert changes == [["ip", "link", "set", vif, "down"], ["ip", "link", "set", vif, "address", pager],
+                       ["iw", "dev", vif, "set", "monitor", "active", "control", "otherbss"],
+                       ["ip", "link", "set", vif, "up"]]
     deadline = time.monotonic() + 3
     while not tuned and time.monotonic() < deadline:
         time.sleep(0.02)
     assert tuned[0] == (vif, None, 2437)
+    sess.restore()
+
+
+def test_a_radio_that_cannot_answer_a_pager_address_keeps_its_own(radios):  # noqa: F811
+    _, sess = session(radios)
+    sess.system.node_socket = lambda vif: QuietSocket(PAGER)
+    sess.system.set_freq = lambda vif, ifindex, freq: None
+    vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
+    radios.fail.add(("iw", "dev", vif, "set"))
+    before = len(radios.calls)
+    assert ask(sess, cmd="biscuit_node", vif=vif, device="cardputer")["ok"]
+    addresses = [c[-1] for c in radios.calls[before:] if c[:3] == ["ip", "link", "set"] and c[4:5] == ["address"]]
+    assert addresses == ["00:13:37:00:00:02", "00:c0:ca:00:00:02"]
     sess.restore()

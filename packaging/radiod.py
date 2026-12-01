@@ -430,7 +430,7 @@ class System:
         return Capture(vif, bpf_program(mgmt_only=mgmt_only))
 
     def node_socket(self, vif):
-        return NodeSocket(vif, pager_address(bytes.fromhex(self.mac(vif).replace(":", ""))))
+        return NodeSocket(vif, bytes.fromhex(self.mac(vif).replace(":", "")))
 
     def usb_device(self, port):
         """(vendor:product, bus number, device number, has a network interface) of a USB device, or None."""
@@ -708,10 +708,12 @@ class Session:
         if not channels:
             raise Refused("no 6 GHz channels: this adapter or the Wi-Fi country has none")
         pager = ":".join("%02x" % b for b in pager_address(bytes.fromhex(self.system.mac(vif).replace(":", ""))))
-        if self.system.mac(vif) != pager:
-            self.system.run("ip", "link", "set", vif, "down")
-            self.system.run("ip", "link", "set", vif, "address", pager)
-            self.system.run("ip", "link", "set", vif, "up")
+        self.system.run("ip", "link", "set", vif, "down")
+        self.system.run("ip", "link", "set", vif, "address", pager)
+        if self.system.run("iw", "dev", vif, "set", "monitor", "active", "control", "otherbss")[0] and \
+                _MAC.fullmatch(entry.get("mac") or ""):
+            self.system.run("ip", "link", "set", vif, "address", entry["mac"])
+        self.system.run("ip", "link", "set", vif, "up")
         radio = self.system.node_socket(vif)
 
         def report(kind, payload):

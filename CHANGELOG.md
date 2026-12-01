@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.4.2
+## 1.4.4
 
-- **A Biscuit node works like a Hak5 Pager node.** In Biscuit node mode the adapter takes an address that starts like a Pager's (00:13:37) and keeps the last half of its own, and it changes channel the way the Pager payload does. Its own address comes back when the node stops. Because the address is new, remove the old node in the Biscuit Manager app and add it again from Nearby.
+- **A Biscuit node works like a Hak5 Pager node.** In Biscuit node mode the adapter takes an address that starts like a Pager's (00:13:37) and keeps the last half of its own, and it changes channel the way the Pager payload does. The adapter now answers to that address, as a Pager's radio does, so the Biscuit's replies reach it and it joins as a Pager. An adapter that cannot answer to a new address keeps its own. Its own address comes back when the node stops. Because the address is new, remove the old node in the Biscuit Manager app and add it again from Nearby.
 
 ## 1.4.0
 
