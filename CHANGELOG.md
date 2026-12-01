@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- **A Biscuit node shows as a Pager in the Biscuit app.** The node now sends from an address that starts like a Hak5 Pager's (00:13:37) and keeps the last half of the adapter's own address. Before, the app listed it as C5 with the adapter maker's name. Because the address is new, the Biscuit sees the node as a new one: add it again from the Biscuit's node search.
+
 ## 1.4.0
 
 - New: **seven more alert tones.** Scream (one long "aaaa"), Hi-lo, Sonar, Laser, Owl hoot, Ship horn and Wolf whistle join Siren, Yelp, Chirp, Crow caw, Shutter, Ping and Blip. That makes 14 tones and Silent in **Settings > Alert me about**. Quartermaster makes every tone itself, and none is a recording. Saved choices stay as they are.

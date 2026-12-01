@@ -851,3 +851,13 @@ def test_the_helper_takes_the_name_switch_and_nothing_else(radios):  # noqa: F81
         assert sess.monitors[vif]["node"].firmware == name
         ask(sess, cmd="monitor_stop", vif=vif)
     sess.restore()
+
+
+def test_the_node_sends_from_a_pager_address_that_keeps_the_adapter_s_own_ending(monkeypatch):
+    assert radiod.pager_address(bytes.fromhex("a0d76840e9b5")) == bytes.fromhex("001337" + "40e9b5")
+    system = radiod.System.__new__(radiod.System)
+    system.mac = lambda vif: "a0:d7:68:40:e9:b5"
+    made = []
+    monkeypatch.setattr(radiod, "NodeSocket", lambda vif, mac: made.append((vif, mac)) or "socket")
+    assert system.node_socket("qmmon0") == "socket"
+    assert made == [("qmmon0", bytes.fromhex("00133740e9b5"))]

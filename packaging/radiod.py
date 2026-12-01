@@ -430,7 +430,7 @@ class System:
         return Capture(vif, bpf_program(mgmt_only=mgmt_only))
 
     def node_socket(self, vif):
-        return NodeSocket(vif, bytes.fromhex(self.mac(vif).replace(":", "")))
+        return NodeSocket(vif, pager_address(bytes.fromhex(self.mac(vif).replace(":", ""))))
 
     def usb_device(self, port):
         """(vendor:product, bus number, device number, has a network interface) of a USB device, or None."""
@@ -860,6 +860,7 @@ BISCUIT_TAG = b" QUARTERMASTER"
 BISCUIT_DEVICES = ("cardputer", "pi")
 BISCUIT_HOME = 2437
 ESPRESSIF = b"\x18\xfe\x34"
+HAK5 = b"\x00\x13\x37"
 BROADCAST = b"\xff" * 6
 ENOW_TEXT = 200
 CORE_REQUEST, CORE_REPLY, NODE_HEARTBEAT, NODE_TEXT, ROLE_ASSIGN, OTA_COMMAND, FW_VERSION = 1, 2, 3, 4, 5, 6, 7
@@ -876,6 +877,11 @@ NODE_FILTER = ((0x30, 0, 0, 3), (0x64, 0, 0, 8), (0x07, 0, 0, 0), (0x30, 0, 0, 2
                (0x07, 0, 0, 0), (0x50, 0, 0, 0), (0x15, 3, 0, 0x80), (0x15, 2, 0, 0x50), (0x15, 1, 0, 0xD0),
                (0x15, 0, 1, 0xD4), (0x06, 0, 0, 4096), (0x06, 0, 0, 0))
 AKM_8021X, AKM_PSK, AKM_SAE, AKM_OWE, AKM_SUITE_B = {1, 3, 5}, {2, 4, 6}, {8, 9, 24, 25}, {18}, {11, 12}
+
+
+def pager_address(mac):
+    """The node's address with Hak5's prefix, as a Pager's radio has, so the Biscuit app lists it as a Pager."""
+    return HAK5 + bytes(mac)[3:6]
 
 
 def biscuit_name(mac, text=b""):
