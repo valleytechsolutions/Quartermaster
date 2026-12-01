@@ -2306,3 +2306,31 @@ def test_throwing_a_wardrive_away_counts_bluetooth_too_and_says_what_could_not_b
     monkeypatch.setattr(app.drive, "_throw_away", lambda: setattr(app.drive, "failed", "Some files stay"))
     press(app, "RIGHT", "ENTER")
     assert app.toast_text == "Some files stay" and app.toast_color == gfx.RED and not app.wardriving
+
+
+def test_the_screenshot_tool_draws_deep_scan_listening(tmp_path, noted, drawn):
+    from tools import render_screens
+    app = render_screens.build(tmp_path)
+    shown = {}
+
+    def shot(name):
+        del drawn[:]
+        render_screens.steady(app)
+        shown[name] = list(drawn)
+    render_screens.deep_scan(app, tmp_path, shot)
+    app.shutdown()
+    assert "DEEP F3" in shown["wardrive-deep"]
+    assert "qmmon0  MT7921AU (AC1200)" in shown["hardware-deep"]
+    assert not noted.exists()
+
+
+def test_the_screen_bytes_are_the_same_without_numpy(monkeypatch):
+    import sys
+    from PIL import Image
+    from quartermaster.ui import display
+    picture = Image.frombytes("RGB", (4097, 1), b"\xff\x00\x00" + bytes(range(256)) * 48)
+    with_numpy = display.to_rgb565(picture)
+    assert with_numpy[:2] == b"\x00\xf8"
+    monkeypatch.setitem(sys.modules, "numpy", None)
+    assert display.to_rgb565(picture) == with_numpy
+    assert display.to_rgb565(picture.convert("RGBA")) == with_numpy

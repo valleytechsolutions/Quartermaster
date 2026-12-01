@@ -6,10 +6,12 @@ and publishes to the store with: czdev publish --deb build/quartermaster_<versio
 """
 
 import argparse
+import compileall
 import json
 import os
 from pathlib import Path
 import posixpath
+import py_compile
 import re
 import shutil
 import subprocess
@@ -92,6 +94,10 @@ def build(out, target="cardputer"):
             excluded.extend(("hat.py", "square.py"))
         shutil.copytree(HERE / "quartermaster", app_dir / "quartermaster",
                         ignore=shutil.ignore_patterns(*excluded))
+        if not pi and not compileall.compile_dir(str(app_dir / "quartermaster"), quiet=1,
+                                                 ddir="/%s/apps/%s/quartermaster" % (PREFIX, pkg),
+                                                 invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH):
+            raise SystemExit("The app did not compile")
         helper = stage / "usr/lib" / pkg / "radiod.py"
         helper.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(HERE / "packaging" / "radiod.py", helper)

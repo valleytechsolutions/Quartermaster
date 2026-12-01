@@ -131,8 +131,7 @@ class Listening(deepscan.DeepScan):
         return [a for a in adapters if a["interface"] != "wlan2"]
 
     def start(self, *sinks):
-        self.vif = "qmmon0"
-        self.monitor = {"interface": "qmmon0", "label": "MT7921AU (AC1200)", "original": "wlan2", "role": "monitor"}
+        self.listeners = {"qmmon0": {"adapter": self.roles["monitor"], "original": "wlan2", "freqs": None}}
         self.stats = {"frames_per_s": 1240.0, "dropped_share": 0.3}
         self.counts = {"flock": 3, "deauth": 0, "networks": 412}
         self.tuning = {"wlan1": {"power_save": "off", "txpower": 20.0, "limit": 30.0}}
@@ -142,7 +141,7 @@ class Listening(deepscan.DeepScan):
         pass
 
     def stop(self):
-        self.monitor = None
+        self.listeners = {}
 
 
 def build(root, display=None):
