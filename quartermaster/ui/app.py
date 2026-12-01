@@ -69,6 +69,7 @@ class HardwareWatch:
         self.hub_power = lambda: False
         self.battery, self._battery_read = None, 0.0
         self._since, self._why = {}, {}
+        self._module_index = ()
         self._stop = threading.Event()
         self._thread = None
 
@@ -95,10 +96,19 @@ class HardwareWatch:
         found = {(item["port"], item["usb_id"], item.get("plugged", "")): item for item in found}
         self._since = {key: self._since.get(key, now) for key in found}
         stalled = {key: item for key, item in found.items() if now - self._since[key] >= STALL_SECONDS}
-        # Working out why reads the kernel log, so it is done once each time an adapter is plugged in.
-        keys = list(stalled)
-        self._why = {key: self._why.get(key) or hardware.explain(stalled[key]) for key in keys}
-        self.stalled = [self._why[key] for key in keys]
+        # A new driver can bind without unplugging. Recheck after depmod or a binding change,
+        # without rereading the kernel log during ordinary refreshes.
+        if stalled:
+            index = hardware.module_index_state()
+            if index != self._module_index:
+                self._why.clear()
+                self._module_index = index
+        reasons = {}
+        for key, item in stalled.items():
+            prior = self._why.get(key)
+            reasons[key] = prior if prior and prior.get("bound") == item.get("bound") else hardware.explain(item)
+        self._why = reasons
+        self.stalled = list(reasons.values())
 
     def addresses(self):
         return hardware.local_addresses()

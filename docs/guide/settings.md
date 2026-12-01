@@ -100,7 +100,7 @@ See [Drive Alerts and Recon](alerts.md).
 | --- | --- | --- |
 | Show devices from | **Weak hints**, Medium evidence, Strong only | The weakest evidence listed in Recon. |
 | Alert from | **Medium evidence**, Strong only, Weak hints | Evidence needed before Recon alerts you. |
-| Alert sound | **On**, Off | Beep when Recon raises an alert. |
+| Alert sound | **On**, Off | Enable Recon sounds. Flock and body-camera alerts use their choices from **Alert me about**. Other alerts use the Recon beep. |
 | Watch list | A list | Kinds of device Recon looks for. By default 14 of 16: all but Proximity beacons and Smart speakers. |
 
 ## Screen

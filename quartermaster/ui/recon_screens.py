@@ -443,8 +443,7 @@ def alert_banner(c, app, screen=None):
 
 
 def tone_of(app, kind):
-    tone = app.cfg.get("drive_alert_sounds", {}).get(kind)
-    return tone if tone in tones.ORDER else drive_watch.DEFAULT_TONES.get(kind, "blip")
+    return drive_watch.tone_for(app.cfg, kind)
 
 
 class AlertTypes(Screen, ListMixin):

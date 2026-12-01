@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The Hardware screen distinguishes a missing Realtek USB driver from a driver that lacks the adapter's USB ID. It rechecks when the installed driver list changes. The adapter guide now identifies the AWUS036AXER's BU chipset and the kernel builds that include drivers for the listed AU, CU and Wi-Fi 7 adapters.
+- During a drive, swapping USB radios can give the replacement the same interface name. Quartermaster now shows the replacement's capabilities and discards results from an old scan that finishes after the swap.
+- Cradlepoint and Sierra Wireless router addresses no longer generate body-camera hints. Bluetooth names such as “Saxon Speaker” and “Interflock Headphones” no longer generate camera hints from a partial word.
+- Flock camera alerts now sound two crow caws by default. Body-camera alerts use **Siren**. Drive Alerts and Recon both use the selected sounds for these categories, including saved choices and mutes.
+
 ## 1.3.1
 
 - **Lighter on the battery.** The GPS is now read in one go instead of one character at a time, and the position sentences are picked out before anything else is worked out. Reading a GPS takes about 70% less processor time than in 1.3.0 (measured on a CardputerZero with a 1 Hz receiver), whether a menu is open or a wardrive runs. The positions are the same.

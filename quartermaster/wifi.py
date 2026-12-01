@@ -313,7 +313,8 @@ class WifiFleet:
         self._began = False
         self.stopped = threading.Event()
         self.lock = threading.Lock()
-        self.running = {}      # interface -> (scanner, stop event, thread)
+        self.running = {}      # interface -> (scanner, stop event, initial delay)
+        self._workers = {}     # includes unplugged interfaces until their in-flight scan finishes
 
     @property
     def scanners(self):
@@ -326,17 +327,36 @@ class WifiFleet:
     def refresh(self, adapters):
         present = {a["interface"]: a for a in adapters}
         with self.lock:
-            for name in [n for n in self.running if n not in present]:
-                self.running.pop(name)[1].set()
+            for name, (scanner, gone, _) in list(self.running.items()):
+                adapter = present.get(name)
+                if adapter is None or self._radio_id(adapter) != self._radio_id(scanner.adapter):
+                    gone.set()
+                    del self.running[name]
+                else:
+                    scanner.adapter = adapter
             for name, adapter in present.items():
                 if name in self.running or self.stopped.is_set():
                     continue
-                scanner, gone = self.scanner_class(adapter), threading.Event()
-                thread = threading.Thread(target=self._loop, args=(scanner, gone, self._delay(adapter)), daemon=True,
-                                          name="wifi-" + name)
-                self.running[name] = (scanner, gone, thread)
-                thread.start()
+                self.running[name] = (self.scanner_class(adapter), threading.Event(), self._delay(adapter))
+                if name not in self._workers:
+                    thread = threading.Thread(target=self._worker, args=(name,), daemon=True, name="wifi-" + name)
+                    self._workers[name] = thread
+                    thread.start()
             self._began = True
+
+    @staticmethod
+    def _radio_id(adapter):
+        return (adapter.get("phy") or adapter.get("mac"), adapter.get("usb_id"), adapter.get("driver"))
+
+    def _worker(self, name):
+        # Linux can give a new radio the old one's interface name while a scan is still returning.
+        while True:
+            with self.lock:
+                entry = self.running.get(name)
+                if entry is None or self.stopped.is_set():
+                    del self._workers[name]
+                    return
+            self._loop(*entry)
 
     def _delay(self, adapter):
         """How long a new adapter waits before its first sweep. Call this with the lock held."""
@@ -375,14 +395,15 @@ class WifiFleet:
                 gone.wait(min(10.0, 0.5 * failures))
 
     def stop(self):
-        self.stopped.set()
         with self.lock:
-            entries = list(self.running.values())
-            self.running = {}
-        for _, gone, thread in entries:
-            gone.set()
-        for _, _, thread in entries:
-            thread.join(timeout=25)
+            self.stopped.set()
+            for _, gone, _ in self.running.values():
+                gone.set()
+            self.running.clear()
+            threads = list(self._workers.values())
+        deadline = time.monotonic() + 25
+        for thread in threads:
+            thread.join(timeout=max(0.0, deadline - time.monotonic()))
 
     def status(self):
         return [{"interface": s.interface, "method": s.method, "sweeps": s.sweeps,

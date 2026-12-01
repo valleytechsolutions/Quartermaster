@@ -450,7 +450,7 @@ Tested on a CardputerZero with an ALFA AWUS036AXM and the HackerGadgets AC1200 s
 
 The table below is for the CardputerZero. On a DIY Pi, the Linux of Raspberry Pi OS decides which chips work, as [Wi-Fi adapters on a Pi](docs/guide/wifi-adapters.md#on-a-diy-raspberry-pi) explains.
 
-Not every USB Wi-Fi adapter works. An adapter works when the CardputerZero's Linux (6.18) has a driver for its chip. Quartermaster only scans, so it needs no monitor mode, and every adapter marked Yes scans with nothing to set up. The chip matters, not the brand: look up the chip of your model before you buy.
+For ordinary Wi-Fi scans, Quartermaster uses the wireless interfaces Linux brings up. Check the adapter's USB ID, the driver in the installed kernel, and its firmware. Different revisions sold under the same name can use different chips.
 
 | Chip | Example adapters | Works? |
 |---|---|---|
@@ -461,15 +461,15 @@ Not every USB Wi-Fi adapter works. An adapter works when the CardputerZero's Lin
 | Realtek RTL8814AU | ALFA AWUS1900, Netgear A7000, ASUS USB-AC68 | Yes, with enough power |
 | Realtek RTL8812BU / 8822BU, RTL8822CU | TP-Link Archer T3U / T3U Plus, Netgear A6150 | Yes |
 | Realtek RTL8811CU / 8821CU, RTL8723DU | Most "AC600" and "AC650" nano adapters | Yes |
-| Realtek RTL8851BU, RTL8852BU | TP-Link Archer TX10UB Nano, TX20U | Yes, but some newer models are not known to Linux 6.18 yet |
+| Realtek RTL8851BU, RTL8832BU / RTL8852BU | TP-Link Archer TX10UB Nano, TX20U, ALFA AWUS036AXER | Driver available for listed USB IDs. The stock 6.18.39 CardputerZero kernel recognizes the ALFA's `0bda:b832` |
 | Realtek RTL8192EU, RTL8188EU, RTL8192CU and other N150 / N300 | TP-Link TL-WN722N v2/v3, TL-WN822N, Edimax EW-7811Un | Yes, 2.4 GHz |
 | Atheros AR9271 | ALFA AWUS036NHA | Yes, 2.4 GHz |
 | Ralink RT3070 / RT5370 / RT5572 | ALFA AWUS036NH, Panda PAU09 | Yes, with firmware-misc-nonfree |
-| Realtek RTL8832AU / 8852AU | ASUS USB-AX56, D-Link DWA-X1850 A1, ALFA AWUS036AXER | Not yet. Needs Linux 6.19 |
-| Realtek RTL8832CU / 8852CU | TP-Link Archer TX50U | Not yet. Needs Linux 6.19, and the TX50U Linux 7.0 |
-| Realtek RTL8912AU / 8922AU (Wi-Fi 7) | ASUS and Edimax Wi-Fi 7 adapters | Not yet. Needs Linux 7.2 |
+| Realtek RTL8832AU / RTL8852AU | ASUS USB-AX56 (`0b05:1997`), D-Link DWA-X1850 A1 (`2001:3321`) | Driver absent from stock 6.18.39. Raspberry Pi OS 6.18.60 arm64 includes it for both IDs. Mainline Linux has it from 6.19 |
+| Realtek RTL8832CU / RTL8852CU | TP-Link Archer TX50U (`37ad:0103`) | Driver absent from stock 6.18.39. Mainline Linux gained the chip driver in 6.19 and this product ID in 7.1 |
+| Realtek RTL8912AU / RTL8922AU (Wi-Fi 7) | Selected ASUS and Edimax USB models | Driver absent from stock 6.18.39. Mainline Linux 7.2 includes support for specific USB IDs |
 
-The "Not yet" chips need a newer Linux on the CardputerZero, which an app cannot install. They start working when the CardputerZero image moves to a newer kernel.
+The [Wi-Fi adapter guide](docs/guide/wifi-adapters.md#checking-a-realtek-usb-adapter) lists the relevant IDs and how to check the running system. A distribution can include a driver earlier through a backport.
 
 Small and nano adapters are the safest choice. Large adapters with several antennas, such as the ALFA AWUS036AXML, AWUS036ACH and AWUS1900, can draw more than the Cardputer's USB port gives. One ALFA AWUS036AXML did not start on the test device.
 
@@ -479,7 +479,8 @@ Many cheap Realtek adapters first show up as a small disc with a Windows driver 
 
 When an adapter is plugged in but does not scan, the Hardware screen says why:
 
-- **No driver for it here. It needs Linux 6.19** (or another version). The chip needs a newer Linux than the CardputerZero has. See the table.
+- For the Realtek AU, CU and Wi-Fi 7 USB families above, **No USB driver listed** means the running kernel's module list has no matching driver family. **Driver lacks this USB ID** means a family driver is present but its supported IDs omit this model. **Driver index unavailable** means Quartermaster could not read the installed list. The screen refreshes after the system rebuilds that list.
+- For other chipsets, **No driver for it here. It needs Linux X** gives the mainline version that introduced the driver when Quartermaster knows it.
 - **This system has no driver for it.** The chip has no driver in this Linux.
 - **This model is too new for the driver here.** The chip is supported, but this model came out after Linux 6.18.
 - **Firmware missing.** Install the package it names, for example `sudo apt install firmware-misc-nonfree`. When it says the system needs newer firmware, the package is there but too old for this adapter.
@@ -786,7 +787,7 @@ A DIY Pi has the same settings, except **LoRa mesh** and **Cap and Grove power**
 | Drive alerts | Alerts while wardriving | On, Off | On |
 | | Alert me about | Each kind of device: alert on or off, tone on or off, and its tone | Flock cameras, Axon body cams, Meta glasses, My alerts |
 | | Alert tones | On, Off | On |
-| | Tone volume | Medium, Loud, Quiet. Also the Recon beep | Medium |
+| | Tone volume | Medium, Loud, Quiet. Applies to Drive Alerts and Recon | Medium |
 | | Alert position | Bottom, Top. Also Recon alerts | Bottom |
 | | Alert from | Weak hints, Medium evidence, Strong only | Medium evidence |
 | | Alert again (moving devices) | After 15 min, After 1 h, Once per drive. Fixed cameras alert once per drive | After 15 min |
@@ -845,14 +846,14 @@ On other screens, a Recon alert shows as a card at the bottom, where Drive Alert
 
 A match is broadcast evidence. It is not proof that a device is recording, who owns it, or what it is for. Many products share radio parts, so weak hints are common.
 
-Recon also knows dashcams and fleet cameras, in-car fleet routers, smart speakers with microphones, AirTags with or without their owner and AirTags not set up yet, and the Dragon Detector fox test beacon.
+Recon also knows dashcams and fleet cameras, smart speakers with microphones, AirTags with or without their owner and AirTags not set up yet, and the Dragon Detector fox test beacon.
 
 The kinds of device are SquachWatch's detection types, with its names and in its order, in Recon and in Drive Alerts alike:
 
 | SquachWatch type | Shown as | What it covers |
 | --- | --- | --- |
 | FLOCK | Flock cameras | Flock cameras, batteries and accessories |
-| AXON | Axon body cams | Axon, WatchGuard and Digital Ally body cameras. Cradlepoint and Sierra Wireless in-car routers go here too, as SquachWatch files them, as weak hints named "fleet router", so they never alert unless **Alert from** is set to weak hints |
+| AXON | Axon body cams | Evidence associated with Axon, WatchGuard and Digital Ally equipment. See the evidence in the alert details |
 | META | Meta glasses | Ray-Ban Meta, Oakley Meta, Snap Spectacles and other camera glasses |
 | SKIMMER | Card skimmers | Serial Bluetooth modules found in card skimmers |
 | RAVEN | Raven sensors | Raven gunshot sensors |
@@ -886,11 +887,12 @@ While you wardrive, Quartermaster can warn you about the devices you pick, from 
 </p>
 
 - **What alerts.** Out of the box: Flock cameras, Axon body cams, Meta glasses and My alerts. **Settings > Alert me about** turns every other kind on or off, from ALPR and Ring cameras to AirTags, Samsung, Google and Tile trackers, evil twin APs, hacker hardware and LoRaWAN networks.
-- **Tones.** Siren for Axon body cams, Chirp for Flock and Ping for Meta glasses, Blip for the rest. Every kind can have its own: Siren, Yelp, Chirp, Shutter, Ping, Blip or Silent. In **Alert me about**, **Z** and **C** pick a tone and play it, **P** plays it again, **T** turns the tone of one kind off and **D** restores the defaults. **Alert tones** turns every tone off.
+- **Tones.** Fresh settings use Crow caw for Flock cameras, Siren for Axon body cams, Ping for Meta glasses and Blip for the other kinds. You can also choose Yelp, Chirp, Shutter or Silent. An upgrade keeps your saved choices. To change just one, open **Alert me about**, highlight the kind and use **Z** or **C** to pick and preview its tone. **P** plays it again, **T** mutes that kind and **D** restores all defaults. **Alert tones** turns off Drive Alerts audio.
+- **Recon audio.** The separate Recon screen uses these same Flock and body-camera sound choices and mutes. Other Recon categories use its usual beep. **Settings > Alert sound** controls audio in Recon.
 - **The banner.** A card at the bottom, just above the key hints, for 6 seconds, 10 for a body camera. **Alert position** can put it at the top instead; on the wardrive screen it then sits just under the counters. It never covers the counters, and **OK** still stops the wardrive. **Del** hides it at once; the alert stays in the list and the next new alert still shows. The icon pulses once a second for the first 3 seconds, then stays still. More of the same kind add to the card (×3) instead of replacing it. A more urgent kind takes its place at once; others wait their turn, and several waiting together show as one card, such as "3 new alerts". The wardrive screen counts the alerts, and **A** lists them.
 - **Not too many.** A device alerts once while it is around. Flock and other fixed cameras alert once per drive, however often you pass them; body cameras and other moving devices alert again after they have been gone for 15 minutes (**Alert again (moving devices)**). The log still notes every pass. One camera heard on Wi-Fi and Bluetooth, a Bluetooth device that changes its address, and a Dragon Detector line about a camera the scan just heard are each one alert. Weak hints are saved but do not alert. Most kinds need two sightings first; cameras, Meta glasses, drones, hacker hardware, LoRaWAN networks and My alerts alert at once. A LoRaWAN network alerts once per drive.
 - **Quiet for 10 minutes.** **Q** on the wardrive screen, on the alert list or while a banner shows: no tones and no banners for 10 minutes. Alerts are still listed and logged, and the wardrive screen shows how long is left, such as Q 9m, in place of the alert count. **Q** again ends it.
-- **Calm tones.** No tones in the first minute of a wardrive; those alerts still show and are not sounded later. A Flock camera tone plays at most once a minute, a My alert every 30 seconds, Meta glasses every 2 minutes, and body cameras and other kinds every 5 minutes. More body cameras in between add to the banner without a sound. In a busy town a kind sounds less often: after 5 tones in 10 minutes its gap doubles, up to 4 minutes. Tones are spaced 8 seconds apart, at most 30 an hour. A body camera or My alert sounds even then, up to 6 times an hour each. A flood of new devices of one kind, such as a Flipper sending fake adverts, mutes that kind for 5 minutes; Flock cameras, body cameras, Meta glasses and My alerts are never muted, and a flood of them shows one card such as "30 flock cameras in 1 min". **Tone volume** sets the volume of Drive Alerts and of the Recon beep.
+- **Calm tones.** No tones in the first minute of a wardrive; those alerts still show and are not sounded later. A Flock camera tone plays at most once a minute, a My alert every 30 seconds, Meta glasses every 2 minutes, and body cameras and other kinds every 5 minutes. More body cameras in between add to the banner without a sound. In a busy town a kind sounds less often: after 5 tones in 10 minutes its gap doubles, up to 4 minutes. Tones are spaced 8 seconds apart, at most 30 an hour. A body camera or My alert sounds even then, up to 6 times an hour each. A flood of new devices of one kind, such as a Flipper sending fake adverts, mutes that kind for 5 minutes; Flock cameras, body cameras, Meta glasses and My alerts are never muted, and a flood of them shows one card such as "30 flock cameras in 1 min". **Tone volume** sets the volume in Drive Alerts and Recon.
 - **No alerts for this.** Open an alert from the list and press **N**: that device does not alert again, but it is still logged and uploaded, unlike an ignored network. Its address is kept, or its name when its Bluetooth address keeps changing; then anything with that name stops alerting. A device whose Bluetooth address keeps changing and that has no name, such as most Meta glasses, is silenced for this drive only. **Settings > No alerts for** lists the kept ones.
 - **My alerts.** Up to 8 Wi-Fi or Bluetooth names, patterns or addresses that always alert, whatever kind of device: `veh` catches every name that starts with veh, `*` and `?` match any text, and capitals do not matter.
 - **Dragon Detector.** Plug a [Dragon Detector](https://github.com/valleytechsolutions/dragon-detector) into USB and its alerts join in, graded the same way. Its radar hears what scanning cannot, such as Flock cameras that only send probe requests.

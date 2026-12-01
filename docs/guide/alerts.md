@@ -16,7 +16,7 @@ These are SquachWatch's detection types, with its names and in its order.
 | Kind | What it covers | Drive Alerts default | In Recon |
 | --- | --- | --- | --- |
 | Flock cameras | Flock cameras, batteries and accessories | On | On |
-| Axon body cams | Axon, WatchGuard and Digital Ally body cameras. Some in-car routers too, as weak hints | On | On |
+| Axon body cams | Evidence associated with Axon, WatchGuard and Digital Ally equipment | On | On |
 | Meta glasses | Ray-Ban Meta, Oakley Meta, Snap Spectacles and other camera glasses | On | On |
 | Card skimmers | Serial Bluetooth modules found in card skimmers | Off | On |
 | Raven sensors | Raven gunshot sensors | Off | On |
@@ -52,10 +52,10 @@ Open **Settings > Alert me about**:
 | **T** | Turn the tone of this kind off (the alert still shows) |
 | **D** | Restore the defaults |
 
-The tones are **Siren, Yelp, Chirp, Shutter, Ping, Blip** and **Silent**. By default Axon body cams use Siren, Flock cameras Chirp, Meta glasses Ping, and every other kind Blip.
+Fresh settings use **Crow caw** for Flock cameras, **Siren** for Axon body cams, **Ping** for Meta glasses and **Blip** for the other kinds. You can also choose **Yelp**, **Chirp**, **Shutter** or **Silent**. An upgrade keeps every saved tone, including Chirp. To change just the Flock tone, highlight **Flock cameras** in **Alert me about** and select **Crow caw**.
 
-- **Settings > Alert tones** turns every tone off. Alerts still show on screen.
-- **Settings > Tone volume**: Loud, Medium (default) or Quiet. It also sets the Recon beep.
+- **Settings > Alert tones** turns off Drive Alerts audio. Alerts still show on screen.
+- **Settings > Tone volume** sets the volume in Drive Alerts and Recon. Choose Loud, Medium (default) or Quiet.
 - If no speaker is found, a note says "No speaker found: alerts show on screen only".
 
 ### The banner
@@ -112,7 +112,9 @@ Press **R** on the menu. The first screen shows your radios, how many kinds it w
 
 Each match is graded as a **Weak indicator**, **Medium evidence** or **Strong signature**, and the details show what matched. A device heard at several places you have been, over ten minutes or more, is marked **FOLLOWING**.
 
-On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. **Settings > Alert sound** turns the Recon beep on or off.
+For **Axon body cams** and **Flock cameras**, read the evidence in the details screen. A vendor match can come from a related device, such as a Flock battery. A name alone is a weak hint. The alert does not establish the camera model, whether it is recording, or who is nearby.
+
+On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the Flock and body-camera tones and mutes selected in **Alert me about**. Other categories use the Recon beep. **Settings > Alert sound** turns Recon audio on or off.
 
 Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 

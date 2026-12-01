@@ -53,7 +53,7 @@ PRIORITY = {"flock": 100, "alpr": 100, "axon": 95, "ring": 90, "camera": 90, "gl
             "ibeacon": 10, "listener": 10}
 
 _FAMILY_PRIORITY = {"Flock": 100, "Alpr": 100, "Axon": 95, "Ring": 90, "Camera": 90, "Meta": 90, "Drone": 85,
-                    "Flipper": 75, "Fleet": 50, "Listener": 10, "Fox": 10, "Wifi": 20, "Ble": 20}
+                    "Flipper": 75, "Listener": 10, "Fox": 10, "Wifi": 20, "Ble": 20}
 _TRACKER_FAMILIES = {"Tracker", "SmartTag", "GoogleTag", "Tile", "IBeacon"}
 
 
@@ -65,6 +65,12 @@ def _family_priority(family):
 
 def _contains(haystack, needle):
     return needle.lower() in haystack.lower()
+
+
+# Match the start of a name or model word. "Saxon Speaker" and "Interflock"
+# contain the same letters as camera brands.
+_AXON_WORD = re.compile(r"(?<![a-z0-9])(?:axon|bodyworn)", re.I | re.ASCII)
+_FLOCK_WORD = re.compile(r"(?<![a-z0-9])(?:flock|penguin|pigvision)", re.I | re.ASCII)
 
 
 def safe_text(raw):
@@ -146,10 +152,9 @@ def named(name, base):
     if base == "Ble":
         serial = len(name) == 10 and name.isdigit() and name.isascii()
         fs = 7 <= len(name) <= 15 and name.startswith("FS-") and all(c in "0123456789abcdefABCDEF" for c in name[3:])
-        if fs or serial or _equal_name(name, "FS Ext Battery") or any(
-                _contains(name, word) for word in ("flock", "penguin", "pigvision")):
+        if fs or serial or _equal_name(name, "FS Ext Battery") or _FLOCK_WORD.search(name):
             return ("Flock", LOW, "Flock/battery name match; arbitrary names are unverified")
-        if _contains(name, "axon") or _contains(name, "bodyworn"):
+        if _AXON_WORD.search(name):
             return ("Axon", LOW, "Axon name match; arbitrary names are unverified")
         if _contains(name, "flipper"):
             return ("Flipper", LOW, "Flipper name match; arbitrary names are unverified")
@@ -814,7 +819,7 @@ def _axon_research_prefix(mac):
 
 def _axon_name(raw):
     name = safe_text(raw[:63])
-    return _contains(name, "axon") or _contains(name, "bodyworn") or \
+    return _AXON_WORD.search(name) is not None or \
         any(_named_prefix(name, p) for p in ("AB2", "AB3", "AB4"))
 
 
@@ -874,7 +879,7 @@ _FAMILY_CATEGORY = {"Flock": "flock", "Alpr": "alpr", "Axon": "axon", "IBeacon":
                     "Camera": "camera", "Drone": "drone", "SmartTag": "samsung_tag", "GoogleTag": "google_tag",
                     "Tile": "tile", "Meta": "glasses", "Raven": "raven", "Skimmer": "skimmer",
                     "Pineapple": "hacker", "Pwnagotchi": "hacker", "Nyanbox": "hacker", "Halehound": "hacker",
-                    "Flipper": "hacker", "Biscuit": "hacker", "Fleet": "axon", "Listener": "listener", "Fox": "hacker"}
+                    "Flipper": "hacker", "Biscuit": "hacker", "Listener": "listener", "Fox": "hacker"}
 
 
 def _result(match, drone=None, beacon=None):
@@ -888,8 +893,6 @@ def _result(match, drone=None, beacon=None):
         confidence = LOW
     if category in ("airtag", "ibeacon"):
         vendor = "Apple format"
-    elif family == "Fleet":
-        vendor = evidence[:evidence.find(" OUI")] + " fleet router"
     elif family == "Fox":
         vendor = "Dragon fox test beacon"
     elif "Xuntong" in evidence:
@@ -919,7 +922,7 @@ def _result(match, drone=None, beacon=None):
     out = {"category": category, "label": CATEGORY_LABELS[category], "confidence": confidence,
            "confidence_name": CONFIDENCE_NAMES[confidence], "evidence": evidence, "vendor": vendor[:31],
            "payload_valid": True}
-    if family in ("Fleet", "Fox"):
+    if family == "Fox":
         out["hint_only"] = True
     if drone:
         out["remote_id"] = drone

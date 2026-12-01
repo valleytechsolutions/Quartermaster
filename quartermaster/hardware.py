@@ -6,8 +6,10 @@ that never started cannot work here; unknown adapters still work and show their
 USB product string.
 """
 
+from functools import lru_cache
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import subprocess
@@ -38,6 +40,9 @@ DRIVER_CHIPSETS = {
     "rtw_8822cu": "Realtek RTL8822CU", "rtw_8723du": "Realtek RTL8723DU", "rtw89_8851bu": "Realtek RTL8851BU",
     "rtw89_8852cu": "Realtek RTL8852CU", "rtw89_8922au": "Realtek RTL8922AU",
 }
+RTW89_USB = {"rtl8852au": "rtw89_8852au", "rtl8852cu": "rtw89_8852cu", "rtl8922au": "rtw89_8922au"}
+# The rtw89 backport registers its USB drivers with a _git suffix.
+DRIVER_CHIPSETS.update({name + "_git": DRIVER_CHIPSETS[name] for name in RTW89_USB.values()})
 
 # USB Wi-Fi chips: name, first Linux with a USB driver for it, start of its firmware file name, firmware package.
 CHIPS = {
@@ -111,7 +116,7 @@ CHIP_IDS = {
 USB_CHIPS = {usb_id: chip for chip, ids in CHIP_IDS.items() for usb_id in ids.split()}
 
 # Models whose id reached Linux later than their chip did.
-ID_FIRST = {"37ad:0103": (7, 0)}
+ID_FIRST = {"37ad:0103": (7, 1)}
 
 # Adapters that first show up as a driver disc and need usb-modeswitch to become Wi-Fi adapters.
 DRIVER_DISC = ("0bda:1a2b", "0bda:a192", "0e8d:2870", "148f:2878")
@@ -381,6 +386,7 @@ DISC_PRODUCT = re.compile(r"802\.11|wlan|wi-?fi|wireless|driver|\bdisk\b", re.I)
 
 # Why a Wi-Fi adapter on USB has no network interface.
 SETUP, NO_DRIVER, TOO_NEW, FIRMWARE, POWER, STALLED = "setup", "no driver", "too new", "firmware", "power", "stalled"
+NO_USB_ID, UNKNOWN_DRIVER = "no USB ID", "unknown driver"
 
 # Kernel log lines that mean the adapter or the port did not get enough power.
 POWER_LOG = re.compile(r"failed:-(110|71|108)\b|failed with -110|fail, status: -71|write port txch \d+ failed|"
@@ -432,27 +438,47 @@ def _version(text):
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
-_aliases = {}
+def module_index_state(modules=Path("/lib/modules"), release=None):
+    """depmod replaces these indexes when a driver is installed for the same kernel."""
+    root = Path(modules) / (release or platform.release())
+    files = []
+    for name in ("modules.alias", "modules.builtin.alias", "modules.builtin.modinfo"):
+        path = root / name
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        files.append((path, stat.st_ino, stat.st_mtime_ns, stat.st_size))
+    return tuple(files)
+
+
+@lru_cache(maxsize=4)
+def _usb_aliases(index):
+    table, found = {}, False
+    for path, *_ in index:
+        try:
+            text = path.read_bytes()
+        except OSError:
+            continue
+        if path.name == "modules.builtin.modinfo":
+            # Built-in MODULE_ALIAS records are NUL-delimited module.alias=... entries.
+            entries = ((vendor, product, driver) for driver, vendor, product in re.findall(
+                rb"(?:^|\x00)([\w-]+)\.alias=usb:v([0-9A-F]{4})p([0-9A-F]{4})d", text))
+        else:
+            found = found or path.name == "modules.alias"
+            entries = re.findall(rb"^alias usb:v([0-9A-F]{4})p([0-9A-F]{4})d\S* (\S+)[ \t\r]*$", text, re.M)
+        for vendor, product, driver in entries:
+            driver = driver.decode("ascii", errors="replace")
+            if driver.replace("-", "_") not in NOT_DRIVERS:
+                table.setdefault(vendor.decode().lower() + ":" + product.decode().lower(), driver)
+    # Built-in metadata alone can confirm a match but cannot rule out loadable modules.
+    return table, found
 
 
 def usb_driver(usb_id, modules=Path("/lib/modules"), release=None):
     """The Wi-Fi driver this system has for a USB id, "" when it has none, None when that cannot be told."""
-    release = release or os.uname().release
-    key = (str(modules), release)
-    if key not in _aliases:
-        table, found = {}, False
-        for name in ("modules.alias", "modules.builtin.alias"):
-            try:
-                text = (Path(modules) / release / name).read_text(errors="replace")
-            except OSError:
-                continue
-            found = True
-            for match in re.finditer(r"^alias usb:v([0-9A-F]{4})p([0-9A-F]{4})d\S* (\S+)$", text, re.M):
-                if match.group(3).replace("-", "_") not in NOT_DRIVERS:
-                    table.setdefault("%s:%s" % (match.group(1).lower(), match.group(2).lower()), match.group(3))
-        _aliases[key] = table if found else None
-    table = _aliases[key]
-    return None if table is None else table.get(usb_id, "")
+    table, found = _usb_aliases(module_index_state(modules, release))
+    return table.get(usb_id, "" if found else None)
 
 
 def has_firmware(prefix, firmware=Path("/lib/firmware")):
@@ -518,16 +544,29 @@ def explain(item, modules=Path("/lib/modules"), firmware=Path("/lib/firmware"), 
     chip = CHIPS.get(item.get("chip", ""))
     if item.get("disc"):
         return dict(item, why=SETUP)
-    release = release or os.uname().release
-    driver = usb_driver(item["usb_id"], modules, release)
+    release = release or platform.release()
+    aliases, indexed = _usb_aliases(module_index_state(modules, release))
+    driver = aliases.get(item["usb_id"], "" if indexed else None)
     running = _version(release)
     first = ID_FIRST.get(item["usb_id"]) or (chip[1] if chip is not None else None)
     too_old = first is not None and running is not None and running < first
+    native = RTW89_USB.get(item.get("chip"))
+    rtw89_drivers = (native, native + "_git") if native else ()
+    if native and not item.get("bound") and not driver:
+        needs = "%d.%d" % first if too_old else ""
+        if not indexed:
+            return dict(item, why=UNKNOWN_DRIVER, needs=needs)
+        if (any(name in aliases.values() for name in rtw89_drivers)
+                or any(uid in aliases for uid in CHIP_IDS[item["chip"]].split())):
+            return dict(item, why=NO_USB_ID, needs=needs)
+        return dict(item, why=NO_DRIVER, needs=needs)
     if not item.get("bound") and (driver == "" or driver is None and too_old):
         if too_old or chip is None:
             return dict(item, why=NO_DRIVER, needs="%d.%d" % first if too_old else "")
         return dict(item, why=TOO_NEW)
-    if chip is not None and chip[2] and not has_firmware(chip[2], firmware):
+    # Vendor drivers can embed firmware. Check the rtw89 files only for the rtw89 driver.
+    firmware_applies = not native or any(name in rtw89_drivers for name in (item.get("bound") or [driver]))
+    if firmware_applies and chip is not None and chip[2] and not has_firmware(chip[2], firmware):
         return dict(item, why=FIRMWARE, package="" if package_installed(chip[3], dpkg_info) else chip[3])
     if power_trouble(item["port"], runner, hwmon, item.get("plugged", "")):
         return dict(item, why=POWER)
@@ -539,6 +578,12 @@ def stall_words(item):
     why = item.get("why", STALLED)
     if why == SETUP:
         return "Wi-Fi adapter in setup mode", "It shows as a driver disc. Replug it."
+    if item.get("chip") in RTW89_USB and why in (NO_DRIVER, NO_USB_ID, UNKNOWN_DRIVER):
+        detail = {NO_DRIVER: "No USB driver listed.", NO_USB_ID: "Driver lacks this USB ID.",
+                  UNKNOWN_DRIVER: "Driver index unavailable."}[why]
+        if item.get("needs"):
+            detail += " Mainline since Linux %s." % item["needs"]
+        return item["label"], detail
     if why == NO_DRIVER and item.get("needs"):
         return item["label"], "No driver for it here. It needs Linux %s." % item["needs"]
     if why == NO_DRIVER:

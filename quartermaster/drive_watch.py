@@ -47,9 +47,9 @@ SQUACHWATCH_ORDER = ("flock", "axon", "glasses", "skimmer", "raven", "airtag", "
                      "mine", "listener")
 TYPES = FIRST + tuple(k for k in SQUACHWATCH_ORDER if k not in FIRST)
 RENAMED = {"tracker": ("samsung_tag", "google_tag", "tile")}
-FOLDED = {"fleet": "axon", "burst": "hacker", "fox": "hacker"}
+FOLDED = {"burst": "hacker", "fox": "hacker"}
 DEFAULT_TYPES = ["flock", "axon", "glasses", "mine"]
-DEFAULT_TONES = dict({key: "blip" for key in TYPES}, axon="siren", flock="chirp", glasses="ping")
+DEFAULT_TONES = dict({key: "blip" for key in TYPES}, axon="siren", flock="caw", glasses="ping")
 FIRST_HIT = {"flock", "alpr", "axon", "ring", "camera", "glasses", "drone", "hacker", "lorawan", "mine"}
 FIXED = frozenset({"flock", "alpr", "ring", "camera", "raven", "lorawan"})
 TONE_GAP = {"flock": 60.0, "axon": 300.0, "glasses": 120.0, "mine": 30.0}
@@ -77,6 +77,11 @@ MIN_FREE_BYTES = 32 * 1024 * 1024
 CLASH_KEEP = 120.0
 
 
+def tone_for(cfg, kind):
+    tone = (cfg.get("drive_alert_sounds") or {}).get(kind)
+    return tone if tone in tones.ORDER else DEFAULT_TONES.get(kind, "blip")
+
+
 def same_vendor(one, other):
     """Two addresses from one maker's block, with the locally administered bit set aside: mesh nodes and the
     other band of one box, which SquachWatch never pairs as twins."""
@@ -93,7 +98,7 @@ def _uuid_text(raw):
     return "%s-%s-%s-%s-%s" % (text[:8], text[8:12], text[12:16], text[16:20], text[20:])
 
 
-_OUI_HINT = {prefix: "fleet" if family == "Fleet" else recon._FAMILY_CATEGORY.get(family, "hacker")
+_OUI_HINT = {prefix: recon._FAMILY_CATEGORY.get(family, "hacker")
              for prefix, family, _, _ in VENDOR_PREFIXES}
 for _prefix in recon._FLOCK_OUIS:
     _OUI_HINT.setdefault(_prefix, "flock")
@@ -307,14 +312,12 @@ class DriveWatch:
         hot = set(types) | {"?"} | ({"mine"} if watch else set())
         if hot & set(APPLE):
             hot.add("apple")
-        sounds = dict(DEFAULT_TONES)
-        sounds.update((k, v) for k, v in (cfg.get("drive_alert_sounds") or {}).items() if v in tones.ORDER)
         self.settings = {
             "types": frozenset(types), "hot": frozenset(hot), "burst": "hacker" in types, "watch": watch,
             "tones": cfg.get("drive_alert_tones", True), "volume": cfg.get("drive_alert_volume", "medium"),
             "min": recon.CONFIDENCE_BY_KEY.get(cfg.get("drive_alert_min", "medium"), recon.MEDIUM),
             "again": cfg.get("drive_alert_again", 900), "floor": cfg.get("drive_alert_floor", -100),
-            "sounds": sounds, "mute": frozenset(cfg.get("drive_alert_mute", ())),
+            "sounds": {kind: tone_for(cfg, kind) for kind in TYPES}, "mute": frozenset(cfg.get("drive_alert_mute", ())),
             "skip": (frozenset(e.upper().replace("-", ":") for e in skip if is_mac(e)),
                      frozenset(e.lower() for e in skip if not is_mac(e))),
             "ignore": ignoring(cfg.get("ignore", ()))}

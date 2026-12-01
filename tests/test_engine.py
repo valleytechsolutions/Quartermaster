@@ -326,6 +326,51 @@ def test_fleet_adds_and_drops_adapters_live():
     assert fleet.status() == []
 
 
+@pytest.mark.parametrize("gap", [False, True])
+def test_a_replacement_using_the_same_interface_waits_for_the_old_scan(gap):
+    from quartermaster.wifi import AdapterScanner, WifiFleet
+
+    old = dict(ADAPTERS[0], phy="phy1", label="first radio")
+    new = dict(old, phy="phy2", label="replacement radio")
+    old_started, release_old, received = threading.Event(), threading.Event(), threading.Event()
+    heard, scan_threads = [], []
+
+    class Scanner(AdapterScanner):
+        def scan(self):
+            scan_threads.append(threading.current_thread())
+            if self.adapter["phy"] == "phy1":
+                old_started.set()
+                release_old.wait(5)
+            return [self.adapter["phy"]]
+
+    def sink(networks, adapter):
+        heard.append((networks, adapter["label"]))
+        received.set()
+
+    fleet = WifiFleet([old], sink, interval=60, scanner=Scanner)
+    fleet.start()
+    try:
+        assert old_started.wait(2)
+        original = fleet.scanners[0]
+        if gap:
+            fleet.refresh([])
+            assert fleet.scanners == []
+        fleet.refresh([new])
+        replacement = fleet.scanners[0]
+        assert replacement is not original
+        assert fleet.status()[0]["label"] == new["label"]
+        updated = dict(new, label="updated label", bands=["2.4", "5"])
+        fleet.refresh([updated])
+        assert fleet.scanners == [replacement] and fleet.status()[0]["bands"] == updated["bands"]
+        release_old.set()
+        assert received.wait(2)
+        assert heard == [(["phy2"], "updated label")]
+        assert len(scan_threads) == 2 and scan_threads[0] is scan_threads[1]
+    finally:
+        release_old.set()
+        fleet.stop()
+
+
 def test_an_all_day_drive_makes_room_in_memory_and_still_summarises_every_device(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "MAX_TRACKED", 10)
     clock = [NOW]

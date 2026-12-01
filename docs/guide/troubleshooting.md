@@ -21,6 +21,9 @@ An adapter that is plugged in but has not started after 10 seconds gets a line w
 | Message | What to do |
 | --- | --- |
 | Wi-Fi adapter in setup mode. It shows as a driver disc. Replug it. | Unplug it and plug it in again. See ["Driver CD" adapters](wifi-adapters.md#driver-cd-adapters). |
+| No USB driver listed. | The running kernel's module list has no driver for this Realtek USB family. Check the OS image and running kernel in the [adapter guide](wifi-adapters.md#checking-a-realtek-usb-adapter). |
+| Driver lacks this USB ID. | This Realtek family has a driver, but the installed driver does not list this product ID. Compare the ID from `lsusb` with the guide. |
+| Driver index unavailable. | Quartermaster could not read the installed module list for the running kernel. Check `uname -r` and `/lib/modules/<that release>/modules.alias`. |
 | No driver for it here. It needs Linux X. | This chip needs a newer Linux than the Cardputer has. Use another adapter for now. |
 | This system has no driver for it. | This chip has no driver in this Linux. See [Wi-Fi adapters](wifi-adapters.md). |
 | This model is too new for the driver here. | The chip is supported, but this model came out later than Linux 6.18. |
