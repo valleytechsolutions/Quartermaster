@@ -205,16 +205,32 @@ def test_wardrive_and_recon_never_run_together(tmp_path):
     assert radios.owner() is None
 
 
-def remote_id_beacon(oui, address="60601f000001"):
-    import struct as s
-    basic = bytes([0x02, 0x12]) + b"1581F5FKD229N00A".ljust(20, b"\0") + bytes(3)
-    location = bytes([0x12, 0x20, 0, 20, 0]) + s.pack("<ii", 407000000, -740000000) + s.pack("<HHH", 2200, 2200, 2100) + \
-        bytes(6)
-    pack = bytes([0xF2, 25, 2]) + basic + location
-    body = oui + bytes([0x0D, 7]) + pack
+BASIC_ID = bytes([0x02, 0x12]) + b"1581F5FKD229N00A".ljust(20, b"\0") + bytes(3)
+LOCATION = bytes([0x12, 0x20, 0, 20, 0]) + struct.pack("<ii", 407000000, -740000000) + \
+    struct.pack("<HHH", 2200, 2200, 2100) + bytes(6)
+PACK = bytes([0xF2, 25, 2]) + BASIC_ID + LOCATION
+
+
+def remote_id_beacon(oui, address="60601f000001", extra=b""):
+    body = oui + bytes([0x0D, 7]) + PACK
     mac = bytes.fromhex(address)
-    return b"\x80\x00\x00\x00" + b"\xff" * 6 + mac + mac + b"\x00\x00" + bytes(12) + bytes([0, 0]) + \
+    return b"\x80\x00\x00\x00" + b"\xff" * 6 + mac + mac + b"\x00\x00" + bytes(12) + bytes([0, 0]) + extra + \
         bytes([221, len(body)]) + body
+
+
+def remote_id_nan(address="60601f000002"):
+    """A Remote ID message pack in a Wi-Fi NaN service discovery frame."""
+    info = bytes([7]) + PACK
+    data = bytes((0x88, 0x69, 0x19, 0x9d, 0x92, 9)) + bytes([1, 0, 0x10, len(info)]) + info
+    mac = bytes.fromhex(address)
+    return b"\xd0\x00\x00\x00" + bytes.fromhex("516f9a010000") + mac + bytes.fromhex("506f9a010000") + \
+        b"\x00\x00" + bytes((4, 9, 0x50, 0x6f, 0x9a, 0x13)) + bytes([3]) + struct.pack("<H", len(data)) + data
+
+
+def remote_id_advert(message, counter=1):
+    """One Remote ID message in a Bluetooth 4 legacy advert, service data of FFFA."""
+    data = bytes([0x16, 0xFA, 0xFF, 0x0D, counter]) + message
+    return bytes([len(data)]) + data
 
 
 @pytest.mark.parametrize("oui", [b"\xfa\x0b\xbc", b"\x90\x3a\xe6"])
@@ -231,3 +247,95 @@ def test_an_unknown_vendor_element_is_not_a_drone():
     for oui in (b"\xfa\x0b\xbc", b"\x90\x3a\xe6"):
         result = recon.classify_wifi("AA:BB:CC:00:00:01", frame=remote_id_beacon(oui, "aabbcc000001"))
         assert result["category"] == "drone" and result["remote_id"]["has_location"]
+
+
+def test_a_nan_frame_with_a_remote_id_pack_is_a_drone():
+    result = recon.classify_wifi("60:60:1F:00:00:02", frame=remote_id_nan())
+    assert (result["category"], result["confidence"]) == ("drone", recon.STRONG)
+    assert result["remote_id"]["id"] == "1581F5FKD229N00A" and result["remote_id"]["has_location"]
+
+
+def test_a_drone_s_beacons_as_a_network_do_not_undo_its_remote_id(tmp_path):
+    r = make(tmp_path)
+    r.start()
+    frame = {"bssid": "60:60:1F:00:00:01", "ssid": "", "rssi": -60, "channel": 6, "frequency": 2437,
+             "frame": remote_id_beacon(b"\xfa\x0b\xbc"), "hopping": False}
+    for _ in range(3):
+        r.observe("wifi", frame)
+        r.observe("wifi", wifi("60:60:1F:00:00:01", "DJI-Mini-1A", -61))
+    device = r.device("wifi", "60:60:1F:00:00:01")
+    assert (device["category"], device["confidence"]) == ("drone", recon.STRONG)
+    assert device["remote_id"]["id"] == "1581F5FKD229N00A" and device["name"] == "DJI-Mini-1A"
+    assert len(r.alerts) == 1
+    r.stop()
+    lines = [json.loads(line) for line in r.log_path.read_text().splitlines()]
+    assert len(lines) == 1 and lines[0]["remote_id"]["id"] == "1581F5FKD229N00A"
+
+
+def test_a_bluetooth_drone_keeps_its_id_and_position_as_its_messages_take_turns(tmp_path):
+    from types import SimpleNamespace
+    from quartermaster.ui.recon_screens import ReconDetail
+    clock = [NOW]
+    r = make(tmp_path, clock=lambda: clock[0])
+    r.start()
+    address = "D4:11:22:33:44:55"
+    for second, message in enumerate((BASIC_ID, LOCATION, BASIC_ID, LOCATION)):
+        clock[0] = NOW + second * 20
+        r.observe("ble", {"address": address, "address_type": 1, "rssi": -60, "raw_ad": remote_id_advert(message)})
+        rid = r.device("ble", address)["remote_id"]
+        assert rid["id"] == "1581F5FKD229N00A" and (second == 0 or rid["has_location"])
+    rows = ReconDetail("ble", address).rows(SimpleNamespace(recon=r, gps=FakeGPS(FIX)))
+    labels = [row[0] for row in rows]
+    assert "Drone ID" in labels and "Aircraft" in labels
+    r.stop()
+    lines = [json.loads(line) for line in r.log_path.read_text().splitlines()]
+    assert len(lines) == 2 and lines[-1]["remote_id"]["id"] == "1581F5FKD229N00A"
+    assert round(lines[-1]["remote_id"]["latitude"], 3) == 40.7
+
+
+def test_recon_s_classify_cache_and_count_of_devices_heard_stay_bounded(tmp_path):
+    r = make(tmp_path)
+    for i in range(8100):
+        r.classify("wifi", wifi("AC:84:C6:%02X:%02X:%02X" % (i >> 16, i >> 8 & 255, i & 255)))
+    assert len(r._cache) <= 8001
+    r._seen = set(range(50000))
+    r.observe("wifi", wifi("AC:84:C6:FF:FF:FF"))
+    assert len(r._seen) == 50000 and r.totals["wifi"] == 0
+    r._seen = set()
+    r.observe("wifi", wifi("AC:84:C6:FF:FF:FF"))
+    r.observe("wifi", wifi("AC:84:C6:FF:FF:FF"))
+    assert r.totals["wifi"] == 1 and all(isinstance(key, int) for key in r._seen)
+
+
+def test_the_device_list_shares_the_signal_history_and_one_device_copies_it(tmp_path):
+    r = make(tmp_path)
+    r.start()
+    r.observe("wifi", wifi("00:25:DF:11:22:33", "", -48))
+    held = r.devices[("wifi", "00:25:DF:11:22:33")]["rssi_history"]
+    assert r.device_list()[0]["rssi_history"] is held
+    copied = r.device("wifi", "00:25:DF:11:22:33")["rssi_history"]
+    assert copied == list(held) and copied is not held
+    r.stop()
+
+
+@pytest.mark.parametrize("address,category", [
+    ("82:6B:F2:00:00:01", "flock"), ("02:C0:CA:00:00:01", "hacker"), ("02:13:37:40:E9:B5", "hacker"),
+    ("00:13:37:40:E9:B5", None), ("02:13:38:00:00:01", None), ("83:6B:F2:00:00:01", None),
+])
+def test_the_local_address_research_patterns_are_weak_hints(address, category):
+    result = recon.classify_wifi(address, "")
+    assert (result["category"], result["confidence"]) == (category, recon.LOW if category else recon.NONE)
+    assert recon.classify_ble(address, 1, recon.advertisement_from_properties(name="x"))["category"] is None
+
+
+def test_randomized_addresses_are_never_flagged_by_their_local_bit():
+    import random
+    rnd = random.Random(3)
+    flagged = []
+    for _ in range(20000):
+        octets = [rnd.randrange(256) for _ in range(6)]
+        octets[0] = octets[0] & 0xFC | 2
+        address = ":".join("%02X" % o for o in octets)
+        if recon.classify_wifi(address, "")["category"] is not None:
+            flagged.append(address)
+    assert flagged == []

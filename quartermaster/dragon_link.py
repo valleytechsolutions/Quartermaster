@@ -25,19 +25,24 @@ TITLES = {"Flock": "flock", "Body cameras": "axon", "Camera glasses": "glasses",
           "Dragon fox": "hacker", "WATCH LIST HIT": "mine"}
 INCIDENTS = {"Disconnect burst": "deauth", "SSID conflict": "eviltwin", "BLE advert burst": "burst"}
 _ALERT = re.compile(r"ALERT (?P<title>[^:]+): (?:(?P<name>.*?) / )?(?P<rssi>-?[0-9]+) dBm / (?P<evidence>.*)")
-_GRADE = re.compile(r"\(\s*\"\w+\",\s*(LOW|MEDIUM|STRONG),\s*\"([^\"\n]+)\"\s*\)")
+_GRADE = re.compile(r"\(\s*(?:\"\w+\"|_[A-Z_]+),\s*((?:LOW|MEDIUM|STRONG)(?: if [^,()]+ else (?:LOW|MEDIUM|STRONG))?),"
+                    r"\s*((?:\"[^\"\n]*\"\s*)+)\)")
+_LEVEL = re.compile(r"\b(?:LOW|MEDIUM|STRONG)\b")
+_PIECE = re.compile(r"\"([^\"\n]*)\"")
 _grades = None
 
 
 def grades():
-    """{evidence text: grade} for every fixed evidence text Recon gives."""
+    """{evidence text: grade} for every evidence text Recon gives. Where Recon's grade depends on more than the text,
+    the weaker one."""
     global _grades
     if _grades is None:
         found = {evidence: recon._CONF[grade] for _, _, grade, evidence in VENDOR_PREFIXES}
         try:
             source = Path(recon.__file__).read_text(encoding="utf-8")
-            found.update((evidence, getattr(recon, grade)) for grade, evidence in _GRADE.findall(source))
-        except OSError:
+            for grade, evidence in _GRADE.findall(source):
+                found["".join(_PIECE.findall(evidence))] = min(getattr(recon, level) for level in _LEVEL.findall(grade))
+        except (OSError, ValueError):
             pass
         _grades = found
     return _grades

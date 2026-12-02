@@ -169,9 +169,10 @@ class AircraftList(Screen, ListMixin):
         self.viewer = app.sky_open()
 
     def hints(self, app):
-        saving = self.viewer.capture is not None
-        return [("OK", "Details"), ("S", "End capture" if saving else "Save capture"), ("Tab", "Sort"),
-                ("L", "Captures"), ("Esc", "Back")]
+        save = ("S", "End capture" if self.viewer.capture is not None else "Save capture")
+        if self.chosen is None:
+            return [save, ("L", "Captures"), ("Esc", "Back")]
+        return [("OK", "Details"), save, ("Tab", "Sort"), ("L", "Captures"), ("Esc", "Back")]
 
     def rows(self, app):
         """The aircraft in view, with the one chosen kept under the cursor as the list changes order."""

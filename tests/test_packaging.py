@@ -162,3 +162,5 @@ def test_the_package_passes_the_store_checks(tmp_path):
     subprocess.run(["dpkg-deb", "-x", str(deb), str(unpacked)], check=True)
     app_dir = unpacked / "usr/share/APPLaunch/apps/quartermaster"
     subprocess.run([sys.executable, "-c", "from quartermaster.ui.app import App"], cwd=app_dir, check=True)
+    subprocess.run([sys.executable, "-c", "from quartermaster import dragon_link, recon; assert dragon_link.grades()["
+                    "'Axon / AB2 / AB3 / AB4 advertised name match'] == recon.LOW"], cwd=app_dir, check=True)

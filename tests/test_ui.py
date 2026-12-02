@@ -10,8 +10,8 @@ import time
 from PIL import ImageChops
 import pytest
 
-from quartermaster import (accounts, config, drive_watch, flasher, hardware, nodes, radios, recon, updates_check,
-                           uploads)
+from quartermaster import (accounts, config, drive_watch, flasher, hardware, nodes, radios, recon, tones,
+                           updates_check, uploads)
 from quartermaster.engine import Wardrive
 from quartermaster.nodes import NOT_PLUGGED, UNPLUGGED
 from quartermaster.recon_engine import Recon
@@ -225,6 +225,83 @@ def test_recon_offers_details_only_once_it_lists_a_device(tmp_path, drawn):
     assert isinstance(app.screen, recon_screens.ReconDetail)
     press(app, "ESC", "SPACE")
     assert not app.recon_running and app.screen.hints(app) == [("Space", "Start"), ("T", "Watch list"), ("Esc", "Menu")]
+
+
+def recon_wifi(bssid, ssid="", rssi=-60):
+    return {"bssid": bssid, "ssid": ssid, "rssi": rssi, "channel": 6, "frequency": 2437, "security": "WPA2",
+            "band": "2.4"}
+
+
+def test_the_recon_cursor_stays_on_its_device_as_the_list_sorts_again(tmp_path, monkeypatch):
+    from quartermaster.ui.keys import Key
+    app = make_app(tmp_path)
+    press(app, "R", "SPACE", "S")
+    assert app.recon_running and recon_screens.Recon.SORTS[app.screen.sort] == "signal"
+    r = app.recon
+    r.observe("wifi", recon_wifi("00:25:DF:11:22:33", "", -50))
+    r.observe("wifi", recon_wifi("B4:1E:52:00:00:01", "Flock-1", -60))
+    app.compose()
+    assert app.screen.index == 0
+    r.observe("wifi", recon_wifi("00:25:DF:11:22:33", "", -80))
+    app.compose()
+    assert r.device_list(False, "signal")[app.screen.index]["address"] == "00:25:DF:11:22:33"
+    listed = []
+    monkeypatch.setattr(r, "device_list", lambda *args: listed.append(args) or [])
+    for name in ("DOWN", "UP"):
+        app.screen.handle(Key(name), app)
+    assert listed == []
+    app.screen.handle(Key("ENTER"), app)
+    assert isinstance(app.screen, recon_screens.ReconDetail) and app.screen.key == ("wifi", "00:25:DF:11:22:33")
+    app.stop_recon()
+
+
+def test_ok_starts_recon_from_its_start_screen_and_never_stops_it(tmp_path):
+    app = make_app(tmp_path)
+    press(app, "R", "ENTER")
+    assert app.recon_running and isinstance(app.screen, recon_screens.Recon)
+    press(app, "ENTER")
+    assert app.recon_running
+    press(app, "SPACE")
+    assert not app.recon_running
+
+
+def test_the_drive_alerts_cursor_stays_on_its_alert_as_new_ones_come_in(tmp_path):
+    app = make_app(tmp_path)
+    press(app, "W", "A")
+    watch = app.drive.watch
+    for last in (1, 2):
+        watch.offer_wifi([recon_wifi("B4:1E:52:00:00:%02X" % last, "Flock-%d" % last)])
+        assert watch.idle()
+    press(app, "DOWN")
+    chosen = app.screen.alerts(app)[app.screen.index]
+    assert chosen["address"] == "B4:1E:52:00:00:01"
+    watch.offer_wifi([recon_wifi("B4:1E:52:00:00:03", "Flock-3")])
+    assert watch.idle()
+    app.compose()
+    assert app.screen.alerts(app)[app.screen.index] is chosen and app.screen.index == 2
+    press(app, "ENTER", "N")
+    assert app.screen.shown is chosen and app.cfg["drive_alert_skip"] == ["B4:1E:52:00:00:01"]
+    app.stop_wardrive()
+
+
+def test_holding_a_tone_key_on_alert_me_about_changes_the_tone_once_and_esc_is_offered(tmp_path, monkeypatch):
+    from quartermaster.ui.keys import Key
+    app = make_app(tmp_path)
+    played = []
+    monkeypatch.setattr(app, "preview", played.append)
+    app.push(recon_screens.AlertTypes())
+    order = tones.ORDER
+    after = order[(order.index(drive_watch.tone_for(app.cfg, "flock")) + 1) % len(order)]
+    app.keyboard.queue.extend([Key("RIGHT")] + [Key("RIGHT", repeat=True)] * 6)
+    press(app)
+    assert played == [after] and drive_watch.tone_for(app.cfg, "flock") == after
+    hints = app.screen.hints(app)
+    assert hints[-1] == ("Esc", "Back")
+    canvas, x = gfx.Canvas(), 4
+    for key, label in hints:
+        assert x <= gfx.W - 36, key
+        x += canvas.keycap(x, 0, key, label)
+    assert x - 8 <= gfx.W - 4
 
 
 def test_the_logs_list_keeps_its_place_as_logs_go_and_keeps_the_one_being_recorded(tmp_path):

@@ -117,6 +117,16 @@ def test_pi_hardware_choices_and_gps_help(app, drawn):
     assert "2.4 / 5 GHz" in screen_text(app, drawn)
 
 
+def test_hat_ok_starts_recon_from_its_start_screen(app):
+    app.open("Recon")
+    assert isinstance(app.screen, recon_screens.Recon) and not app.recon_running
+    press(app, "ENTER")
+    assert app.recon_running
+    press(app, "ENTER")
+    assert app.recon_running
+    app.stop_recon()
+
+
 def test_hat_can_pan_the_entire_detail_view(app):
     press(app, "H", "TAB", "ENTER")
     assert app.square.mode == "pan"

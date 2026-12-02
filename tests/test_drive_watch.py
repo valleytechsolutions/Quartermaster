@@ -473,6 +473,40 @@ def test_a_dragon_detector_parked_by_one_flock_alerts_once(tmp_path):
     assert len(nameless.alert_list()) == 1 and len(nameless.player.calls) == 1
 
 
+def test_a_weak_dragon_detector_match_stays_weak_and_sounds_no_siren(tmp_path):
+    w = watch(tmp_path, drive_alert_types=["axon", "flock"])
+    for line in ("ALERT Body cameras: AB3 Cam / -60 dBm / Axon / AB2 / AB3 / AB4 advertised name match",
+                 "ALERT Body cameras: -60 dBm / SquachWatch Axon address match; shared radio vendor",
+                 "ALERT Body cameras: -60 dBm / AXEOFF UUID/address match; custom UUID or random address",
+                 "ALERT Flock: -60 dBm / Second-hand: a frame addressed to a Flock-prefix device; shared vendor "
+                 "possible"):
+        alert = dragon_link.parse(line)
+        assert alert["confidence"] == recon.LOW, line
+        w.offer_external(alert)
+        w.drain()
+    assert w.alert_list() == [] and w.player.calls == []
+
+
+def test_every_evidence_text_recon_gives_gets_the_grade_recon_gives_it():
+    import ast
+    from pathlib import Path
+    levels = ("NONE", "LOW", "MEDIUM", "STRONG")
+    found = {}
+    for node in ast.walk(ast.parse(Path(recon.__file__).read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Tuple) and len(node.elts) == 3 and isinstance(node.elts[2], ast.Constant) and \
+                isinstance(node.elts[2].value, str):
+            named = tuple(n.id for n in ast.walk(node.elts[1]) if isinstance(n, ast.Name) and n.id in levels)
+            if named and "NONE" not in named:
+                found.setdefault(node.elts[2].value, set()).add(named)
+    assert len(found) > 70
+    grades = dragon_link.grades()
+    for text, ways in found.items():
+        assert len(ways) == 1, text
+        assert grades.get(text) == min(getattr(recon, name) for name in next(iter(ways))), text
+    for _, _, grade, evidence in VENDOR_PREFIXES:
+        assert grades[evidence] == recon._CONF[grade] or evidence in found, evidence
+
+
 def test_dragon_detector_lines_are_read_and_graded():
     alert = dragon_link.parse("ALERT Camera glasses: Ray-Ban / Meta / -55 dBm / Meta/Luxottica + Meta service "
                               "composite; recording unknown")
@@ -1320,3 +1354,54 @@ def test_more_body_cams_within_five_minutes_only_add_to_the_count(tmp_path):
     w.offer_ble(dict(AXON_BLE, address="11:22:33:44:59:03", address_type=0))
     w.drain()
     assert w.banner()["category"] == "axon"
+
+
+def test_a_bluetooth_drone_alert_and_log_keep_its_id_and_position(tmp_path):
+    from types import SimpleNamespace
+    from quartermaster.ui import recon_screens
+    from tests.test_recon import BASIC_ID, LOCATION, remote_id_advert
+    clock = Clock()
+    w = watch(tmp_path, clock, drive_alert_types=["drone"])
+    drone = {"address": "D4:11:22:33:44:55", "address_type": 1, "rssi": -70}
+    for message, rssi in ((BASIC_ID, -70), (LOCATION, -64), (BASIC_ID, -62), (LOCATION, -60)):
+        w.offer_ble(dict(drone, rssi=rssi, raw_ad=remote_id_advert(message)))
+        w.drain()
+        clock.advance(31)
+    shown = w.alert_list()
+    assert len(shown) == 1 and shown[0]["remote_id"]["id"] == "1581F5FKD229N00A"
+    assert round(shown[0]["remote_id"]["latitude"], 3) == 40.7
+    labels = [row[0] for row in recon_screens.DriveAlertDetail(shown[0]).rows(SimpleNamespace(gps=Gps(FIX)))]
+    assert "Drone ID" in labels and "Aircraft" in labels and labels[-1] == ""
+    w.stop()
+    rows = [json.loads(line) for line in w.log_path.read_text().splitlines()]
+    assert len(rows) == 4 and rows[0]["remote_id"]["id"] == "1581F5FKD229N00A"
+    assert all(row["remote_id"]["id"] == "1581F5FKD229N00A" and row["remote_id"]["has_location"] for row in rows[1:])
+
+
+def test_the_drive_alerts_log_takes_its_time_from_the_gps_once_it_has_told_it(tmp_path):
+    from datetime import datetime, timezone
+    told = datetime(2026, 3, 4, 5, 6, 7, tzinfo=timezone.utc).timestamp()
+    for at, said in enumerate(("2026-03-04T05:06:07Z", "2026-03-04T05:06:07.000Z", "2026-03-04T05:06:07+00:00")):
+        clock = Clock()
+        w = DriveWatch({}, Gps(FIX, said=(said, time.monotonic() - 600)), tmp_path / str(at), player=Player(),
+                       clock=clock, monotonic=clock, threads=False)
+        w.start(clock())
+        assert w.log_path.name.startswith("drive_20260304-0516")
+        w.offer_wifi([wifi("B4:1E:52:00:00:01", "Flock-1A", -50)])
+        w.drain()
+        assert w.alert_list()[0]["time"] == clock()
+        w.stop()
+        rows = [json.loads(line) for line in w.log_path.read_text().splitlines()]
+        assert len(rows) == 1 and abs(rows[0]["time"] - (told + 600)) < 5
+
+    class Bare:
+        def snapshot(self):
+            return dict(FIX)
+    clock = Clock()
+    w = DriveWatch({}, Bare(), tmp_path / "bare", player=Player(), clock=clock, monotonic=clock, threads=False)
+    w.start(NOW)
+    w.offer_wifi([wifi("B4:1E:52:00:00:01", "Flock-1A", -50)])
+    w.drain()
+    w.stop()
+    assert w.log_path.name == "drive_%s.jsonl" % time.strftime("%Y%m%d-%H%M%S", time.gmtime(NOW))
+    assert json.loads(w.log_path.read_text())["time"] == clock()

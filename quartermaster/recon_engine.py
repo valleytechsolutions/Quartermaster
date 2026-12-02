@@ -255,13 +255,13 @@ class Recon:
             self._stop.wait(BLE_INTERVAL)
 
     def classify(self, transport, item):
+        if len(self._cache) > 8000:
+            self._cache.clear()
         if transport == "wifi":
             frame = item.get("frame")
             if frame:
                 key = ("frame", item["bssid"], zlib.crc32(bytes(frame[:64])), bool(item.get("hopping")))
                 if key not in self._cache:
-                    if len(self._cache) > 8000:
-                        self._cache.clear()
                     self._cache[key] = recon.classify_wifi(item["bssid"], frame=bytes(frame),
                                                            hopping=bool(item.get("hopping")))
                 return self._cache[key]
@@ -273,8 +273,6 @@ class Recon:
             item.get("name"), item.get("uuids", ()), item.get("manufacturer"), item.get("service_data"))
         key = ("ble", item["address"], item.get("address_type", 1), ad)
         if key not in self._cache:
-            if len(self._cache) > 8000:
-                self._cache.clear()
             self._cache[key] = recon.classify_ble(item["address"], item.get("address_type", 1), ad)
         return self._cache[key]
 
@@ -284,8 +282,9 @@ class Recon:
         now = self.clock() if now is None else now
         address = item["bssid"] if transport == "wifi" else item["address"]
         result = self.classify(transport, item)
-        known = self.devices.get((transport, address)) if partial else None
-        if known is not None and known.get("result", result)["confidence"] > result["confidence"]:
+        known = self.devices.get((transport, address)) if partial or transport == "wifi" else None
+        if known is not None and known.get("result", result)["confidence"] > result["confidence"] and \
+                (partial or known.get("remote_id") and not item.get("frame")):
             result = known["result"]
         category = result.get("category")
         shown = bool(category) and self.enabled(category) and result["confidence"] >= self.display_min()
@@ -296,8 +295,9 @@ class Recon:
         followed = False
         with self.lock:
             self.counters["observations"] += 1
-            if key not in self._seen and len(self._seen) < 200000:
-                self._seen.add(key)
+            seen = hash(key)
+            if seen not in self._seen and len(self._seen) < 50000:
+                self._seen.add(seen)
                 self.totals[transport] += 1
             device = self.devices.get(key)
             if device is None:
@@ -312,8 +312,11 @@ class Recon:
             device["last_seen"] = now
             device["rssi"] = rssi
             device["rssi_history"].append((now, rssi))
-            device["name"] = item.get("ssid") if transport == "wifi" else (
-                item.get("name") or result.get("name", "") or (device.get("name", "") if partial else ""))
+            if transport == "wifi":
+                device["name"] = item.get("ssid") or (device.get("name", "") if item.get("frame") else "")
+            else:
+                device["name"] = item.get("name") or result.get("name", "") or (
+                    device.get("name", "") if partial else "")
             device["result"] = result
             for field in ("channel", "frequency", "security", "band", "address_type"):
                 if item.get(field) not in (None, ""):
@@ -322,9 +325,11 @@ class Recon:
                                                                      result["confidence"] if shown else 0)
             device["category"] = category if shown else None
             device["confidence"] = result["confidence"] if shown else 0
-            for field in ("label", "evidence", "vendor", "remote_id", "beacon"):
+            for field in ("label", "evidence", "vendor", "beacon"):
                 if result.get(field):
                     device[field] = result[field]
+            if result.get("remote_id"):
+                device["remote_id"] = recon._merge_drone(device.get("remote_id"), result["remote_id"])
             if isinstance(rssi, (int, float)) and (device["best_rssi"] is None or rssi >= device["best_rssi"]):
                 device["best_rssi"] = rssi
                 if gps.get("valid"):
@@ -362,9 +367,10 @@ class Recon:
                 for field in ("channel", "frequency", "security", "address_type"):
                     if field in device:
                         record[field] = device[field]
-                for field in ("remote_id", "beacon"):
-                    if result.get(field):
-                        record[field] = result[field]
+                if result.get("remote_id"):
+                    record["remote_id"] = device["remote_id"]
+                if result.get("beacon"):
+                    record["beacon"] = result["beacon"]
                 self._write(record)
         if alert and self.cfg.get("recon_sound", True):
             volume = self.cfg.get("drive_alert_volume", "medium")
@@ -410,8 +416,7 @@ class Recon:
 
     def device_list(self, show_all=False, sort="threat"):
         with self.lock:
-            items = [dict(d, rssi_history=list(d["rssi_history"])) for d in self.devices.values()
-                     if show_all or d.get("category")]
+            items = [dict(d) for d in self.devices.values() if show_all or d.get("category")]
         now = self.clock()
         if sort == "signal":
             items.sort(key=lambda d: d.get("rssi") if d.get("rssi") is not None else -999, reverse=True)

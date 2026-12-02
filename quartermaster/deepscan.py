@@ -665,7 +665,7 @@ class DeepScan:
             if self.plan is not None:
                 self.plan.heard(payload.get("channels", {}))
             return
-        if kind == "frame":
+        if kind == "frame" and payload.get("rule") != "drone":
             self.counts["flock"] += 1
         elif kind == "deauth":
             self.counts["deauth"] += 1

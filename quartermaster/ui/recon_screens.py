@@ -62,6 +62,7 @@ class Recon(Screen, ListMixin):
         self.show_all = False
         self.sort = 0
         self.listed = False
+        self.chosen, self.devices = None, []
 
     def hints(self, app):
         if app.recon_running:
@@ -74,6 +75,7 @@ class Recon(Screen, ListMixin):
         if app.recon_running:
             self.live(c, app)
         else:
+            self.chosen, self.devices = None, []
             self.ready(c, app)
 
     def ready(self, c, app):
@@ -125,7 +127,7 @@ class Recon(Screen, ListMixin):
         if errors:
             c.text((8, y), errors[0], font("ui", 8), AMBER, width=W - 16)
             y += 11
-        devices = r.device_list(self.show_all, self.SORTS[self.sort])
+        devices = self.devices = r.device_list(self.show_all, self.SORTS[self.sort])
         self.listed = bool(devices)
         if not devices:
             c.text_center(W // 2, y + 16, "Nothing flagged nearby" if not self.show_all else "No devices heard yet",
@@ -139,7 +141,7 @@ class Recon(Screen, ListMixin):
                 c.text_center(W // 2, y + 45, said % heard, font("ui", 8), FAINT)
             return
         visible = self.VISIBLE = max(1, (CONTENT_BOTTOM - y) // 16)
-        self.clamp(len(devices), visible)
+        self.keep(devices, visible)
         now = r.clock()
         for row, device in enumerate(devices[self.top:self.top + visible]):
             yy = y + row * 16
@@ -166,28 +168,40 @@ class Recon(Screen, ListMixin):
             c.text_right(W - 12, yy + 3, ago(now - device["last_seen"]), font("mono", 8), MUTED)
         self.scrollbar(c, len(devices), visible, y0=y)
 
+    def keep(self, devices, visible):
+        """The cursor stays on the device it was on as the list changes order."""
+        if self.chosen is not None:
+            self.index = next((i for i, d in enumerate(devices) if (d["transport"], d["address"]) == self.chosen),
+                              self.index)
+        self.clamp(len(devices), visible)
+        self.chosen = (devices[self.index]["transport"], devices[self.index]["address"]) if devices else None
+
     def handle(self, key, app):
-        r = app.recon
         running = app.recon_running
-        devices = r.device_list(self.show_all, self.SORTS[self.sort]) if running else []
-        if key == "SPACE":
+        devices = self.devices if running else []
+        if key == "SPACE" or key == "ENTER" and not running:
             app.toggle_recon()
         elif running and self.move(key, len(devices), self.VISIBLE):
-            pass
+            self.chosen = (devices[self.index]["transport"], devices[self.index]["address"])
         elif key == "ENTER" and devices:
             device = devices[min(self.index, len(devices) - 1)]
             app.push(ReconDetail(device["transport"], device["address"]))
         elif key == "A" and running:
             self.show_all = not self.show_all
-            self.index = self.top = 0
+            self.relist(app)
         elif key == "S" and running:
             self.sort = (self.sort + 1) % len(self.SORTS)
-            self.index = self.top = 0
+            self.relist(app)
         elif key == "T" and not running:
             app.push(Categories())
         else:
             return super().handle(key, app)
         return True
+
+    def relist(self, app):
+        self.index = self.top = 0
+        self.chosen = None
+        self.devices = app.recon.device_list(self.show_all, self.SORTS[self.sort])
 
 
 class ReconDetail(Details):
@@ -462,7 +476,7 @@ class AlertTypes(Screen, ListMixin):
         self.index = self.top = 0
 
     def hints(self, app):
-        return [("OK", "On / off"), ("Z/C", "Tone"), ("T", "Mute"), ("P", "Play"), ("D", "Defaults")]
+        return [("OK", "On / off"), ("Z/C", "Tone"), ("T", "Mute"), ("P", "Play"), ("D", "Defaults"), ("Esc", "Back")]
 
     def render(self, c, app):
         enabled = set(app.cfg.get("drive_alert_types", drive_watch.DEFAULT_TYPES))
@@ -496,6 +510,8 @@ class AlertTypes(Screen, ListMixin):
         if key in ("ENTER", "SPACE"):
             app.change("drive_alert_types", [k for k in drive_watch.TYPES if (k in enabled) != (k == chosen)])
         elif key.name in ("LEFT", "RIGHT"):
+            if key.repeat:
+                return True
             order = tones.ORDER
             current = tone_of(app, chosen)
             step = -1 if key.name == "LEFT" else 1
@@ -676,6 +692,7 @@ class DriveAlerts(Screen, ListMixin):
 
     def __init__(self):
         self.index = self.top = 0
+        self.chosen = None
 
     @staticmethod
     def alerts(app):
@@ -693,7 +710,7 @@ class DriveAlerts(Screen, ListMixin):
         if not alerts:
             empty_state(c, "alert", "No alerts yet", "Alerts of this wardrive are listed here, newest first.")
             return
-        self.clamp(len(alerts), self.VISIBLE)
+        self.keep(alerts)
         for row, shown in enumerate(alerts[self.top:self.top + self.VISIBLE]):
             y = TOP + row * 16
             if self.top + row == self.index:
@@ -710,9 +727,18 @@ class DriveAlerts(Screen, ListMixin):
                              rssi_color(shown.get("rssi")))
         self.scrollbar(c, len(alerts), self.VISIBLE)
 
+    def keep(self, alerts):
+        """The cursor stays on the alert it was on as new alerts come in above it."""
+        if self.chosen is not None:
+            self.index = next((i for i, shown in enumerate(alerts) if shown is self.chosen), self.index)
+        self.clamp(len(alerts), self.VISIBLE)
+        self.chosen = alerts[self.index] if alerts else None
+
     def handle(self, key, app):
         alerts = self.alerts(app)
+        self.keep(alerts)
         if self.move(key, len(alerts), self.VISIBLE):
+            self.chosen = alerts[self.index]
             return True
         if key == "ENTER" and alerts:
             app.push(DriveAlertDetail(alerts[min(self.index, len(alerts) - 1)]))
@@ -769,5 +795,7 @@ class DriveAlertDetail(Details):
             rows.append(("You were at", "%.5f, %.5f" % (receiver["latitude"], receiver["longitude"])))
         if shown.get("source") == "dragon":
             rows.append(("From", "Dragon Detector on USB"))
+        if shown.get("remote_id"):
+            rows += ReconDetail.drone_rows(app, shown["remote_id"])
         rows.append(("", "A match is broadcast evidence, not proof of recording, intent or ownership.", FAINT))
         return rows

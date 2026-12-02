@@ -91,6 +91,23 @@ def test_the_hardware_screen_opens_the_viewer_only_when_the_stick_can_listen(tmp
         ready.view_rtl.close()
 
 
+def test_an_empty_aircraft_list_offers_only_the_keys_that_do_something(app, drawn):
+    open_viewer(app)
+    text = screen_text(app, drawn)
+    assert app.screen.hints(app) == [("S", "Save capture"), ("L", "Captures"), ("Esc", "Back")]
+    if app.square:
+        assert "K2 back · K3 actions" in text and "OK details" not in text
+        press(app, "TAB")
+        assert [label for label, _ in app.square.actions][:2] == ["Save capture", "Captures"]
+        press(app, "ESC")
+    else:
+        assert "Details" not in text and "Sort" not in text
+    sky_hears(app, plane("4840d6", FIX["latitude"] + 0.3, FIX["longitude"], flight="KLM1023"))
+    text = screen_text(app, drawn)
+    assert app.screen.hints(app)[0] == ("OK", "Details") and ("Tab", "Sort") in app.screen.hints(app)
+    assert "OK details · K3 actions" in text if app.square else "Details" in text
+
+
 def test_the_viewer_lists_aircraft_and_shows_one_with_its_route(app, drawn):
     open_viewer(app)
     assert len(app.view_rtl.started) == 1

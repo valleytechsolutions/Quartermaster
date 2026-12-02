@@ -510,7 +510,7 @@ class SquareUI:
             foot = "OK check · K2 back"
         elif isinstance(screen, sky_screens.AircraftList):
             self.aircraft(c, app, screen)
-            foot = "OK details · K3 actions"
+            foot = "OK details · K3 actions" if screen.chosen is not None else "K2 back · K3 actions"
         elif isinstance(screen, sky_screens.AircraftRoute):
             foot = self.route(c, app, screen)
         elif isinstance(screen, sky_screens.AircraftDetail):

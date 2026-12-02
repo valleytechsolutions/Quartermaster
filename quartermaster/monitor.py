@@ -3,7 +3,8 @@
 It runs in a process of its own, so reading frames never holds up the screen or the managed scans. Beacons and
 probe responses become network records shaped exactly like the ones `iw` scans give, so the wardrive logs them the
 same way. Probe requests, data frames and disconnect frames only get quick byte checks here; the few that may be a
-Flock camera go to the main process with their bytes for Recon's classifier.
+Flock camera, and the beacons and NaN frames that carry a drone's Remote ID, go to the main process with their bytes
+for Recon's classifier.
 
 The Flock rules follow flock-you by colonelpanichacks (MIT), with community research by @NitekryDPaul and
 DeFlockJoplin. The disconnect flood counter is ported from SquachWatch-CYD (GPL-3.0).
@@ -22,6 +23,9 @@ FLOCK_OUIS = frozenset((
 ESPRESSIF_LEFT_OUT = frozenset((0x3c71bf, 0x4827ea, 0xa4cf12))
 RSSI_FLOOR = -95
 FRAME_BYTES = 512
+DRONE_BYTES = 1024
+REMOTE_ID_OUIS = (b"\xfa\x0b\xbc\x0d", b"\x90\x3a\xe6\x0d")
+NAN_HEADER = b"\x04\x09\x50\x6f\x9a\x13"
 SNAP_LENGTHS = (24, 32, 2048)
 PARSE_AGAIN, PARSE_AGAIN_SLOW = 2.0, 5.0
 SLOW_PARSE = b"S"
@@ -155,13 +159,19 @@ def _he_6ghz_primary(body):
 
 def parse_beacon(frame, rssi, listen_freq, interface=""):
     """A beacon or probe response as the network record `wifi.parse_iw_scan` gives, or None."""
+    return read_beacon(frame, rssi, listen_freq, interface)[0]
+
+
+def read_beacon(frame, rssi, listen_freq, interface=""):
+    """(the network record or None, whether the frame carries a drone's Remote ID element)."""
     if len(frame) < 36:
-        return None
+        return None, False
     caps = frame[34] | frame[35] << 8
     net = {"bssid": mac_text(frame[16:22]), "ssid": "", "rssi": float(rssi), "channel": None, "frequency": None,
            "privacy": bool(caps & 0x10), "ibss": bool(caps & 0x02), "wps": False, "wpa": None, "rsn": None,
            "last_seen_ms": 0, "hidden": True}
     ds = ht = he = None
+    drone = False
     for ie, body in elements(frame[36:]):
         if ie == 0:
             raw = bytes(body[:32])
@@ -178,6 +188,8 @@ def parse_beacon(frame, rssi, listen_freq, interface=""):
                 net["wpa"] = _security(bytes(body[4:]), WPA_CIPHERS, WPA_AKMS, WPA_OUI)
             elif body[:4] == b"\x00\x50\xf2\x04":
                 net["wps"] = True
+            elif body[3] == 0x0d and body[:4] in REMOTE_ID_OUIS:
+                drone = True
         elif ie == 255 and len(body) >= 1 and body[0] == 36:
             he = _he_6ghz_primary(body)
     listen = band_of(listen_freq) if listen_freq else ""
@@ -188,18 +200,18 @@ def parse_beacon(frame, rssi, listen_freq, interface=""):
     elif listen == "2.4":
         band, channel = "2.4", ds or ht or channel_of(listen_freq)
     else:
-        return None
+        return None, drone
     if band == "2.4" and not 1 <= (channel or 0) <= 14:
         channel = channel_of(listen_freq)
     net["frequency"] = frequency_of(band, channel)
     net["channel"] = channel_of(net["frequency"])
     if net["channel"] is None:
-        return None
+        return None, drone
     net["band"] = band_of(net["frequency"])
     net["capabilities"] = capabilities(net)
     net["security"] = security_label(net)
     net["interface"] = interface
-    return net
+    return net, drone
 
 
 def wildcard_probe(frame):
@@ -316,6 +328,8 @@ class Worker:
         if kind not in (0, 2) or rssi is None or rssi < RSSI_FLOOR:
             return []
         out = []
+        if fc == 0xd0 and frame[24:30] == NAN_HEADER:
+            out.extend(self._event("drone", addr2, rssi, freq, frame, now, keep=DRONE_BYTES))
         if flock_oui(addr2):
             if kind == 0 and fc == 0x40:
                 wildcard = wildcard_probe(frame)
@@ -341,7 +355,7 @@ class Worker:
                 del self.probes[key]
         return bool(freq) and any(_apart(freq, other) for _, other in seen if other)
 
-    def _event(self, rule, addr, rssi, freq, frame, now, hopping=False):
+    def _event(self, rule, addr, rssi, freq, frame, now, hopping=False, keep=FRAME_BYTES):
         key = (bytes(addr), rule, hopping)
         last = self.sent.get(key)
         if last is not None and now - last < EVENT_GAP:
@@ -350,7 +364,7 @@ class Worker:
         if len(self.sent) > 2048:
             self.sent = {k: v for k, v in self.sent.items() if now - v < EVENT_GAP}
         return (("frame", {"rule": rule, "address": mac_text(addr), "rssi": rssi, "channel": channel_of(freq),
-                           "frequency": freq, "frame": bytes(frame[:FRAME_BYTES]), "hopping": hopping}),)
+                           "frequency": freq, "frame": bytes(frame[:keep]), "hopping": hopping}),)
 
     def _deauth(self, frame, rssi, freq, now):
         sender = bytes(frame[10:16])
@@ -366,13 +380,15 @@ class Worker:
         key = bytes(frame[16:22])
         cached = self.parsed.get(key)
         if cached is None or now - cached[0] >= self.parse_again or abs(rssi - cached[1]) >= self.rssi_step:
-            net = parse_beacon(frame, rssi, freq, self.interface)
+            net, drone = read_beacon(frame, rssi, freq, self.interface)
             if net is None:
                 return ()
             self.parsed[key] = (now, rssi, net)
             if len(self.parsed) > 8192:
                 self.parsed = {k: v for k, v in self.parsed.items() if now - v[0] < self.parse_again}
             out = self._clash(key, net, now)
+            if drone and frame[0] == 0x80:
+                out += self._event("drone", frame[10:16], rssi, freq, frame, now, keep=DRONE_BYTES)
         else:
             net, out = cached[2], ()
         held = self.pending.get(key)
