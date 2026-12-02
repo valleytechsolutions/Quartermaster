@@ -58,6 +58,7 @@ REQUIRED = {"scan": ("iface",), "tune": ("iface",), "untune": ("iface",), "monit
 TOOLS = {"iw": ("/usr/sbin/iw", "/sbin/iw", "/usr/bin/iw"), "ip": ("/usr/sbin/ip", "/sbin/ip", "/usr/bin/ip", "/bin/ip")}
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}")
 _VIF = re.compile(r"qmmon[0-9]")
+_ANSWERER = re.compile(r"qmack[0-9]")
 _MAC = re.compile(r"[0-9a-f]{2}(?::[0-9a-f]{2}){5}")
 _PORT = re.compile(r"[1-9][0-9]{0,2}-[1-9][0-9]{0,2}(?:\.[1-9][0-9]{0,2}){0,5}")
 
@@ -430,7 +431,7 @@ class System:
         return Capture(vif, bpf_program(mgmt_only=mgmt_only))
 
     def node_socket(self, vif):
-        return NodeSocket(vif, bytes.fromhex(self.mac(vif).replace(":", "")))
+        return NodeSocket(vif, pager_address(bytes.fromhex(self.mac(vif).replace(":", ""))))
 
     def usb_device(self, port):
         """(vendor:product, bus number, device number, has a network interface) of a USB device, or None."""
@@ -554,6 +555,8 @@ class Session:
     def do_adapters(self):
         found = []
         for iface in self.system.wireless():
+            if _ANSWERER.fullmatch(iface):
+                continue
             phy = self.system.phy(iface)
             info = self.system.phy_info(phy) if phy else {"monitor": False, "freqs": {}}
             found.append({"interface": iface, "phy": phy, "driver": self.system.driver(iface),
@@ -564,7 +567,7 @@ class Session:
 
     def _external(self, iface):
         iface = check_name(iface)
-        if _VIF.fullmatch(iface) or iface not in self.system.wireless():
+        if _VIF.fullmatch(iface) or _ANSWERER.fullmatch(iface) or iface not in self.system.wireless():
             raise Refused("not a Wi-Fi adapter")
         if not self.system.usb(iface):
             raise Refused("not a USB adapter")
@@ -634,8 +637,8 @@ class Session:
             if self.helper.monitor_count() >= MAX_MONITORS:
                 raise Refused("too many monitors")
             taken = {name for s in list(self.helper.sessions) for name in list(s.monitors)}
-            vif = next((name for name in ("qmmon%d" % n for n in range(10))
-                        if name not in taken and not self.system.exists(name)), None)
+            vif = next((name for name in ("qmmon%d" % n for n in range(10)) if name not in taken and
+                        not self.system.exists(name) and not self.system.exists(answerer_name(name))), None)
             if vif is None:
                 raise Refused("no free monitor name")
             entry = {"phy": phy, "name": iface, "mac": self.system.mac(iface), "type": "managed", "vif": vif}
@@ -707,13 +710,9 @@ class Session:
         channels = {(f - 5950) // 5 for f in allowed if 5955 <= f <= 7115 and (f - 5955) % 20 == 0}
         if not channels:
             raise Refused("no 6 GHz channels: this adapter or the Wi-Fi country has none")
+        self.system.set_freq(vif, None, BISCUIT_HOME)
         pager = ":".join("%02x" % b for b in pager_address(bytes.fromhex(self.system.mac(vif).replace(":", ""))))
-        self.system.run("ip", "link", "set", vif, "down")
-        self.system.run("ip", "link", "set", vif, "address", pager)
-        if self.system.run("iw", "dev", vif, "set", "monitor", "active", "control", "otherbss")[0] and \
-                _MAC.fullmatch(entry.get("mac") or ""):
-            self.system.run("ip", "link", "set", vif, "address", entry["mac"])
-        self.system.run("ip", "link", "set", vif, "up")
+        answers = add_answerer(self.system, entry, pager)
         radio = self.system.node_socket(vif)
 
         def report(kind, payload):
@@ -726,7 +725,7 @@ class Session:
         node = entry["node"] = BiscuitNode(lambda freq: self.system.set_freq(vif, None, freq), radio, report,
                                            channels, firmware=BISCUIT_FIRMWARE + BISCUIT_TAG if tag else BISCUIT_FIRMWARE)
         node.start()
-        return {"channels": len(channels)}
+        return {"channels": len(channels), "answers": answers}
 
     def do_usb_reset(self, port):
         """Reset a known USB Wi-Fi adapter that is on the bus but has no network interface: what a brownout leaves.
@@ -788,15 +787,46 @@ class Session:
                 [{"kind": "tune", "iface": iface, **saved} for iface, saved in self.tuned.items()])
 
 
+def answerer_name(vif):
+    return "qmack" + vif[-1]
+
+
+def drop_answerer(system, vif, phy):
+    answerer = answerer_name(vif)
+    if system.exists(answerer) and system.phy(answerer) == phy:
+        system.run("ip", "link", "set", answerer, "down")
+        system.run("iw", "dev", answerer, "del")
+
+
+def add_answerer(system, entry, address):
+    """A second monitor beside the node's, in active mode with the Pager address. The radio then takes frames sent to
+    that address as its own and acknowledges them, as a Pager's radio does, while the node keeps sending, listening and
+    changing channel on its own monitor, which must already be up. False if the radio refuses it."""
+    vif, phy = entry["vif"], entry["phy"]
+    answerer = answerer_name(vif)
+    drop_answerer(system, vif, phy)
+    if system.exists(answerer):
+        return False
+    for words in (("iw", "phy", phy, "interface", "add", answerer, "type", "monitor", "flags", "active"),
+                  ("ip", "link", "set", answerer, "address", address),
+                  ("ip", "link", "set", answerer, "up")):
+        if system.run(*words)[0]:
+            drop_answerer(system, vif, phy)
+            return False
+    return True
+
+
 def undo_monitor(system, entry):
     """The adapter back to one managed interface, on its own phy only: a name another device took is left alone."""
     vif, name, phy = entry["vif"], entry["name"], entry.get("phy")
+    drop_answerer(system, vif, phy)
     if system.exists(vif) and system.phy(vif) == phy:
         system.run("ip", "link", "set", vif, "down")
         system.run("iw", "dev", vif, "del")
     if not phy or not system.phy_exists(phy):
         return
-    here = next((n for n in system.wireless() if system.phy(n) == phy and not _VIF.fullmatch(n)), None)
+    here = next((n for n in system.wireless() if system.phy(n) == phy and not _VIF.fullmatch(n) and
+                 not _ANSWERER.fullmatch(n)), None)
     if here is None:
         here = name if not system.exists(name) else next(
             (n for n in ("wlan%d" % i for i in range(16)) if not system.exists(n)), None)

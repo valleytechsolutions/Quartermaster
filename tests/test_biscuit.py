@@ -300,7 +300,7 @@ def test_the_helper_runs_a_node_only_on_its_own_free_monitor_and_stops_it_with_t
     ask(sess, cmd="monitor_stop", vif=vif)
     vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
     answer = ask(sess, cmd="biscuit_node", vif=vif, device="pi")
-    assert answer == {"ok": True, "channels": 2}
+    assert answer == {"ok": True, "channels": 2, "answers": True}
     node = sess.monitors[vif]["node"]
     assert node.channels == {1, 33}
     deadline = time.monotonic() + 3
@@ -853,45 +853,77 @@ def test_the_helper_takes_the_name_switch_and_nothing_else(radios):  # noqa: F81
     sess.restore()
 
 
-def test_the_pager_address_keeps_the_adapter_s_own_ending_and_the_node_sends_from_its_monitor_s_address(monkeypatch):
+def test_the_node_sends_from_a_pager_address_that_keeps_the_adapter_s_own_ending(monkeypatch):
     assert radiod.pager_address(bytes.fromhex("a0d76840e9b5")) == bytes.fromhex("001337" + "40e9b5")
     system = radiod.System.__new__(radiod.System)
-    system.mac = lambda vif: "00:13:37:40:e9:b5"
+    system.mac = lambda vif: "a0:d7:68:40:e9:b5"
     made = []
     monkeypatch.setattr(radiod, "NodeSocket", lambda vif, mac: made.append((vif, mac)) or "socket")
     assert system.node_socket("qmmon0") == "socket"
     assert made == [("qmmon0", bytes.fromhex("00133740e9b5"))]
 
 
-def test_the_node_gives_its_monitor_a_pager_address_that_the_radio_answers_and_tunes_with_iw(radios):  # noqa: F811
+def node_on_wlan2(radios):
     _, sess = session(radios)
     sess.system.node_socket = lambda vif: QuietSocket(PAGER)
     tuned = []
-    sess.system.set_freq = lambda vif, ifindex, freq: tuned.append((vif, ifindex, freq))
+    sess.system.set_freq = lambda vif, ifindex, freq: tuned.append((vif, ifindex, freq)) or radios.calls.append(
+        ["tune", vif, freq])
     vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
+    return sess, vif, tuned
+
+
+def test_the_node_adds_an_active_monitor_with_the_pager_address_after_its_own_is_on_channel_6(radios):  # noqa: F811
+    sess, vif, tuned = node_on_wlan2(radios)
     mac = sess.system.mac(vif)
     before = len(radios.calls)
-    assert ask(sess, cmd="biscuit_node", vif=vif, device="cardputer")["ok"]
-    pager = "00:13:37" + mac[8:]
-    changes = [c for c in radios.calls[before:] if c[0] == "ip" or c[3:4] == ["set"]]
-    assert changes == [["ip", "link", "set", vif, "down"], ["ip", "link", "set", vif, "address", pager],
-                       ["iw", "dev", vif, "set", "monitor", "active", "control", "otherbss"],
-                       ["ip", "link", "set", vif, "up"]]
-    deadline = time.monotonic() + 3
-    while not tuned and time.monotonic() < deadline:
-        time.sleep(0.02)
+    answer = ask(sess, cmd="biscuit_node", vif=vif, device="cardputer")
+    assert answer["ok"] and answer["answers"] is True
     assert tuned[0] == (vif, None, 2437)
+    changes = [c for c in radios.calls[before:] if c[0] in ("ip", "tune") or "add" in c or c[3:4] == ["set"]]
+    assert changes[:4] == [["tune", vif, 2437],
+                           ["iw", "phy", "phy2", "interface", "add", "qmack0", "type", "monitor", "flags", "active"],
+                           ["ip", "link", "set", "qmack0", "address", "00:13:37" + mac[8:]],
+                           ["ip", "link", "set", "qmack0", "up"]]
+    assert not any(c[:4] == ["ip", "link", "set", vif] for c in radios.calls[before:])
+    assert radios.links["qmack0"] == "monitor"
+    adapters = [a["interface"] for a in ask(sess, cmd="adapters")["adapters"]]
+    assert "qmack0" not in adapters and vif in adapters
+    assert ask(sess, cmd="scan", iface="qmack0")["ok"] is False
+    assert ask(sess, cmd="monitor_start", iface="qmack0")["ok"] is False
+    assert ask(sess, cmd="monitor_stop", vif=vif)["ok"]
+    assert not (radios.net / "qmack0").exists() and not (radios.net / vif).exists()
+    assert (radios.net / "wlan2").exists()
     sess.restore()
 
 
-def test_a_radio_that_cannot_answer_a_pager_address_keeps_its_own(radios):  # noqa: F811
-    _, sess = session(radios)
+def test_the_node_still_runs_when_the_radio_refuses_the_second_monitor(radios):  # noqa: F811
+    sess, vif, tuned = node_on_wlan2(radios)
+    radios.fail.add(("ip", "link", "set", "qmack0"))
+    answer = ask(sess, cmd="biscuit_node", vif=vif, device="cardputer")
+    assert answer["ok"] and answer["answers"] is False
+    assert not (radios.net / "qmack0").exists()
+    sess.restore()
+
+
+def test_a_second_monitor_left_by_a_killed_helper_is_removed_with_its_monitor(radios, tmp_path):  # noqa: F811
+    helper, sess = session(radios)
+    helper.state_path = str(tmp_path / "state.json")
     sess.system.node_socket = lambda vif: QuietSocket(PAGER)
     sess.system.set_freq = lambda vif, ifindex, freq: None
     vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
-    radios.fail.add(("iw", "dev", vif, "set"))
-    before = len(radios.calls)
-    assert ask(sess, cmd="biscuit_node", vif=vif, device="cardputer")["ok"]
-    addresses = [c[-1] for c in radios.calls[before:] if c[:3] == ["ip", "link", "set"] and c[4:5] == ["address"]]
-    assert addresses == ["00:13:37:00:00:02", "00:c0:ca:00:00:02"]
+    assert ask(sess, cmd="biscuit_node", vif=vif, device="cardputer")["answers"]
+    sess.monitors[vif]["node"].stop()
+    helper.remember()
+    again = radiod.Helper(radios.system())
+    again.state_path = helper.state_path
+    again.recover()
+    assert not (radios.net / "qmack0").exists() and not (radios.net / vif).exists()
+    assert (radios.net / "wlan2").exists()
+
+
+def test_a_monitor_is_not_given_a_number_whose_second_monitor_name_is_taken(radios):  # noqa: F811
+    _, sess = session(radios)
+    radios._make("qmack0", "phy1", "monitor")
+    assert ask(sess, cmd="monitor_start", iface="wlan2")["vif"] == "qmmon1"
     sess.restore()
