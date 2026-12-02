@@ -4,10 +4,10 @@
 
 Biscuit node mode makes Quartermaster a **6 GHz node** for a Biscuit, Biscuit Pro or Biscuit Ultra from [BiscuitShop](https://biscuitshop.us). The Biscuit runs the wardrive and logs everything with its own GPS. Quartermaster adds the 6 GHz band, which most Biscuits cannot hear.
 
-It has its own tile on the menu: **Biscuit Node**, the last one, with the Biscuit Shop logo. Press **B** on the menu to open it. The line under the tile says **6 GHz node**, or what the node is doing while it runs, such as **Scanning**. **Settings > Biscuit node** opens the same screen.
+It is in the **Node** menu: press **N** on the menu, or open **Node**, the last tile, with the Biscuit Shop and JCMK logos. Then choose **Biscuit node**. While the node runs, the line under the tile and the line beside **Biscuit node** say what it is doing, such as **Scanning**. The same menu has [JCMK node](jcmk.md), your own [nodes](nodes.md) and the node flasher.
 
 <p align="center">
-  <img src="../screens/home.png" width="320" alt="The menu: the last tile is Biscuit Node, with the Biscuit Shop logo">
+  <img src="../screens/node-menu.png" width="320" alt="The Node menu: My nodes, Flash a node, Biscuit node and JCMK node">
   <img src="../screens/biscuit.png" width="320" alt="The Biscuit Node screen before the node is started: what to do, and what the node reports as">
 </p>
 
@@ -30,26 +30,26 @@ In node mode Quartermaster works exactly like the Biscuit Pager node for the Hak
 As with the Pager node, pairing is done on the Biscuit, not on Quartermaster.
 
 1. Plug in the 6 GHz adapter and turn on the Biscuit in Extended node mode.
-2. Press **B** on the menu to open **Biscuit Node**, and press **OK**. The screen says **Waiting**.
+2. Press **N** on the menu, choose **Biscuit node** and press **OK** to open it. Press **OK** again to start. The screen says **Waiting**.
 3. In the Biscuit manager app, search for nodes. Quartermaster shows up as a Pager node. Add it.
 4. The screen says **Joined** and names the Biscuit.
 
 ## Use node mode
 
-1. Open **Biscuit Node** and press **OK** to start, if it is not running yet.
+1. Open **Node > Biscuit node** and press **OK** to start, if it is not running yet.
 2. Start a wardrive on the Biscuit. The screen says **Scanning** and counts:
    - **6 GHz heard**: networks the adapter heard on 6 GHz.
    - **Sent**: networks sent to the Biscuit.
    - **Updates**: every send, counting a network again each time it is sent, at most every 5 seconds.
    - **Waiting**: networks waiting for the next moment on channel 6.
-3. **Esc** goes back. Node mode keeps running, and the menu shows its state under the **Biscuit Node** tile.
+3. **Esc** goes back. Node mode keeps running, and the menu shows its state under the **Node** tile.
 4. Press **OK** on the Biscuit Node screen to stop. The adapter goes back to normal.
 
 <p align="center">
   <img src="../screens/biscuit-node.png" width="320" alt="The Biscuit Node screen while it scans 6 GHz for a Biscuit Pro: 148 networks heard and 131 sent">
 </p>
 
-While node mode runs, a wardrive and Recon wait: node mode scans 6 GHz and nothing else. Stop it first.
+While node mode runs, a wardrive and Recon wait: node mode scans 6 GHz and nothing else. Stop it first. Only one node mode runs at a time, so stop [JCMK node](jcmk.md) mode before you start this one.
 
 | The screen says | What to do |
 | --- | --- |
@@ -68,8 +68,7 @@ Quartermaster tells the Biscuit that it is a Pager node, with the words `Pager:v
 
 You can add QUARTERMASTER after it. The node then reports as `Pager:v1.1.0 QUARTERMASTER`.
 
-- On the Biscuit Node screen, while the node is off, press **N**. The line at the bottom shows what the node reports as. **N** again takes QUARTERMASTER off.
-- Or use **Settings > Name on the Biscuit** and choose **Pager** or **Pager QUARTERMASTER**.
+On the Biscuit Node screen, while the node is off, press **N**. The line at the bottom shows what the node reports as. **N** again takes QUARTERMASTER off. Before version 1.4.10 this was also a setting, **Settings > Name on the Biscuit**. Your choice is kept.
 
 The name cannot be changed while the node runs. Stop the node first. While it runs, the screen shows the name that is really being sent.
 
@@ -77,7 +76,7 @@ The Biscuit decides how it lists a node, and its firmware is not open source. So
 
 ## On a DIY Raspberry Pi
 
-Node mode works the same way on a Pi with a 6 GHz USB adapter. **Biscuit Node** is the last item of the menu, and **Settings > Biscuit node** opens the same screen. It has its own layout on both HATs. **OK** starts and stops it, and **K2** goes back. While the node is off, press **K3** and choose **Name** to add QUARTERMASTER to the name, or to take it off.
+Node mode works the same way on a Pi with a 6 GHz USB adapter. Choose **Node**, the last item of the menu, then **Biscuit node**. It has its own layout on both HATs. **OK** starts and stops it, and **K2** goes back. While the node is off, press **K3** and choose **Name** to add QUARTERMASTER to the name, or to take it off.
 
 The square screens show one column. While the node waits for the Biscuit, the screen says what to do next. Once it has joined, it names the Biscuit, and while it scans it shows the counts and the 6 GHz channel. The 1.44inch screen has room for seven short lines, so a line that does not fit whole is left out. The 1.3inch screen also says what the node reports as.
 

@@ -15,7 +15,7 @@ from quartermaster import (accounts, config, drive_watch, flasher, hardware, nod
 from quartermaster.engine import Wardrive
 from quartermaster.nodes import NOT_PLUGGED, UNPLUGGED
 from quartermaster.recon_engine import Recon
-from quartermaster.ui import biscuit_screen, gfx, recon_screens, screens, sky_screens
+from quartermaster.ui import gfx, node_screen, recon_screens, screens, sky_screens
 from quartermaster.ui.app import App, serial_ports
 from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, NO_FIX, Boards, Display, FakeAir, FakeFlasher, FakeHub, FakeNode, Fleet, Gps,
@@ -109,7 +109,7 @@ def test_menu_opens_every_screen_and_quits(tmp_path, drawn):
     text = screen_text(app, drawn)
     assert "QUARTERMASTER" in text and "3 radios" in text and "0 of 3 set" in text and "GPS 14" in text
     for letter, kind in (("L", screens.Logs), ("U", screens.Uploads), ("H", screens.Hardware),
-                         ("S", screens.Settings), ("K", screens.Keys), ("B", biscuit_screen.BiscuitNode),
+                         ("S", screens.Settings), ("K", screens.Keys), ("N", node_screen.NodeMenu),
                          ("R", recon_screens.Recon)):
         press(app, letter)
         assert isinstance(app.screen, kind) and len(app.stack) == 2
@@ -121,7 +121,7 @@ def test_menu_opens_every_screen_and_quits(tmp_path, drawn):
     assert isinstance(app.screen, screens.About) and app.stack[1].items[-1][0] == "about"
     press(app, "T")
     assert isinstance(app.screen, screens.Tips)
-    press(app, "DOWN", "PAGEDOWN", "ESC", "ESC", "ESC", "B", "ESC", "RIGHT", "DOWN", "ENTER")
+    press(app, "DOWN", "PAGEDOWN", "ESC", "ESC", "ESC", "N", "ESC", "RIGHT", "DOWN", "ENTER")
     assert isinstance(app.screen, screens.Hardware)         # right of the last tile wraps to the first, then down a row
     press(app, "ESC", "Q")
     assert isinstance(app.screen, screens.Confirm) and app.running
@@ -1086,6 +1086,13 @@ def open_setting(app, name):
     press(app, "ENTER")
 
 
+def open_entry(app, key):
+    app.home()
+    press(app, "N")
+    app.screen.index = next(i for i, entry in enumerate(node_screen.ENTRIES) if entry[0] == key)
+    press(app, "ENTER")
+
+
 def finish(app):
     deadline = time.monotonic() + 5
     while app.flashing() and time.monotonic() < deadline:
@@ -1096,7 +1103,7 @@ def finish(app):
 def test_a_new_node_is_said_once_and_added_with_the_name_of_its_board(tmp_path, drawn, later, ports_let_go):
     app, rig = node_app(tmp_path)
     press(app)
-    assert app.toast_text == "New node found. Settings > Nodes to add it."
+    assert app.toast_text == "New node found. Node > My nodes to add it."
     app.toast_text = ""
     one = rig.devices["ttyACM0"]
     one.unplug()
@@ -1107,7 +1114,7 @@ def test_a_new_node_is_said_once_and_added_with_the_name_of_its_board(tmp_path, 
     later(2)
     press(app)
     assert rig.manager.node(ONE)["connected"] and app.toast_text == ""
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     assert isinstance(app.screen, screens.Nodes)
     text = screen_text(app, drawn)
     assert "New node found" in text and "ESP32-C5 E4F5" in text and "Stamp-C5 E4F6" in text and "Add" in text
@@ -1123,16 +1130,16 @@ def test_a_new_node_is_said_once_and_added_with_the_name_of_its_board(tmp_path, 
     rig.manager.scan()
     later(2)
     press(app)
-    assert app.toast_text == "New node found. Settings > Nodes to add it."
+    assert app.toast_text == "New node found. Node > My nodes to add it."
 
 
 def test_the_nodes_list_says_how_each_node_is(tmp_path, drawn, ports_let_go):
     app, rig = node_app(tmp_path, configured=(ONE, TWO, THREE), ble=True)
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     assert {"N0", "N1", "N2", "Ready", "Old firmware", "Not plugged in"} <= set(drawn)
     press(app, "ESC", "ESC", "W")
     rig.settle(3)
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     words = screen_text(app, drawn).split("\n")
     assert words.count("Scanning") == 2 and "Not plugged in" in words and "Old firmware" not in words
     app.nodes = Rig(tmp_path / "empty", {}).manager
@@ -1144,7 +1151,7 @@ def test_a_node_is_renamed_given_bluetooth_identified_and_removed_from_its_scree
     one = rig.devices["ttyACM0"]
     press(app, "W")
     rig.settle(3)
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     press(app, "DOWN", "ENTER")
     assert isinstance(app.screen, screens.NodeDetail)
     text = screen_text(app, drawn)
@@ -1193,7 +1200,7 @@ def test_a_node_with_old_firmware_is_let_go_for_its_update_and_taken_back(tmp_pa
     path = str(rig.by_id / BRIDGE)
     app.flasher_class = FakeFlasher(log, error=flasher.LOST, during=lambda: (TWO in rig.manager.links,
                                                                              hardware.port_holder(path)))
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     press(app, "DOWN", "ENTER")
     text = screen_text(app, drawn)
     assert "Old firmware" in text and "Update firmware" in text and "1.0.0 to %s" % screens.bundled_firmware() in text
@@ -1228,7 +1235,7 @@ def test_a_board_without_node_firmware_is_flashed_with_progress_plain_errors_and
     fake = FakeFlasher(log, error=flasher.NO_ANSWER, during=lambda: hardware.port_holder(path))
     app.flasher_class = fake
     assert hardware.port_holder(path) is None and rig.manager.found() == []
-    open_setting(app, "flash_node")
+    open_entry(app, "flash")
     text = screen_text(app, drawn)
     assert "ESP32 on ttyACM0" in text and "No node firmware" in text and "Update keeps its settings." in text
     assert "ttyUSB0" not in text and [port["name"] for port in app.hw.serial_ports] == ["ttyACM0", "ttyUSB0"]
@@ -1252,7 +1259,7 @@ def test_a_board_without_node_firmware_is_flashed_with_progress_plain_errors_and
     gate.set()
     finish(app)
     text = screen_text(app, drawn)
-    assert ("install", "first") in log and "Then add it under Settings > Nodes." in text and "100 %" in text
+    assert ("install", "first") in log and "Then add it under Node > My nodes." in text and "100 %" in text
     fake.error, fake.at, fake.gate = flasher.MISMATCH, "install", None
     press(app, "ESC", "ENTER", "ENTER")
     finish(app)
@@ -1265,12 +1272,12 @@ def test_flashing_waits_until_no_wardrive_or_recon_runs_and_says_why(tmp_path, d
     app, rig = node_app(tmp_path, configured=(TWO,))
     app.flasher_class = FakeFlasher(log)
     press(app, "W")
-    open_setting(app, "flash_node")
+    open_entry(app, "flash")
     text = screen_text(app, drawn)
     assert "Stop the wardrive first" in text and "cannot happen while Quartermaster scans" in text
     press(app, "ENTER")
     assert isinstance(app.screen, screens.FlashTargets)
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     press(app, "DOWN", "ENTER", "DOWN", "DOWN", "DOWN", "DOWN", "ENTER")
     assert app.toast_text == "Stop the wardrive first. Flashing restarts the board."
     assert isinstance(app.screen, screens.NodeDetail)
@@ -1279,11 +1286,11 @@ def test_flashing_waits_until_no_wardrive_or_recon_runs_and_says_why(tmp_path, d
     assert app.flash_job is None and log == []
     press(app, "ESC", "ESC", "ESC", "SPACE", "ENTER", "ESC", "R", "SPACE")
     assert app.recon_running
-    open_setting(app, "flash_node")
+    open_entry(app, "flash")
     assert "Stop Recon first" in screen_text(app, drawn)
     press(app, "ESC", "ESC", "R", "SPACE")
     assert not app.recon_running
-    open_setting(app, "flash_node")
+    open_entry(app, "flash")
     assert "N0" in screen_text(app, drawn)
 
 
@@ -1294,7 +1301,7 @@ def test_the_hardware_and_wardrive_screens_show_the_nodes(tmp_path, drawn, ports
     text = screen_text(app, drawn)
     assert "N0  ESP32-C5" in text and "Ready. It scans in the next wardrive or Recon." in text
     assert "N1  ESP32-C5" in text and "Not plugged in" in text
-    assert "New node found  Stamp-C5 E4F6" in text and "Add it under Settings > Nodes." in text
+    assert "New node found  Stamp-C5 E4F6" in text and "Add it under Node > My nodes." in text
     press(app, "ESC", "W")
     rig.settle(5)
     assert "3 radios + 1 node" in screen_text(app, drawn)
@@ -1380,7 +1387,7 @@ def test_a_board_the_gps_search_is_trying_is_listed_and_flashed_once_the_gps_let
     hardware.mark_port(path, "checked")
     assert hardware.hold_port(path, "gps")
     app.flasher_class = FakeFlasher(log, during=lambda: hardware.port_holder(path))
-    open_setting(app, "flash_node")
+    open_entry(app, "flash")
     assert "USB serial on ttyUSB0" in screen_text(app, drawn)
     press(app, "ENTER", "ENTER")
     wait_for(lambda: app.flash_job.waiting)
@@ -1434,7 +1441,7 @@ def test_a_node_with_newer_firmware_asks_for_a_newer_quartermaster_and_is_never_
     assert ("update", "Update firmware", "%s to %s" % (bundled, bundled)) in screens.NodeDetail.actions(two)
     details = {target["node"]: target["detail"] for target in screens.flash_targets(app)}
     assert details[ONE] == "Up to date" and details[TWO] == "%s to %s" % (bundled, bundled)
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     press(app, "ENTER")
     assert "Update Quartermaster to use this node" in screen_text(app, drawn) and "Update firmware" not in drawn
 
@@ -1499,7 +1506,7 @@ def test_bluetooth_flips_once_per_press_and_the_side_keys_do_nothing_on_the_othe
     from quartermaster.ui.keys import Key
     app, rig = node_app(tmp_path, configured=(ONE,))
     one = rig.devices["ttyACM0"]
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     press(app, "DOWN", "ENTER", "DOWN")
     app.keyboard.queue.extend([Key("RIGHT"), Key("RIGHT", repeat=True)])
     press(app)
@@ -1511,7 +1518,7 @@ def test_bluetooth_flips_once_per_press_and_the_side_keys_do_nothing_on_the_othe
 
 def test_a_node_that_was_unplugged_says_so_once_on_its_screen(tmp_path, drawn, ports_let_go):
     app, rig = node_app(tmp_path, configured=(ONE,))
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     press(app, "DOWN", "ENTER")
     rig.devices["ttyACM0"].unplug()
     rig.settle()
@@ -1590,7 +1597,7 @@ def test_a_dragon_detector_is_never_offered_for_flashing_nor_erased(tmp_path, dr
     path = rig.path("ttyACM0")
     assert hardware.port_mark(path) == "dragon" and hardware.port_holder(path) == "node"
     assert [target["title"] for target in screens.flash_targets(app)] == ["ESP32 on ttyACM1"]
-    open_setting(app, "flash_node")
+    open_entry(app, "flash")
     text = screen_text(app, drawn)
     assert "ESP32 on ttyACM1" in text and "ttyACM0" not in text
     listed = {"node": None, "path": path, "native": True, "title": "ESP32 on ttyACM0", "detail": "No node firmware",
@@ -1623,7 +1630,7 @@ def hub_app(tmp_path):
 
 
 def open_node(app, node_id):
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     app.screen.index = next(i for i, (kind, node) in enumerate(app.screen.rows(app))
                             if kind == "known" and node["id"] == node_id)
     press(app, "ENTER")
@@ -1631,7 +1638,7 @@ def open_node(app, node_id):
 
 def test_a_node_is_made_the_hub_and_wireless_nodes_are_added_by_pairing(tmp_path, drawn, ports_let_go):
     app, rig, hub = hub_app(tmp_path)
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     assert "Add a wireless node" not in screen_text(app, drawn)
     press(app, "ENTER", "ESC")
     open_node(app, ONE)
@@ -1793,7 +1800,7 @@ def test_a_c5_wardriver_node_is_added_with_every_digit_of_its_id_and_a_saved_or_
     rig.manager.admit(saved, "C5 Wardriver 0B15")
     rig.settle(3)
     assert app.nodes.names()[saved] == "C5 Wardriver 0B1"
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     app.screen.index = len(app.screen.rows(app)) - 1
     press(app, "ENTER")
     rig.settle(2)
@@ -2265,19 +2272,19 @@ def test_starting_a_wardrive_says_so_while_it_finishes_the_last_one(tmp_path, dr
 def test_the_country_is_asked_the_first_time_the_nodes_are_opened(tmp_path, ports_let_go):
     app, rig = node_app(tmp_path, country_set=False)
     assert not config.load(tmp_path / "config.json")["country_set"]
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     assert isinstance(app.screen, screens.Picker) and app.screen.title == "Where are you?"
     press(app, *["DOWN"] * 3 + ["ENTER"])
     assert isinstance(app.screen, screens.Nodes) and app.cfg["country"] == "DE" == rig.manager.country
     assert config.load(tmp_path / "config.json")["country_set"]
     press(app, "ESC")
-    open_setting(app, "nodes")
+    open_entry(app, "nodes")
     assert isinstance(app.screen, screens.Nodes)
     again, _ = node_app(tmp_path / "upgraded", country_set=False)
-    open_setting(again, "nodes")
+    open_entry(again, "nodes")
     press(again, "ESC")
     assert isinstance(again.screen, screens.Nodes) and again.cfg["country"] == "US"
-    open_setting(again, "nodes")
+    open_entry(again, "nodes")
     assert isinstance(again.screen, screens.Picker)
 
 

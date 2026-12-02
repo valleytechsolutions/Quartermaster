@@ -8,8 +8,8 @@ import pytest
 from PIL import Image
 
 from quartermaster import biscuit, config, radio_helper
-from quartermaster.ui import biscuit_screen, gfx, icons, screens
-from quartermaster.ui.app import BISCUIT_ON, BISCUIT_ON_SHORT
+from quartermaster.ui import biscuit_screen, gfx, icons, node_screen, screens
+from quartermaster.ui.app import NODE_ON, NODE_ON_SHORT
 from tests import test_pi_words, test_radiod
 from tests.test_pi_words import act, look, said
 from tests.test_radiod import ask, radiod, session
@@ -499,21 +499,21 @@ class Link:
 def test_the_biscuit_screen_in_every_state_on_every_screen(device, tmp_path, drawn):
     app = make_app(tmp_path)
     app.biscuit = Link()
-    app.open("Settings")
-    settings = app.screen
-    settings.index = next(i for i, item in enumerate(settings.items) if item[0] == "biscuit_node")
-    assert settings.value(app, "biscuit_node") == "Off"
+    app.open("Node")
+    app.screen.index = next(i for i, entry in enumerate(node_screen.ENTRIES) if entry[0] == "biscuit")
+    assert node_screen.value(app, "biscuit") == ("Off", gfx.MUTED)
+    look(app)
     press(app, "ENTER")
     assert isinstance(app.screen, biscuit_screen.BiscuitNode)
     look(app)
     press(app, "ENTER")
     assert app.biscuit.started == 1 and app.biscuit.state == biscuit.SEARCHING
     look(app)
-    assert settings.value(app, "biscuit_node") == "Waiting"
+    assert node_screen.value(app, "biscuit") == ("Waiting", gfx.AMBER)
     app.biscuit.state, app.biscuit.name = biscuit.SCANNING, "Biscuit Pro"
     app.biscuit.live = {"heard": 148, "sent": 141, "updates": 233, "queued": 7, "channel": 37}
     look(app)
-    assert settings.value(app, "biscuit_node") == "Scanning"
+    assert node_screen.value(app, "biscuit") == ("Scanning", gfx.GREEN)
     app.start_wardrive()
     assert not app.wardriving and app.toast_text.startswith("Biscuit node mode is on")
     for state in (biscuit.JOINED, biscuit.SECURE, biscuit.OLD):
@@ -611,8 +611,9 @@ def test_the_node_mode_toasts_are_whole_on_every_screen(device, tmp_path, monkey
     app = make_app(tmp_path)
     face = gfx.font("bold", 10) if app.square is None else app.square.small
     app.biscuit = Link(biscuit.SCANNING)
-    on = BISCUIT_ON if app.square else BISCUIT_ON_SHORT
-    assert on.endswith("Stop it under Biscuit Node in the menu first." if app.square else "Stop it under Biscuit Node.")
+    on = NODE_ON % ("Biscuit", "Biscuit") if app.square else NODE_ON_SHORT % "Biscuit"
+    assert on.endswith("Stop it under Node > Biscuit node first." if app.square else
+                       "Stop it under Node.")
     for start in (app.start_wardrive, app.start_recon):
         app.home()
         start()
@@ -629,11 +630,11 @@ def test_the_node_mode_toasts_are_whole_on_every_screen(device, tmp_path, monkey
         stop()
 
 
-def test_the_menu_ends_with_the_biscuit_node_tile_and_the_biscuit_shop_logo(tmp_path, monkeypatch, drawn):
+def test_the_menu_ends_with_the_node_tile_and_the_biscuit_shop_and_jcmk_logos(tmp_path, monkeypatch, drawn):
     app = make_app(tmp_path)
-    app.biscuit = Link()
+    app.biscuit, app.jcmk = Link(), Link()
     home = app.screen
-    assert home.TILES[-1] == ("B", "Biscuit Node", "biscuit") and len(home.TILES) == 8
+    assert home.TILES[-1] == ("N", "Node", "node") and len(home.TILES) == 8
     assert "About" not in [label for _, label, _ in home.TILES]
     assert not {letter for letter, _, _ in home.TILES} & set("FXZC")
     drew, real = [], icons.draw
@@ -645,15 +646,20 @@ def test_the_menu_ends_with_the_biscuit_node_tile_and_the_biscuit_shop_logo(tmp_
         patch.setattr(icons, "draw", record)
         picture = app.compose()
     name, x, y, size = drew[-1]
-    assert (name, size) == ("biscuit", home.LOGO) and size >= icons.BISCUIT_WHOLE
-    inked = [picture.getpixel((x + dx, y + dy)) for dx in range(size) for dy in range(size)]
-    assert gfx.TEXT in inked and 300 < sum(pixel != gfx.SURFACE for pixel in inked) < size * size - 100
+    assert (name, size) == ("node", home.LOGO) and size >= icons.BISCUIT_WHOLE
+    tile = 4 + 3 * ((gfx.W - 8 - 12) // 4 + 4)
+    letter = tile + (gfx.W - 8 - 12) // 4 - 7 - gfx.Canvas().text_width("N", gfx.font("monob", 9))
+    assert x + icons.width("node", size) < letter - 2
+    for left in (x, x + size + icons.gap(size)):
+        inked = [picture.getpixel((left + dx, y + dy)) for dx in range(size) for dy in range(size)]
+        assert gfx.TEXT in inked and 150 < sum(pixel != gfx.SURFACE for pixel in inked) < size * size - 100
     found = placed(app, monkeypatch)
-    assert found["Biscuit Node"][0] >= y + size and found["6 GHz node"] == (found["Biscuit Node"][0] + 16, gfx.MUTED)
+    assert found["Node"][0] >= y + size and found[node_screen.IDLE] == (found["Node"][0] + 16, gfx.MUTED)
     for state, words in ((biscuit.SEARCHING, ("Waiting", gfx.AMBER)), (biscuit.SCANNING, ("Scanning", gfx.GREEN)),
-                         (biscuit.FAILED, ("Stopped", gfx.AMBER)), (biscuit.OFF, ("6 GHz node", gfx.MUTED))):
+                         (biscuit.FAILED, ("Stopped", gfx.AMBER)), (biscuit.OFF, (node_screen.IDLE, gfx.MUTED))):
         app.biscuit = Link(state)
-        assert home.subtitle("Biscuit Node", app) == words and words[0] in screen_text(app, drawn)
+        assert home.subtitle("Node", app) == words and words[0] in screen_text(app, drawn)
+    app.biscuit = Link()
     press(app, "LEFT")
     assert home.index == 7 and gfx.GOLD in [app.compose().getpixel((x + dx, y + dy))
                                             for dx in range(size) for dy in range(size)]
@@ -684,7 +690,7 @@ def test_the_logo_is_whole_on_the_menu_and_the_biscuit_alone_where_it_is_small()
 
 
 def test_about_is_the_last_setting_and_opens_from_there(device, tmp_path, drawn):
-    assert config.SECTIONS[-1][0] == "ABOUT" and config.SETTINGS[-1][:2] == ("about", "About")
+    assert config.SECTIONS[-1][0] == "ABOUT" and config.SECTIONS[-1][1][-1][:2] == ("about", "About")
     app = make_app(tmp_path)
     app.open("Settings")
     press(app, "UP")
@@ -705,14 +711,18 @@ def test_the_biscuit_node_tab_opens_from_the_menu_and_names_the_node(device, tmp
     app.biscuit = Link()
     if app.square is None:
         look(app)
-        assert "Biscuit Node" in drawn
-        press(app, "B")
+        assert "Node" in drawn
+        press(app, "N")
     else:
         press(app, *["DOWN"] * 7)
         text = screen_text(app, drawn)
-        assert "Biscuit Node" in text and "6 GHz node" in text
+        assert "Node" in text and node_screen.IDLE in text
         press(app, "ENTER")
-    assert isinstance(app.screen, biscuit_screen.BiscuitNode) and len(app.stack) == 2
+    assert isinstance(app.screen, node_screen.NodeMenu) and len(app.stack) == 2
+    text = screen_text(app, drawn)
+    assert all(label in text for _, label, _, _ in node_screen.ENTRIES)
+    press(app, "DOWN", "DOWN", "ENTER")
+    assert isinstance(app.screen, biscuit_screen.BiscuitNode) and len(app.stack) == 3
     assert biscuit_screen.reports_as(app) == "Pager:v1.1.0" and app.cfg["biscuit_name"] == "pager"
     look(app)
     assert any("Reports as Pager:v1.1.0" in text and "adds QUARTERMASTER" in text for text in drawn)
@@ -756,28 +766,19 @@ def test_a_running_node_shows_the_name_the_helper_sends(tmp_path, drawn):
     assert biscuit_screen.reports_as(app) == "Pager:v1.1.0 QUARTERMASTER"
 
 
-def test_the_name_setting_is_under_nodes_and_waits_for_the_node_to_stop(tmp_path, drawn):
-    entries = dict(config.SECTIONS)["NODES"]
-    assert [key for key, *_ in entries][-2:] == ["biscuit_node", "biscuit_name"]
-    assert config.DEFAULTS["biscuit_name"] == "pager"
+def test_the_name_is_kept_with_the_settings_but_changed_only_on_the_biscuit_node_screen(tmp_path, drawn):
+    assert not {key for _, items in config.SECTIONS for key, *_ in items} & {"nodes", "flash_node", "biscuit_node",
+                                                                             "biscuit_name"}
+    assert [key for key, *_ in config.NODE_SETTINGS] == ["biscuit_name"] and config.DEFAULTS["biscuit_name"] == "pager"
     saved = tmp_path / "config.json"
     saved.write_text(json.dumps({"biscuit_name": "Flipper"}), encoding="utf-8")
     assert config.load(saved)["biscuit_name"] == "pager"
+    saved.write_text(json.dumps({"biscuit_name": "quartermaster"}), encoding="utf-8")
+    assert config.load(saved)["biscuit_name"] == "quartermaster"
     app = make_app(tmp_path)
-    app.biscuit = Link()
     app.open("Settings")
-    app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == "biscuit_name")
-    text = screen_text(app, drawn)
-    assert "Name on the Biscuit" in text and "Pager is the tested name." in text.replace("\n", " ")
-    press(app, "ENTER")
-    assert app.cfg["biscuit_name"] == "quartermaster"
-    assert "Pager QUARTERMASTER" in screen_text(app, drawn)
-    app.biscuit.state = biscuit.SCANNING
-    press(app, "ENTER")
-    assert app.cfg["biscuit_name"] == "quartermaster" and app.toast_text == biscuit_screen.RUNNING
-    app.biscuit.state = biscuit.OFF
-    press(app, "LEFT")
-    assert app.cfg["biscuit_name"] == "pager"
+    assert "Name on the Biscuit" not in [label for _, label, _, _ in app.screen.items]
+    assert "Biscuit" not in screen_text(app, drawn)
 
 
 def test_the_link_asks_for_the_name_only_when_it_is_wanted():

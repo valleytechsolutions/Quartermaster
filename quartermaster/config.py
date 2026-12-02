@@ -66,16 +66,6 @@ SECTIONS = [
          "Power save off and full legal transmit power on USB adapters, put back after. The country is never "
          "changed."),
     ]),
-    ("NODES", [
-        ("nodes", "Nodes", None, "ESP32 boards that scan Wi-Fi beside your adapters, on USB or wireless. Add, "
-         "name or update them here."),
-        ("flash_node", "Flash a node", None, "Put the node firmware on an ESP32-C5, C3, C6 or S3 board, or update a "
-         "node."),
-        ("biscuit_node", "Biscuit node", None, "Be a Pager 6 GHz node for a Biscuit, Biscuit Pro or Biscuit Ultra, "
-         "with a 6 GHz USB adapter. Add it from a node search on the Biscuit."),
-        ("biscuit_name", "Name on the Biscuit", [("pager", "Pager"), ("quartermaster", "Pager QUARTERMASTER")],
-         "What a Biscuit node reports as. Pager is the tested name. The other adds QUARTERMASTER after it."),
-    ]),
     ("LOGGING", [
         ("log_rows", "Rows per device", [("extremes", "Closest + furthest"), ("track", "Full track")],
          "Closest + furthest keeps two rows per device in a log. Full track adds rows as you move."),
@@ -147,7 +137,11 @@ SECTIONS = [
         ("about", "About", None, "The version, who made Quartermaster, its license, the thanks and the tips."),
     ]),
 ]
-SETTINGS = [item for _, items in SECTIONS for item in items]
+NODE_SETTINGS = [
+    ("biscuit_name", "Name on the Biscuit", [("pager", "Pager"), ("quartermaster", "Pager QUARTERMASTER")],
+     "What a Biscuit node reports as. Pager is the tested name. The other adds QUARTERMASTER after it."),
+]
+SETTINGS = [item for _, items in SECTIONS for item in items] + NODE_SETTINGS
 DEFAULTS = {key: choices[0][0] for key, _, choices, _ in SETTINGS if choices}
 DEFAULTS.update(min_rssi=-100, rssi_step=4, relog_meters=25, relog_seconds=30, ble_interval=1.0,
                 drive_alert_volume="medium")
@@ -246,7 +240,7 @@ def node_entries(items):
 
 
 def load(path=PATH):
-    cfg = dict(DEFAULTS, country_set=False, adsb_set=False, drive_alert_sounds=default_sounds())
+    cfg = dict(DEFAULTS, country_set=False, adsb_set=False, drive_alert_sounds=default_sounds(), jcmk_core="")
     cfg.update(default_lists())
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -304,6 +298,8 @@ def load(path=PATH):
         cfg["wardrift_sequence"] = sequence
     if cluster_key(data.get("cluster_key")):
         cfg["cluster_key"] = cluster_key(data["cluster_key"])
+    from .jcmk import core_address
+    cfg["jcmk_core"] = core_address(data.get("jcmk_core"))
     return cfg
 
 
@@ -312,7 +308,7 @@ def save(cfg, path=PATH):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_name("." + path.name)
     keys = list(DEFAULTS) + list(LISTS) + ["drive_alert_sounds", "cluster_key", "country_set", "adsb_set",
-                                           "wardrift_reporter", "wardrift_sequence"]
+                                           "wardrift_reporter", "wardrift_sequence", "jcmk_core"]
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:

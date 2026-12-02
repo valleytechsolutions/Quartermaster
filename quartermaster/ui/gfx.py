@@ -85,7 +85,7 @@ WDGWARS = {
 }
 THEMES = {"dark": None, "light": LIGHT, "bwm": BWM, "wdgwars": WDGWARS}
 ON_LIGHT = {"quartermaster-logo-dark.png": "quartermaster-logo.png"}
-WHITE_ART = ("biscuitshop-logo.png",)
+WHITE_ART = ("biscuitshop-logo.png", "jcmk-logo.png")
 _inks, _light = None, False
 
 

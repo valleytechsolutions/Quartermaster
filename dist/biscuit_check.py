@@ -27,7 +27,7 @@ def read(path):
 
 vifs = sorted(os.path.basename(p) for p in glob.glob("/sys/class/net/qmmon*"))
 if not vifs:
-    sys.exit("No Quartermaster monitor is running. Start Biscuit Node first, then run this again.")
+    sys.exit("No Quartermaster monitor is running. Start Biscuit node or JCMK node under Node first, then run this again.")
 vif = vifs[0]
 factory = bytes.fromhex(read("/sys/class/net/%s/address" % vif).replace(":", ""))
 own = bytes(radiod.pager_address(factory)) if hasattr(radiod, "pager_address") else factory

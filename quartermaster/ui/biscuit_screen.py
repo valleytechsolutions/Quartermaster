@@ -1,5 +1,5 @@
-"""Biscuit Node, in the menu and under Settings: run as the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra,
-added from a node search on the Biscuit."""
+"""Biscuit node, under Node in the menu: run as the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra, added from
+a node search on the Biscuit."""
 
 from .. import biscuit
 from .gfx import AMBER, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, MUTED, RED, SURFACE, TEXT, W, clock, font
@@ -19,6 +19,7 @@ WORDS = {
 }
 LOGO = "biscuitshop-logo.png"
 BUSY = "Stop %s first: node mode scans 6 GHz only."
+OTHER = "Stop the %s node first: one node mode at a time."
 HELP = ("Set your Biscuit, Biscuit Pro or Biscuit Ultra to Extended node mode and press OK here. Then search for "
         "nodes in the Biscuit manager app and add this one. It shows on the Biscuit as a Pager and scans 6 GHz only, "
         "with a 6 GHz USB adapter.")
@@ -26,11 +27,11 @@ NAMES = ("pager", "quartermaster")
 RUNNING = "Stop the node to change its name."
 
 
-def summary(app):
-    """The word Settings shows for node mode, and its colour."""
-    link = app.biscuit
+def summary(app, link=None, words=WORDS):
+    """The word the Node menu shows for a node mode, and its color."""
+    link = app.biscuit if link is None else link
     if link.running:
-        word, _, color = WORDS.get(link.state, WORDS[biscuit.FAILED])
+        word, _, color = words.get(link.state, words[biscuit.FAILED])
         return word, color
     return ("Stopped", AMBER) if link.state == biscuit.FAILED else ("Off", MUTED)
 
@@ -41,12 +42,6 @@ def reports_as(app):
     if app.biscuit.running:
         return app.biscuit.firmware
     return biscuit.FIRMWARE + (biscuit.TAG if app.cfg.get("biscuit_name") == "quartermaster" else "")
-
-
-def tile(app):
-    """What the menu says under Biscuit Node: what the node is doing, or what it is for while it is off."""
-    word, color = summary(app)
-    return ("6 GHz node", MUTED) if word == "Off" else (word, color)
 
 
 class BiscuitNode(Screen):
@@ -62,6 +57,9 @@ class BiscuitNode(Screen):
         link = app.biscuit
         link.device, link.diy = ("pi" if app.square else "cardputer"), bool(app.square)
         link.tag = app.cfg.get("biscuit_name") == "quartermaster"
+        if app.jcmk.running:
+            app.toast(OTHER % "JCMK", AMBER, 4)
+            return False
         if app.wardriving or app.recon_running:
             app.toast(BUSY % ("the wardrive" if app.wardriving else "Recon"), AMBER, 4)
             return False
