@@ -47,13 +47,23 @@ kinds = {"beacon": 0, "mgmt": 0, "action": 0, "data": 0, "control": 0}
 unicast = {"mgmt": 0, "action": 0, "data": 0}
 to_us = retries = acks = 0
 espnow = {}
+texts = {}
+mine = {}
 while time.monotonic() < end:
     try:
         raw = sock.recv(4096)
     except socket.timeout:
         continue
     head = radiod.radiotap_head(raw)
-    if not head or head[3] is None:
+    if head and head[3] is None:
+        sent = radiod.read_espnow(raw[head[0]:head[1]])
+        if sent and sent[1] == own:
+            msg = radiod.read_enow(sent[2])
+            if msg:
+                mine[msg[0]] = mine.get(msg[0], 0) + 1
+                texts.setdefault(("us", msg[0]), msg[2][:90])
+        continue
+    if not head:
         continue
     fr = raw[head[0]:head[1]]
     if len(fr) < 10:
@@ -74,6 +84,8 @@ while time.monotonic() < end:
         msg = radiod.read_enow(got[2]) if got else None
         key = "%s->%s" % (mac(fr[10:16]), "ALL" if fr[4:10] == b"\xff" * 6 else mac(fr[4:10]))
         espnow.setdefault(key, set()).add(str(msg[0]) if msg else "?")
+        if msg:
+            texts.setdefault((mac(fr[10:16]), msg[0]), msg[2][:90])
 print("Kernel %s, %s %s, channel: %s, interfaces: %s%s" % (
     platform.release(), phy, driver, channel.group(0) if channel else "NONE", " ".join(shared),
     ", NO_VIRTUAL_MONITOR" if "NO_VIRTUAL_MONITOR" in flags else ""))
@@ -82,3 +94,6 @@ print("Heard: " + ", ".join("%s %d" % kv for kv in kinds.items()) +
 print("To us (%s): %d frames, %d retries, %d ACKs" % (mac(own), to_us, retries, acks))
 print("ESP-NOW from other devices: " + (" | ".join("%s types %s" % (k, ",".join(sorted(v))) for k, v in
                                                   sorted(espnow.items())[:6]) or "none"))
+print("We sent: " + (", ".join("type %d x%d" % kv for kv in sorted(mine.items())) or "nothing"))
+for (who, kind), text in sorted(texts.items(), key=str)[:5]:
+    print("Text %s type %d: %r" % (who, kind, bytes(text).rstrip(b"\0")))
