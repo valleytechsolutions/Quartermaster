@@ -76,7 +76,7 @@ The merged image is for a first install: bootloader at 0x2000 on the C5 and at 0
 
 `docs/flasher/` is a page that flashes a node with [ESP Web Tools](https://github.com/esphome/esp-web-tools) 10.5.2, served by GitHub Pages from `/docs` on `main`. Web Serial needs https, which Pages gives. It has two buttons:
 
-- **First install** writes the merged image of the board's chip at 0 and offers to erase the board first. The merged image blanks `nvs` either way, so it always clears the node's name, light and hub.
+- **First install** writes the merged image of the board's chip at 0 and offers to erase the board first. The merged image blanks `nvs` either way, so it always clears the node's light, country and hub. A hub also forgets its wireless nodes. The node's name is kept by Quartermaster, not on the board.
 - **Update, keep settings** writes the app image at `ota_0` and a blank `otadata`, so the board starts the new app, the same as an update from Quartermaster. It cannot check the board's partition table first as Quartermaster does, so it is only for boards that already run Quartermaster Node.
 
 The page, its manifests and copies of the images are made from `quartermaster/assets/node/quartermaster-node.json`. After new images are copied there, run:
