@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.8
+
+- **A Biscuit node works like a Hak5 Pager node.** In Biscuit node mode the node sends from an address that starts like a Pager's (00:13:37) and keeps the last half of the adapter's own. A second monitor on the same adapter takes that address, so the adapter receives and answers what the Biscuit sends to it, as a Pager's radio does, while the node keeps sending, listening and changing channel the way the Pager payload does. An adapter that refuses the second monitor runs the node without it. Because the address is new, remove the old node in the Biscuit Manager app and add it again from Nearby.
+- **The radio helper hears what its monitors receive.** Its packet sockets gave the protocol number in the wrong byte order, so the kernel handed them nothing. The Biscuit node never saw the Biscuit's replies, and Deep scan heard no frames on its monitors. Both now get every frame the adapter receives.
+
 ## 1.4.0
 
 - New: **seven more alert tones.** Scream (one long "aaaa"), Hi-lo, Sonar, Laser, Owl hoot, Ship horn and Wolf whistle join Siren, Yelp, Chirp, Crow caw, Shutter, Ping and Blip. That makes 14 tones and Silent in **Settings > Alert me about**. Quartermaster makes every tone itself, and none is a recording. Saved choices stay as they are.

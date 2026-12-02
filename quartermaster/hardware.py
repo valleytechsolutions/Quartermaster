@@ -17,6 +17,8 @@ import threading
 import time
 
 SYS_NET = Path("/sys/class/net")
+# Biscuit node mode's second monitor, not an adapter.
+ANSWERER = re.compile(r"qmack[0-9]")
 PHY_INFO_SECONDS = 60.0
 _phy_info = {}
 SYS_TTY = Path("/sys/class/tty")
@@ -235,7 +237,7 @@ def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
     adapters = []
     try:
         names = sorted(p.name for p in Path(sys_net).iterdir()
-                       if (p / "phy80211").exists() or (p / "wireless").exists())
+                       if ((p / "phy80211").exists() or (p / "wireless").exists()) and not ANSWERER.fullmatch(p.name))
     except OSError:
         names = []
     for name in names:
