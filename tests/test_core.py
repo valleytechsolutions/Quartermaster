@@ -700,6 +700,14 @@ def one_radio(tmp_path, monkeypatch):
     return base, asked, said
 
 
+def test_the_second_monitor_of_a_biscuit_node_is_not_listed_as_an_adapter(tmp_path, monkeypatch):
+    base, _, _ = one_radio(tmp_path, monkeypatch)
+    for name in ("qmmon0", "qmack0"):
+        (base.parent / name / "phy80211").mkdir(parents=True)
+        (base.parent / name / "phy80211" / "name").write_text("phy4\n")
+    assert [a["interface"] for a in hardware.wifi_adapters()] == ["qmmon0", "wlan1"]
+
+
 def test_what_iw_says_about_a_radio_is_kept_a_minute_while_it_stays_plugged_in(tmp_path, monkeypatch, later):
     base, asked, said = one_radio(tmp_path, monkeypatch)
     first = hardware.wifi_adapters()
