@@ -621,6 +621,16 @@ def test_keys_are_typed_tested_and_removed_on_the_device(tmp_path, drawn):
     assert "Add a key to start uploading" in text and text.count("NO KEY") == 3
 
 
+def test_keys_offer_remove_only_for_a_key_that_is_set(tmp_path, drawn):
+    app = make_app(tmp_path)
+    press(app, "K", "DOWN")
+    assert ("D", "Remove") not in app.screen.hints(app) and ("T", "Test") in app.screen.hints(app)
+    app.save_key("wigle_name", "Pearl")
+    assert ("D", "Remove") in app.screen.hints(app)
+    press(app, "DOWN")
+    assert ("D", "Remove") not in app.screen.hints(app)
+
+
 def test_settings_are_saved_and_locked_while_scanning(tmp_path, drawn):
     app = make_app(tmp_path)
     press(app, "S", "RIGHT")
@@ -1311,6 +1321,60 @@ def test_a_flashed_board_that_does_not_come_back_leads_to_my_nodes(tmp_path, dra
     assert isinstance(app.screen, screens.FlashTargets)
 
 
+def test_another_node_found_while_a_board_is_flashed_is_never_offered_as_that_board(
+        tmp_path, drawn, ports_let_go, later):
+    log, gate = [], threading.Event()
+    app, rig = node_app(tmp_path, ports={"ttyACM0": ("303a:1001", NATIVE, Talker(b""))})
+    app._booted = True
+    app.flasher_class = FakeFlasher(log, gate=gate)
+    open_entry(app, "flash")
+    press(app, "ENTER", "ENTER")
+    wait_for(lambda: app.flash_job.state == "writing")
+    _, dev, _ = usb_serial(tmp_path / "bus", {"ttyACM2": ("303a:1001", "")})
+    rig.bus.add(dev / "ttyACM2", FakeNode(THREE, clock=rig.clock))
+    rig.manager.scan()
+    assert [node["id"] for node in rig.manager.found()] == [THREE]
+    gate.set()
+    finish(app)
+    text = screen_text(app, drawn)
+    assert "Done. It starts again as a node…" in text and "Add it" not in text
+    later(2)
+    app.step(0)
+    assert app.toast_text == "New node found. Node > My nodes to add it."
+    rig.bus.add(rig.dev / "ttyACM0", FakeNode(ONE, clock=rig.clock))
+    rig.clock.advance(60)
+    rig.manager.scan()
+    rig.settle()
+    app.toast_text = ""
+    later(2)
+    app.step(0)
+    text = screen_text(app, drawn)
+    assert "Done. It is back as a node: ESP32-C5 E4F5." in text and app.toast_text == ""
+    press(app, "ENTER")
+    assert [node["id"] for node in rig.manager.known()] == [ONE]
+
+
+def test_a_node_in_my_nodes_flashed_from_its_bare_port_is_said_to_be_back(tmp_path, drawn, ports_let_go, monkeypatch):
+    log = []
+    app, rig = node_app(tmp_path, ports={"ttyACM0": ("303a:1001", NATIVE, Talker(b""))}, configured=(ONE,))
+    app.flasher_class = FakeFlasher(log)
+    open_entry(app, "flash")
+    assert screens.flash_targets(app)[0]["node"] is None
+    press(app, "ENTER", "ENTER")
+    finish(app)
+    assert "Done. It starts again as a node…" in screen_text(app, drawn)
+    rig.bus.add(rig.dev / "ttyACM0", FakeNode(ONE, clock=rig.clock))
+    rig.clock.advance(60)
+    rig.manager.scan()
+    rig.settle()
+    monkeypatch.setattr(screens.Flashing, "COMEBACK", 0.0)
+    text = screen_text(app, drawn)
+    assert rig.manager.node(ONE)["connected"] and "Done. It starts again as a node by itself." in text
+    assert "has not come back" not in text and "My nodes" not in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.FlashTargets)
+
+
 @pytest.mark.parametrize("profile", ["st7735-128", "st7789-240"])
 def test_on_a_hat_the_node_screens_have_their_own_layout_and_a_flashed_board_is_added_with_ok(
         tmp_path, drawn, ports_let_go, monkeypatch, profile):
@@ -1333,6 +1397,11 @@ def test_on_a_hat_the_node_screens_have_their_own_layout_and_a_flashed_board_is_
     text = screen_text(app, drawn)
     assert "OK flash · K2 back" in text and "ESP32-C5 E4F5" in text
     target = next(target for target in screens.flash_targets(app) if target["node"] == ONE)
+    app.ask_flash(target)
+    assert "Keeps its settings" in screen_text(app, drawn)
+    press(app, "DOWN")
+    assert "Erases the board" in screen_text(app, drawn)
+    press(app, "ESC")
     app.flash(target, "update")
     finish(app)
     rig.manager.scan()
@@ -1342,6 +1411,106 @@ def test_on_a_hat_the_node_screens_have_their_own_layout_and_a_flashed_board_is_
     press(app, "ENTER")
     assert isinstance(app.screen, screens.Nodes) and ONE in [node["id"] for node in rig.manager.known()]
     assert "OK open · K2 back" in screen_text(app, drawn)
+
+
+def on_a_hat(monkeypatch, profile):
+    size = int(profile.rsplit("-", 1)[1])
+    for name, value in (("profile", profile), ("width", size), ("height", size)):
+        monkeypatch.setattr(Display, name, value, raising=False)
+
+
+def hat_words(app, drawn, monkeypatch):
+    """The words on a HAT screen in one line, once it is checked that none of them runs into the footer."""
+    app.toast_text = ""
+    for text, (y, _) in placed(app, monkeypatch).items():
+        assert y > app.square.bottom or y + app.square.small.size <= app.square.bottom, text
+    return screen_text(app, drawn).replace("\n", " ")
+
+
+@pytest.mark.parametrize("profile", ["st7735-128", "st7789-240"])
+def test_on_a_hat_node_names_actions_and_troubles_are_shown_in_full(tmp_path, drawn, ports_let_go, monkeypatch,
+                                                                     profile):
+    on_a_hat(monkeypatch, profile)
+    app, rig = node_app(tmp_path, configured=(TWO, THREE))
+    rig.manager.rename(THREE, "ESP32-C5 E4F7")
+    open_entry(app, "nodes")
+    app.screen.index = 2
+    words = screen_text(app, drawn).split("\n")
+    assert "ESP32-C5 E4F5" in words and "ESP32-C5 E4F7" in words and "Not plugged in" in words
+    real = rig.manager.node
+    monkeypatch.setattr(rig.manager, "node", lambda node_id: dict(real(node_id), capabilities=["espnow"]))
+    open_node(app, TWO)
+    actions = [key for key, _, _ in app.screen.actions(rig.manager.node(TWO))]
+    for key, label in (("hub", "Hub for wireless nodes"), ("update", "Update firmware")):
+        app.screen.index = actions.index(key)
+        words = hat_words(app, drawn, monkeypatch)
+        assert (label if app.square.large else screens.NodeDetail.SHORT[key]) in screen_text(app, drawn).split("\n")
+    assert "1.0.0 to %s" % screens.bundled_firmware() in words
+    app.screen.index = 0
+    for error in (nodes.SILENT, nodes.NEWER, nodes.OLDER, nodes.REFUSED, nodes.NO_BLE, nodes.NO_HUB, nodes.NO_HUB_SET,
+                  nodes.AWAY, nodes.NOT_ON_HUB, nodes.NO_ESPNOW, nodes.HUB_FAILED):
+        air = error in (nodes.NO_HUB, nodes.NO_HUB_SET, nodes.AWAY, nodes.NOT_ON_HUB)
+        over = {"error": error, "connected": not air, "wireless": air, "port": "" if air else rig.path("ttyUSB1")}
+        monkeypatch.setattr(rig.manager, "node", lambda node_id, over=over: dict(real(node_id), **over))
+        words = hat_words(app, drawn, monkeypatch)
+        assert error in words and "Name" in words, error
+        assert (screens.NodeDetail.STRANDED in words) == (error == nodes.NOT_ON_HUB)
+
+
+@pytest.mark.parametrize("profile", ["st7735-128", "st7789-240"])
+def test_on_a_hat_the_hub_screens_say_in_full_why_a_node_cannot_be_added(tmp_path, drawn, ports_let_go, monkeypatch,
+                                                                          profile):
+    on_a_hat(monkeypatch, profile)
+    app, rig, hub = hub_app(tmp_path)
+    rig.manager.set_hub(HUB, True)
+    rig.settle()
+    rig.manager.pair()
+    rig.settle(2)
+    app.push(screens.Pairing())
+    words = hat_words(app, drawn, monkeypatch)
+    assert "ADD WIRELESS" in words and "ADD A" not in words and "Hold BOOT on the new node for 2 seconds." in words
+    rig.manager.pair_error = nodes.ADMIT_ERRORS["node"]
+    assert nodes.ADMIT_ERRORS["node"] in hat_words(app, drawn, monkeypatch)
+    rig.manager.pair_until = 0
+    words = hat_words(app, drawn, monkeypatch)
+    assert nodes.ADMIT_ERRORS["node"] in words and "Pairing is closed. Press OK to open it again." in words
+    rig.manager.hub_ok, rig.manager.hub_error = False, nodes.NO_ESPNOW
+    words = hat_words(app, drawn, monkeypatch)
+    assert "Waiting for the hub to answer." in words and nodes.NO_ESPNOW in words
+    rig.manager.hub_ok, rig.manager.hub_error = True, ""
+    rig.manager.admit(AIR1, "Bow")
+    rig.settle(3)
+    hub.unplug()
+    rig.settle()
+    open_entry(app, "nodes")
+    for node_id in (HUB, AIR1):
+        app.screen.choose(app, node_id)
+        assert "The hub is unplugged. Wireless nodes wait for it." in hat_words(app, drawn, monkeypatch)
+    app.screen.choose(app, ONE)
+    assert "The hub is unplugged" not in hat_words(app, drawn, monkeypatch)
+
+
+@pytest.mark.parametrize("profile", ["st7735-128", "st7789-240"])
+def test_on_a_hat_a_failed_flash_scrolls_through_every_step_of_the_boot_help(
+        tmp_path, drawn, ports_let_go, monkeypatch, profile):
+    on_a_hat(monkeypatch, profile)
+    app, rig = node_app(tmp_path, ports={"ttyACM0": ("303a:1001", NATIVE, Talker(b""))})
+    app.flasher_class = FakeFlasher([], error=flasher.UNREADY)
+    open_entry(app, "flash")
+    press(app, "ENTER", "ENTER")
+    finish(app)
+    ui = app.square
+    lines = [line for text in (flasher.UNREADY, " ".join(screens.BOOT_HELP))
+             for line in gfx.Canvas().wrap(text, ui.size - 10, ui.small)]
+    hat_words(app, drawn, monkeypatch)
+    seen = set(drawn)
+    for _ in lines:
+        press(app, "DOWN")
+        hat_words(app, drawn, monkeypatch)
+        seen |= set(drawn)
+    assert set(lines) <= seen and "It did not work" in drawn and isinstance(app.screen, screens.Flashing)
+    press(app, *["UP"] * len(lines))
+    assert lines[0] in screen_text(app, drawn).split("\n")
 
 
 def test_an_added_node_that_is_updated_says_done_and_goes_back(tmp_path, drawn, ports_let_go):
@@ -1518,6 +1687,26 @@ def test_a_node_behind_a_bridge_is_flashed_as_one_before_the_hardware_check_has_
     app.flash(target, "update")
     finish(app)
     assert log[1][:2] == ("connect", False) and app.flash_job.state == "done"
+
+
+def test_a_board_that_takes_the_stable_name_of_a_node_behind_the_same_bridge_is_listed_and_flashed_apart(
+        tmp_path, ports_let_go):
+    shared = "usb-1a86_USB_Serial-if00-port0"
+    app, rig = node_app(tmp_path, ports={"ttyUSB0": ("1a86:7523", shared, FakeNode(ONE))}, configured=(ONE,))
+    _, dev, by_id = usb_serial(tmp_path / "bus", {"ttyUSB1": ("1a86:7523", "")})
+    (by_id / shared).unlink()
+    (by_id / shared).symlink_to(dev / "ttyUSB1")
+    blank = rig.bus.add(dev / "ttyUSB1", Talker(b""))
+    rig.manager.scan()
+    app.hw.serial_ports = serial_ports(rig.sys_tty, rig.dev, rig.by_id)
+    targets = screens.flash_targets(app)
+    assert [(target["node"], target["path"]) for target in targets] == [(ONE, rig.path("ttyUSB0")),
+                                                                         (None, str(by_id / shared))]
+    log = []
+    app.flasher_class = FakeFlasher(log, during=lambda: blank.taken)
+    app.flash(targets[0], "update")
+    finish(app)
+    assert log[:2] == [("open", rig.path("ttyUSB0")), ("connect", False, False)]
 
 
 def test_a_node_with_newer_firmware_asks_for_a_newer_quartermaster_and_is_never_offered_an_older_one(
@@ -1958,6 +2147,60 @@ def test_moving_the_hub_asks_first_when_its_wireless_nodes_must_be_added_again(t
     app.screen.index = [action for action, _, _ in app.screen.actions(rig.manager.node(TWO))].index("remove")
     press(app, "ENTER")
     assert "Your 1 wireless node stops until this node is the hub again." in screen_text(app, drawn).replace("\n", " ")
+
+
+def test_a_first_install_of_the_hub_or_of_a_wireless_node_says_what_must_be_added_again(
+        tmp_path, drawn, ports_let_go):
+    log = []
+    app, rig, hub = hub_app(tmp_path)
+    app.flasher_class = FakeFlasher(log)
+    rig.manager.set_hub(HUB, True)
+    rig.settle()
+    rig.manager.pair()
+    rig.settle(2)
+    rig.manager.admit(AIR1, "Bow")
+    rig.settle(3)
+    lost = "Your 1 wireless node must be added again. Hold BOOT on each one for 2 seconds."
+    target = next(target for target in screens.flash_targets(app) if target["node"] == HUB)
+    app.ask_flash(target)
+    press(app, "DOWN", "ENTER")
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert isinstance(app.screen, screens.Confirm) and "Install from scratch?" in text and lost in text
+    press(app, "ESC")
+    assert app.flash_job is None and log == []
+    app.flasher_class = FakeFlasher(log, error=flasher.LAYOUT, at="install")
+    app.ask_flash(target)
+    press(app, "ENTER")
+    finish(app)
+    assert app.flash_job.error == flasher.LAYOUT and ("install", "update") in log
+    press(app, "ENTER")
+    assert "This erases the board and its settings. " + lost in screen_text(app, drawn).replace("\n", " ")
+    press(app, "ESC", "ESC")
+    rig.manager.scan()
+    rig.settle()
+    next(entry for entry in rig.manager.configured if entry["id"] == ONE)["wireless"] = True
+    app.flasher_class = FakeFlasher(log)
+    app.ask_flash(next(target for target in screens.flash_targets(app) if target["node"] == ONE))
+    press(app, "DOWN", "ENTER")
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "It must be added to the hub again. Hold BOOT on it for 2 seconds." in text
+    press(app, "RIGHT", "ENTER")
+    finish(app)
+    assert isinstance(app.screen, screens.Flashing) and app.flash_job.mode == "first" and ("install", "first") in log
+    words = "This erases the board and its settings. Your 17 wireless nodes must be added again. Hold BOOT on each " \
+            "one for 2 seconds."
+    assert len(gfx.Canvas().wrap(words, gfx.W - 96, gfx.font("ui", 9))) <= 4
+
+
+def test_a_first_install_of_a_node_that_no_wireless_node_needs_asks_nothing_more(tmp_path, ports_let_go):
+    log = []
+    app, rig = node_app(tmp_path, configured=(ONE, TWO))
+    app.flasher_class = FakeFlasher(log)
+    assert app.pairing_lost(ONE) == app.pairing_lost(None) == ""
+    app.ask_flash(next(target for target in screens.flash_targets(app) if target["node"] == ONE))
+    press(app, "DOWN", "ENTER")
+    finish(app)
+    assert isinstance(app.screen, screens.Flashing) and ("install", "first") in log
 
 
 def test_the_pairing_screen_says_when_the_hub_is_plugged_in_but_not_answering_yet(tmp_path, drawn, ports_let_go):

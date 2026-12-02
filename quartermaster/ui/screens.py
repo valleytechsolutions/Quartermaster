@@ -1350,6 +1350,8 @@ class Keys(Screen, ListMixin):
     def hints(self, app):
         if self.index == 0:
             return [("OK", "Open"), ("F/X", "Move"), ("Esc", "Back")]
+        if not app.accounts().get(accounts.FIELDS[self.index - 1][0]):
+            return [("OK", "Type it"), ("T", "Test"), ("Esc", "Back")]
         return [("OK", "Type it"), ("T", "Test"), ("D", "Remove"), ("Esc", "Back")]
 
     def render(self, c, app):
@@ -1768,7 +1770,8 @@ class Nodes(Screen, ListMixin):
         return super().handle(key, app)
 
     def square(self, ui, c, app):
-        """On a square HAT: each node with its state, and under the list what the chosen row does."""
+        """On a square HAT: each node with its state, and under the list what the chosen row does. The small HAT
+        keeps the rows for the names and says the state under the list."""
         rows = self.rows(app)
         if not rows:
             y = ui.paragraph(c, "No nodes yet", ui.top + 3, TEXT, face=ui.bold)
@@ -1778,23 +1781,36 @@ class Nodes(Screen, ListMixin):
         entries = []
         for kind, node in rows:
             if kind == "new":
-                entries.append((default_name(node), "New", GOLD))
+                entries.append((default_name(node), "New" if ui.large else "", GOLD))
             elif kind == "pair":
                 entries.append(("Add a wireless node", "", MUTED))
             else:
-                entries.append((node["name"],) + node_word(node))
-        band = ui.row + 2
-        ui.rows(c, entries, self.index, bottom=ui.bottom - band)
+                entries.append((node["name"],) + (node_word(node) if ui.large else ("", MUTED)))
         kind, node = rows[self.index]
+        note = hub_note(app) if kind == "known" and (node["hub"] or node["wireless"]) else None
+        word, tint = node_word(node) if kind == "known" and not ui.large and not note else ("", MUTED)
         if kind == "new":
             text, color = "New node. OK adds it.", GOLD
         elif kind == "pair":
             text, color = "Pair with the hub.", GOLD
+        elif note:
+            text, color = note
         elif node["plan_channels"]:
             text, color = channels_text(node), MUTED
         else:
-            text, color = node_word(node)
-        c.text((5, ui.bottom - band + 3), text, ui.small, color, width=ui.size - 10)
+            text, color = ("", MUTED) if word else node_word(node)
+        lines = len(c.wrap(text, ui.size - 10, ui.small)) if note else 1
+        band = max(ui.row + 2, lines * (ui.small.size + 3) + 4)
+        ui.rows(c, entries, self.index, bottom=ui.bottom - band)
+        y, x = ui.bottom - band + 3, 5
+        if note:
+            ui.paragraph(c, text, y, color, face=ui.small)
+            text = ""
+        if word:
+            c.text((x, y), word, ui.small, tint)
+            x += int(c.text_width(word, ui.small)) + 6
+        if text:
+            c.text((x, y), text, ui.small, color, width=ui.size - 5 - x)
         return "OK %s · K2 back" % {"new": "add", "pair": "pair"}.get(kind, "open")
 
 
@@ -1811,6 +1827,7 @@ class NodeDetail(Screen, ListMixin):
             "forget": "The hub forgets it. Hold BOOT on it for 2 seconds to add it again."}
     STRANDED = "Hold BOOT on it for 2 seconds, then add it from My nodes."
     AGAIN = "It shows up again while pairing is open."
+    SHORT = {"hub": "Wireless hub", "update": "Update"}
 
     def __init__(self, node_id):
         self.node_id = node_id
@@ -1915,12 +1932,20 @@ class NodeDetail(Screen, ListMixin):
         c.text((5, y), node["name"], ui.bold, TEXT, width=ui.size - 12 - int(c.text_width(word, ui.small)))
         y += ui.bold.size + 4
         _, left, tint, right = self.summary(node)
-        for line, shade in ((left, tint), (right, MUTED)):
-            if line:
-                c.text((5, y), line, ui.small, shade, width=ui.size - 10)
-                y += ui.small.size + 3
-        ui.rows(c, [(label, value, GOLD if self.index == i else MUTED) if key not in ("remove", "forget")
-                    else (label, "", RED) for i, (key, label, value) in enumerate(actions)], self.index, start=y + 2)
+        if node["error"] == NOT_ON_HUB:
+            left += " " + (self.AGAIN + " Add it from My nodes." if foreign(node) else self.STRANDED)
+        if left and left != channels_text(node):
+            y = ui.paragraph(c, left, y, tint, end=ui.bottom - ui.row, face=ui.small)
+        elif left:
+            c.text((5, y), left, ui.small, tint, width=ui.size - 10)
+            y += ui.small.size + 3
+        if right:
+            c.text((5, y), right, ui.small, MUTED, width=ui.size - 10)
+            y += ui.small.size + 3
+        short = {} if ui.large else self.SHORT
+        ui.rows(c, [(short.get(key, label), value, GOLD if self.index == i else MUTED)
+                    if key not in ("remove", "forget") else (label, "", RED)
+                    for i, (key, label, value) in enumerate(actions)], self.index, start=y + 2)
         return "OK change · K2 back"
 
     def handle(self, key, app):
@@ -2015,6 +2040,7 @@ class Pairing(Screen, ListMixin):
     """Node > My nodes > Add a wireless node. The hub's pairing window stays open while this screen does."""
 
     title = "ADD A WIRELESS NODE"
+    short_title = "ADD WIRELESS"
     VISIBLE = 4
 
     def __init__(self):
@@ -2126,6 +2152,9 @@ class Pairing(Screen, ListMixin):
             first, color = "Hold BOOT on the new node for 2 seconds.", TEXT
         else:
             first, color = "Pairing is closed. Press OK to open it again.", MUTED
+        note = hub["note"] if hub is not None else ""
+        if note and left:
+            first, color, note = note, AMBER, ""
         y = ui.top + 3
         if left:
             clock = "%d:%02d" % divmod(left, 60)
@@ -2133,13 +2162,20 @@ class Pairing(Screen, ListMixin):
             y = ui.paragraph(c, first, y + ui.bold.size + 4, color, face=ui.small)
         else:
             y = ui.paragraph(c, first, y, color, face=ui.small)
+        if hub is not None and hub["connected"] and not hub["ready"] and hub["error"]:
+            y = ui.paragraph(c, hub["error"], y + 2, MUTED, face=ui.small)
+        end = ui.bottom
+        if note:
+            end -= len(c.wrap(note, ui.size - 10, ui.small)) * (ui.small.size + 3) + 4
+            ui.paragraph(c, note, end + 4, AMBER, face=ui.small)
         rows = self.rows(app, names)
         self.clamp(len(rows), len(rows))
-        if rows:
+        if rows and end - y - 2 >= ui.row:
             ui.rows(c, [(default_name(item), "Adding…" if item["adding"] else "New", GOLD) if kind == "join"
-                        else (item["name"], "Added", GREEN) for kind, item in rows], self.index, start=y + 2)
+                        else (item["name"], "Added", GREEN) for kind, item in rows], self.index, start=y + 2,
+                    bottom=end)
         elif left:
-            ui.paragraph(c, "No new node has asked yet.", y + 4, FAINT, face=ui.small)
+            ui.paragraph(c, "No new node has asked yet.", y + 4, FAINT, end=end, face=ui.small)
         return " · ".join("%s %s" % ("K2" if key == "Esc" else key, label.lower()) for key, label in self.hints(app)
                           if key in ("OK", "Esc"))
 
@@ -2259,20 +2295,27 @@ class Flashing(Screen):
 
     def offer(self, app):
         """What the screen offers once a board that is not added yet is flashed: ("add", the node) once it is back
-        as a node, ("wait", None) for the first seconds, then ("late", None). ("", None) otherwise."""
+        as a node, ("wait", None) for the first seconds, then ("late", None). ("", None) otherwise, as when it comes
+        back as a node that is in My nodes."""
         job = self.job
         if job.state != "done" or job.target["configured"]:
             return "", None
         real = os.path.realpath(job.path) if job.path else ""
+
+        def flashed(node):
+            return node["id"] == job.target["node"] or real and node["port"] and os.path.realpath(node["port"]) == real
+        if any(node["connected"] and flashed(node) for node in app.nodes.known()):
+            return "", None
         found = app.nodes.found()
         for node in found:
-            if node["id"] == job.target["node"] or real and node["port"] and os.path.realpath(node["port"]) == real:
+            if flashed(node):
                 return "add", node
+        if self.done_at is None:
+            self.done_at = time.monotonic()
+            self.before.update(node["id"] for node in found)
         fresh = [node for node in found if node["id"] not in self.before]
         if len(fresh) == 1 and job.target["node"] is None:
             return "add", fresh[0]
-        if self.done_at is None:
-            self.done_at = time.monotonic()
         return ("late" if time.monotonic() - self.done_at > self.COMEBACK else "wait"), None
 
     def permanent(self):
@@ -2338,14 +2381,24 @@ class Flashing(Screen):
             c.text((10, TOP + 56 + i * 13), line, font("ui", 9), color, width=W - 20)
 
     def square(self, ui, c, app):
-        """On a square HAT: the board, the bar and the same words, wrapped to the screen."""
+        """On a square HAT: the board, the bar and the same words, wrapped to the screen. The stick scrolls what
+        went wrong when it is too long."""
         job = self.job
         y = ui.paragraph(c, job.target["title"], ui.top + 3, GOLD, face=ui.bold)
         if job.state == "failed":
-            y = ui.paragraph(c, "It did not work", y + 2, RED, face=ui.bold)
-            y = ui.paragraph(c, job.error, y + 1, TEXT, face=ui.small)
-            if job.needs_boot:
-                ui.paragraph(c, " ".join(BOOT_HELP), y + 2, MUTED, face=ui.small)
+            y = ui.paragraph(c, "It did not work", y + 2, RED, face=ui.bold) + 1
+            parts = [(job.error, TEXT)] + ([(" ".join(BOOT_HELP), MUTED)] if job.needs_boot else [])
+            lines = [(line, color) for text, color in parts for line in c.wrap(text, ui.size - 10, ui.small)]
+            height = ui.small.size + 3
+            visible = max(1, (ui.bottom - y) // height)
+            ui.detail_line = max(0, min(ui.detail_line, len(lines) - visible))
+            if len(lines) > visible:
+                track = visible * height
+                c.line((ui.size - 1, y + ui.detail_line * track // len(lines), ui.size - 1,
+                        y + (ui.detail_line + visible) * track // len(lines)), fill=GOLD)
+            for line, color in lines[ui.detail_line:ui.detail_line + visible]:
+                c.text((5, y), line, ui.small, color)
+                y += height
         else:
             done = job.state == "done"
             high = 8 if ui.large else 6
@@ -2369,8 +2422,9 @@ class Flashing(Screen):
                 app.pop()
             return True
         if state == "failed" and key == "ENTER" and job.error == flasher.LAYOUT and job.mode != "first":
-            app.confirm("Install from scratch?", "This erases the board and its settings.", "Install",
-                        lambda: app.retry_flash(job, "first"), danger=True)
+            words = " ".join(part for part in ("This erases the board and its settings.",
+                                               app.pairing_lost(job.target["node"])) if part)
+            app.confirm("Install from scratch?", words, "Install", lambda: app.retry_flash(job, "first"), danger=True)
         elif state == "failed" and key == "ENTER" and not self.permanent():
             app.retry_flash(self.job)
         elif state in ("done", "failed") and key in ("ENTER", "ESC", "BACKSPACE"):

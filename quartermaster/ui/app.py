@@ -576,7 +576,10 @@ class App:
         fresh = [node["id"] for node in self.nodes.found() if node["id"] not in self._announced]
         if fresh:
             self._announced.update(fresh)
-            if not isinstance(self.screen, (screens.Nodes, screens.Flashing)):
+            if isinstance(self.screen, screens.Flashing):
+                kind, node = self.screen.offer(self)
+                fresh = [node_id for node_id in fresh if kind != "add" or node_id != node["id"]]
+            if fresh and not isinstance(self.screen, screens.Nodes):
                 self.toast("New node found. Node > My nodes to add it.", GOLD, 5)
 
     def add_node(self, node_id, name):
@@ -625,8 +628,30 @@ class App:
             return self.confirm("Install the node firmware?", "This erases the board and makes it a Quartermaster "
                                 "Node. It takes about a minute.", "Install", lambda: self.flash(target, "first"),
                                 default=1)
+
+        def chosen(mode):
+            lost = self.pairing_lost(target["node"]) if mode == "first" else ""
+            if lost:
+                self.confirm("Install from scratch?", "This erases the board and its settings. " + lost, "Install",
+                             lambda: self.flash(target, mode), danger=True)
+            else:
+                self.flash(target, mode)
         options = [("update", "Update", "keeps its settings"), ("first", "First install", "erases the board")]
-        self.push(screens.Picker("How to flash it?", options, target["mode"], lambda mode: self.flash(target, mode)))
+        self.push(screens.Picker("How to flash it?", options, target["mode"], chosen))
+
+    def pairing_lost(self, node_id):
+        """What erasing a node in My nodes also takes: the wireless nodes the hub knows, or a wireless node's place
+        on the hub. "" when nothing more."""
+        node = self.nodes.node(node_id) if node_id else None
+        if node is None or not node["configured"]:
+            return ""
+        count = self.nodes.wireless()
+        if count and not self.nodes.stranded(node_id):
+            return "Your %s must be added again. Hold BOOT on each one for 2 seconds." % \
+                screens.plural(count, "wireless node")
+        if node["wireless"]:
+            return "It must be added to the hub again. Hold BOOT on it for 2 seconds."
+        return ""
 
     def flash(self, target, mode):
         """Flash a board on a worker thread, and show how far it got."""

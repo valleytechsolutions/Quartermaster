@@ -181,7 +181,8 @@ class SquareUI:
             delta = -1 if name in ("UP", "LEFT") else 1
             screen.index = (screen.index + delta) % len(screen.TILES)
             return True
-        if isinstance(screen, screens.Confirm) and name in ("UP", "DOWN"):
+        failed = isinstance(screen, screens.Flashing) and screen.job.state == "failed"
+        if (failed or isinstance(screen, screens.Confirm)) and name in ("UP", "DOWN"):
             self.detail_line = max(0, self.detail_line + (1 if name == "DOWN" else -1))
             return True
         return False
@@ -212,6 +213,19 @@ class SquareUI:
             c.put((x + self.size // 16, yy + step // 2), "␣" if char == " " else char, self.body,
                   GOLD_INK if active else TEXT, "mm")
         return "OK type · K3 close"
+
+    def picker(self, c, screen):
+        """The choices. When they say what they do, the chosen one says it under the list."""
+        labels = [label for _, label, _ in screen.options]
+        detail = screen.options[screen.index][2]
+        if not any(option[2] for option in screen.options):
+            self.rows(c, labels, screen.index)
+            return
+        band = self.row + 2
+        self.rows(c, labels, screen.index, bottom=self.bottom - band)
+        if detail:
+            c.text((5, self.bottom - band + 3), detail[:1].upper() + detail[1:], self.small, MUTED,
+                   width=self.size - 10)
 
     def home(self, c, app, screen):
         band = self.row + 2
@@ -453,7 +467,7 @@ class SquareUI:
             screen.render(source, app)
             return splash.fit_square(source.image, self.size)
         c = self.canvas()
-        self.heading(c, screen.title or "Quartermaster", app.hw.battery)
+        self.heading(c, getattr(screen, "short_title", "") or screen.title or "Quartermaster", app.hw.battery)
         foot = "OK select · K3 actions"
         if self.mode == "actions":
             self.heading(c, "Actions", app.hw.battery)
@@ -472,7 +486,7 @@ class SquareUI:
             self.confirm(c, screen)
             foot = "↔ choose · OK confirm"
         elif isinstance(screen, screens.Picker):
-            self.rows(c, [label for _, label, _ in screen.options], screen.index)
+            self.picker(c, screen)
         elif isinstance(screen, screens.TextInput):
             foot = self.editor(c, screen)
         elif isinstance(screen, screens.PhoneSetup):

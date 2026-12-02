@@ -607,6 +607,10 @@ class NodeManager:
                 if port["path"] in self.lent and real not in self.away:
                     self.away[real] = self.lent[port["path"]]
                     hardware.hold_port(real, "node")
+            for link in self.links.values():
+                port = self.ports.get(link.real)
+                if port is not None:
+                    link.path = port["path"]
             busy = {link.real for link in self.links.values()} | set(self.away) | set(self.twins) | set(self.dragons)
         for real, port in sorted(self.ports.items(), key=lambda item: item[1]["usb_id"] != hardware.NODE_NATIVE):
             native = port["usb_id"] == hardware.NODE_NATIVE
