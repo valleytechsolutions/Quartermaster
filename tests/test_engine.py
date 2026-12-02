@@ -1,5 +1,6 @@
 import csv
 import functools
+import gc
 import io
 import os
 import shutil
@@ -8,11 +9,12 @@ import stat
 import subprocess
 import threading
 import time
+import tracemalloc
 import types
 
 import pytest
 
-from quartermaster import engine, gnss, hardware, wigle
+from quartermaster import engine, gnss, hardware, tracker, wigle
 from quartermaster.engine import Wardrive
 from quartermaster.gnss import GPS
 from quartermaster.wifi import parse_iw_scan
@@ -1442,6 +1444,34 @@ def test_logged_read_while_a_part_ends_and_while_it_is_counted_never_drops(tmp_p
     logged.append(drive.status()["rows"])
     drive.stop()
     assert logged == [40, 41, 41, 41] == [40] + [len(whole(first))] * 3
+
+
+def test_the_devices_kept_in_memory_fit_in_about_40_mb_as_the_cardputerzero_has_little_to_spare():
+    for extremes in (False, True):
+        heard = tracker.Tracker(accuracy=wigle.accuracy_m, extremes=extremes)
+        count = 3000
+        gc.collect()
+        tracemalloc.start()
+        try:
+            for i in range(count):
+                mac = "AA:BB:%02X:%02X:%02X:%02X" % (i >> 16 & 255, i >> 8 & 255, i & 255, extremes)
+                for sighting in range(4):
+                    fix = dict(FIX, latitude=FIX["latitude"] + sighting / 1e4, longitude=FIX["longitude"] - i / 1e6)
+                    when = NOW + i + sighting / 4
+                    if i % 2:
+                        heard.observe(tracker.WIFI, mac, -60 - 7 * sighting, when, fix, name="Network %d" % i,
+                                      security="WPA2", capabilities="".join(("[WPA2-PSK-CCMP]", "[ESS]")),
+                                      channel=6, frequency=2437, band="2.4")
+                    else:
+                        heard.observe(tracker.BLE, mac, -60 - 7 * sighting, when, fix, name="Tag %d" % i,
+                                      capabilities="Misc [LE]", extra=76)
+                if i % 100 == 99:
+                    heard.take_extremes()
+            each = tracemalloc.get_traced_memory()[0] / count
+        finally:
+            tracemalloc.stop()
+        cap = min(engine.MAX_TRACKED, engine.MAX_TRACKED_EXTREMES) if extremes else engine.MAX_TRACKED
+        assert 600 < each < 1600 and each * cap < 45e6, (extremes, each, cap)
 
 
 def test_with_closest_and_furthest_fewer_devices_are_kept_in_memory(tmp_path, monkeypatch):

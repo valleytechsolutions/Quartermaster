@@ -9,6 +9,7 @@ from quartermaster.ui.app import NODE_ON, NODE_ON_SHORT
 from tests import test_pi_words, test_radiod
 from tests.test_biscuit import (ADAPTERS6, NET6, PAGER, FakeRadio, Link, QuietSocket, beacon, drawn_in, radiotap,
                                 wait_for)
+from tests.test_biscuit import FakeClient as BiscuitClient
 from tests.test_pi_words import act, look, said
 from tests.test_radiod import ask, radiod, session
 from tests.test_ui import make_app, press, screen_text
@@ -282,6 +283,22 @@ def test_the_link_drops_when_the_core_goes_quiet_and_comes_back_with_it():
     gone = states.index("searching")
     assert "scanning" in states[:gone] and "scanning" in states[gone:] and states[-1] == "scanning"
     assert all(freq == 2437 for _, _, freq in radio.sent)
+
+
+def test_the_6ghz_channel_is_reported_while_the_node_scans_and_not_while_it_waits_for_the_core():
+    core = FakeCore()
+
+    def quiet(radio):
+        core.silent = True
+        radio.at, radio.then = radio.now + 25, lambda radio: setattr(core, "silent", False)
+    node, radio, reports = run_jcmk([core], core=CORE, limit=60.0, at=10.0, then=quiet)
+    states = [(body["state"], body["channel"]) for kind, body in reports if kind == "status"]
+    scanning = [channel for state, channel in states if state == "scanning" and channel is not None]
+    assert len(scanning) > 15 and set(scanning) <= set(radiod.ALL_6GHZ) and len(set(scanning)) > 5
+    assert [state for state, _ in states].count("searching") > 10
+    assert all(channel is None for state, channel in states if state != "scanning")
+    gone = [state for state, _ in states].index("searching")
+    assert all(channel is not None for _, channel in states[1:gone])
 
 
 def test_a_core_picked_while_the_node_runs_is_joined():
@@ -609,3 +626,24 @@ def test_records_reach_the_core_through_the_real_frame_parser():
     sent = [radiod.read_enow(payload) for dst, payload, _ in radio.sent if dst == CORE]
     texts = [text for kind, _, text in sent if kind == radiod.NODE_TEXT]
     assert texts and all(struct.unpack_from("<H", radiod.enow(radiod.NODE_TEXT, 1, t), 9)[0] == len(t) for t in texts)
+
+
+def test_an_adapter_pulled_out_during_node_mode_is_said_in_plain_words_and_ok_starts_again(device, tmp_path,
+                                                                                           monkeypatch):
+    app = make_app(tmp_path)
+    for error in ("OSError: [Errno 100] Network is down", "OSError: [Errno 19] No such device"):
+        for name, link, screen, client in (("biscuit", biscuit.BiscuitLink, biscuit_screen.BiscuitNode, BiscuitClient),
+                                           ("jcmk", jcmk.JcmkLink, jcmk_screen.JcmkNode, FakeClient)):
+            def connect(script=({"kind": "error", "error": error},), client=client):
+                return client(script), "ready", ""
+            setattr(app, name, link(connect=connect))
+            app.push(screen())
+            press(app, "ENTER")
+            assert wait_for(lambda: getattr(app, name).state == biscuit.FAILED)
+            assert getattr(app, name).error == biscuit.GONE
+            assert " ".join(drawn_in(app, monkeypatch, gfx.RED)) == biscuit.GONE
+            getattr(app, name).connect = lambda client=client: (client(), "ready", "")
+            press(app, "ENTER")
+            assert wait_for(lambda: getattr(app, name).state in (biscuit.SEARCHING, jcmk.PAIRING))
+            getattr(app, name).stop(wait=True)
+            app.home()

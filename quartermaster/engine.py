@@ -29,10 +29,10 @@ UPKEEP_SECONDS = 4.0
 # A save that takes long is made less often, so that saving takes no more than 1/LOW_BATTERY_SHARE of the time.
 LOW_BATTERY_SECONDS = 20.0
 LOW_BATTERY_SHARE = 20
-# Devices kept in memory: about 1 KB each with full tracks and 1.3 KB with closest + furthest. The CardputerZero
-# leaves about 350 MB to programs.
-MAX_TRACKED = 100_000
-MAX_TRACKED_EXTREMES = 60_000
+# Devices kept in memory: about 1.1 KB each with full tracks and 1.4 KB with closest + furthest, so about 40 MB at
+# either cap. The CardputerZero has only about 80 MB free while Quartermaster runs.
+MAX_TRACKED = 35_000
+MAX_TRACKED_EXTREMES = 25_000
 DEFAULT_ROOT = Path(os.environ.get("QUARTERMASTER_HOME", str(Path.home() / "quartermaster")))
 BANDS = {"2.4": {"2.4"}, "5": {"5"}, "6": {"6"}, "5+6": {"5", "6"}}
 SUMMARY_COLUMNS = ("MAC", "Type", "Name", "Security", "Channel", "FrequencyMHz", "Band", "FirstSeen", "LastSeen",

@@ -357,6 +357,12 @@ class GPS:
             if stopped.is_set() or self.mode != mode:
                 return
 
+    def _gone(self):
+        """The serial receiver went quiet or away, and what it said of its satellites goes with it."""
+        with self._lock:
+            self._extra = {}
+        self.port, self.source = None, "none"
+
     def _try(self, serial, candidate, mode, stopped):
         """Read one port at each speed in turn. True once a receiver that answered there has gone quiet."""
         path = candidate["path"]
@@ -388,9 +394,12 @@ class GPS:
                             hardware.mark_port(path, None)
                             break  # receiver unplugged or silent: probe again
                     if seen:
-                        self.port, self.source = None, "none"
+                        self._gone()
                         return True
             except (OSError, ValueError):
+                if self.port == path:
+                    hardware.mark_port(path, None)
+                    self._gone()
                 return False  # port busy or gone: next candidate
         if hardware.port_mark(path) is None:
             hardware.mark_port(path, "checked")

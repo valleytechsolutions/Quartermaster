@@ -556,7 +556,7 @@ class Session:
     def do_adapters(self):
         found = []
         for iface in self.system.wireless():
-            if _ANSWERER.fullmatch(iface):
+            if _VIF.fullmatch(iface) or _ANSWERER.fullmatch(iface):
                 continue
             phy = self.system.phy(iface)
             info = self.system.phy_info(phy) if phy else {"monitor": False, "freqs": {}}
@@ -1215,6 +1215,8 @@ class SixGhzNode(threading.Thread):
             if self.tune(5950 + 5 * channel):
                 self.channel = channel
                 self.listen(NODE_DWELL)
+            else:
+                self.listen(0.05)
 
     def frame(self, raw):
         raise NotImplementedError
@@ -1338,7 +1340,6 @@ class BiscuitNode(SixGhzNode):
         self.state = "searching"
 
     def home(self, seconds):
-        self.channel = None
         if not self.tune(BISCUIT_HOME):
             self.listen(seconds)
             return
@@ -1392,7 +1393,8 @@ class BiscuitNode(SixGhzNode):
         return {"state": self.state, "biscuit": mac_text(self.core),
                 "name": self.name, "ap6": self.ap6, "role": self.role, "heard": len(self.heard), "sent": len(self.sent_ids),
                 "updates": self.sent, "queued": sum(len(ids) for _, ids in self.outbox), "acks": self.acks,
-                "tx_errors": self.tx_errors, "channel": self.channel, "sweeps": self.sweeps,
+                "tx_errors": self.tx_errors, "channel": self.channel if self.state == "scanning" else None,
+                "sweeps": self.sweeps,
                 "heard_ago": round(self.clock() - self.last_heard, 1) if self.last_heard is not None else None,
                 "tune_failures": self.tune_failures, "firmware": self.firmware.decode("ascii"), "final": final}
 
@@ -1511,7 +1513,6 @@ class JcmkNode(SixGhzNode):
             self.dropped += 1
 
     def home(self):
-        self.channel = None
         if not self.tune(BISCUIT_HOME):
             self.listen(0.25)
             return
@@ -1524,6 +1525,7 @@ class JcmkNode(SixGhzNode):
             self.send(BROADCAST if self.core is None else self.core, enow(CORE_REQUEST, 0, JCMK_CAPABILITY))
             self.next["ask"] = now + (JCMK_HEARTBEAT_GAP if self.secure(now) else JCMK_ASK_GAP)
         if not linked:
+            self.channel = None
             self.listen(0.25)
             return
         if now >= self.next["heartbeat"]:

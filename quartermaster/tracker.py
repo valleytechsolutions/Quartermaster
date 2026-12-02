@@ -124,6 +124,7 @@ class Tracker:
         self.made = 0
         self.lock = threading.Lock()
         self.counts = {WIFI: 0, BLE: 0, BT: 0}
+        self._held = {}                    # devices of each kind in self.devices
         self.bands = {"2.4": 0, "5": 0, "6": 0}
         self.security = {}
         self.sightings = 0
@@ -145,6 +146,7 @@ class Tracker:
                     self._parted.append(device)
                 self.made += 1
                 self.counts[kind] = self.counts.get(kind, 0) + 1
+                self._held[kind] = self._held.get(kind, 0) + 1
                 band = fields.get("band")
                 if kind == WIFI and band in self.bands:
                     self.bands[band] += 1
@@ -299,12 +301,17 @@ class Tracker:
 
         After hours of driving there are far too many devices to walk them all for every frame."""
         found = []
+        if limit <= 0:
+            return found
         with self.lock:
-            for device in reversed(self.devices.values()):
+            there = len(self.devices) if kinds is None else sum(self._held.get(kind, 0) for kind in set(kinds))
+            for device in reversed(self.devices.values()) if there else ():
                 if len(found) >= limit and device.last_seen != found[-1].last_seen:
                     break
                 if kinds is None or device.kind in kinds:
                     found.append(device)
+                    if len(found) >= there:
+                        break
         found.sort(key=lambda d: (-d.last_seen, d.order))
         return found[:limit]
 
@@ -330,6 +337,8 @@ class Tracker:
                 if device.best is None or device.ignored or self._done(device):
                     gone.append(key)
             keys, gone = gone, [self.devices.pop(key) for key in gone]
+            for device in gone:
+                self._held[device.kind] -= 1
             self._gone.update((key, device.part) for key, device in zip(keys, gone) if device.part is not None)
             for key in [key for key in self._fresh if key not in self.devices]:
                 del self._fresh[key]

@@ -1,3 +1,4 @@
+import errno
 import json
 import socket
 import struct
@@ -220,6 +221,71 @@ def test_the_node_sends_only_on_channel_6_even_when_a_return_there_fails():
     assert len(radio.sent) == sends
 
 
+class Told(FakeRadio):
+    """The fake radio, with the Biscuit saying more at set times: [(seconds, kind)]."""
+
+    def __init__(self, biscuits, limit, later):
+        super().__init__(biscuits, limit)
+        self.later = list(later)
+
+    def recv(self, timeout):
+        if self.later and self.now >= self.later[0][0] and self.freq == 2437:
+            self.queue.append(self.biscuits[0].say(radiod.enow(self.later.pop(0)[1], 0, b"\x01TOKN")))
+        return super().recv(timeout)
+
+
+def test_the_6ghz_channel_is_reported_while_the_node_scans_and_not_once_the_biscuit_stops_it_or_lets_it_go():
+    radio = Told([FakeBiscuit()], 50.0, [(15.0, radiod.STOP_SCAN), (25.0, radiod.ROLE_ASSIGN), (40.0, radiod.RELEASE)])
+    reports = []
+    node = radiod.BiscuitNode(radio.tune, radio, lambda kind, body: reports.append((kind, body)),
+                              set(radiod.ALL_6GHZ), clock=radio.clock)
+    radio.node = node
+    node.run()
+    assert not radio.later
+    states = [(body["state"], body["channel"]) for kind, body in reports if kind == "status" and not body["final"]]
+    scanning = [channel for state, channel in states if state == "scanning"]
+    assert len(scanning) > 15 and all(channel in radiod.ALL_6GHZ for channel in scanning)
+    assert len(set(scanning)) > 5
+    assert all(channel is None for state, channel in states if state != "scanning")
+    assert [state for state, _ in states].count("joined") > 15 and "searching" in [state for state, _ in states]
+
+
+class Pulled(FakeRadio):
+    """The adapter is pulled out at the first 6 GHz channel change after `at` seconds: from then on each channel
+    change fails after a moment, as iw does, and the node's socket says the network is down."""
+
+    def __init__(self, biscuits, at):
+        super().__init__(biscuits, at + 30)
+        self.at, self.down, self.tries = at, False, 0
+
+    def tune(self, freq):
+        self.down = self.down or self.now >= self.at and freq != 2437
+        if self.down:
+            self.tries += 1
+            self.now += 0.03
+            raise radiod.Refused("channel change failed: No such device (-19)")
+        super().tune(freq)
+
+    def recv(self, timeout):
+        if self.down:
+            raise OSError(errno.ENETDOWN, "Network is down")
+        return super().recv(timeout)
+
+
+def test_an_adapter_pulled_out_mid_sweep_ends_the_node_at_once_without_trying_every_channel():
+    radio = Pulled([FakeBiscuit()], 10.0)
+    reports = []
+    node = radiod.BiscuitNode(radio.tune, radio, lambda kind, body: reports.append((kind, body)),
+                              set(radiod.ALL_6GHZ), clock=radio.clock)
+    radio.node = node
+    node.run()
+    assert reports[-1] == ("error", {"error": "OSError: [Errno 100] Network is down"})
+    assert radio.tries == 1 and radio.closed
+    link = biscuit.BiscuitLink(connect=None)
+    link._message(dict(reports[-1][1], kind="error"))
+    assert link.error == biscuit.GONE
+
+
 def test_a_secure_biscuit_and_old_firmware_get_no_scan():
     node, radio, _ = run_node([FakeBiscuit(b"wdbatch=1 encrypt=1")], limit=3)
     assert node.core is None and node.state == "secure"
@@ -360,6 +426,10 @@ ADAPTERS6 = [{"interface": "wlan0", "usb": False, "monitor": False, "driver": "b
               "connected": False, "default_route": False}]
 
 
+REFUSED = ([dict(ADAPTERS6[1], driver="rtw89_8852cu")], [dict(ADAPTERS6[1], monitor=False)],
+           [dict(ADAPTERS6[1], freqs=[5180, 5955])])
+
+
 def test_picking_the_adapter():
     assert biscuit.pick_adapter(ADAPTERS6)["interface"] == "wlan1"
     assert biscuit.pick_adapter(ADAPTERS6[:1]) is None and "Plug in" in biscuit.why_none(ADAPTERS6[:1])
@@ -367,8 +437,13 @@ def test_picking_the_adapter():
     assert biscuit.pick_adapter(five) is None and "6 GHz" in biscuit.why_none(five)
     busy = [dict(ADAPTERS6[1], connected=True)]
     assert biscuit.pick_adapter(busy) is None and "in use" in biscuit.why_none(busy)
-    for adapters in (ADAPTERS6[:1], five, busy):
+    for adapters in (ADAPTERS6[:1], five, busy) + REFUSED:
         assert len(biscuit.why_none(adapters)) <= 120
+    assert [biscuit.pick_adapter(adapters) for adapters in REFUSED] == [None] * 3
+    assert [biscuit.why_none(adapters) for adapters in REFUSED] == [
+        "Node mode needs a 6 GHz adapter with an MT7921AU or MT7925U chip.", "The 6 GHz adapter has no monitor mode.",
+        "Node mode talks on 2.4 GHz channel 6, and the 6 GHz adapter does not have it."]
+    assert "in use" in biscuit.why_none(REFUSED[0] + busy)
     assert radiod.biscuit_name(BISCUIT) == "Biscuit 00B1"
     assert radiod.biscuit_name(BISCUIT, b"wdbatch=1 name=Pro") == "Pro"
 
@@ -432,6 +507,39 @@ def test_the_link_runs_and_stops_through_the_helper():
     assert link.state == biscuit.OFF and clients[-1].closed.is_set()
 
 
+def test_a_node_started_again_at_once_waits_for_the_adapter_the_last_run_is_putting_back(monkeypatch):
+    class Restoring(FakeClient):
+        def request(self, cmd, timeout=None, **args):
+            if cmd == "adapters" and len(self.requests) < self.away:
+                self.requests.append({"cmd": cmd})
+                return {"adapters": ADAPTERS6[:1]}
+            return super().request(cmd, timeout, **args)
+    clients = []
+
+    def connect(away):
+        def opened():
+            clients.append(Restoring())
+            clients[-1].away = away
+            return clients[-1], "ready", ""
+        return opened
+    link = biscuit.BiscuitLink(device="pi", connect=connect(2))
+    assert link.start()
+    assert wait_for(lambda: link.state == biscuit.SEARCHING)
+    assert link.adapter == "wlan1" and [r["cmd"] for r in clients[-1].requests][:4] == ["adapters"] * 3 + [
+        "monitor_start"]
+    link.stop(wait=True)
+    monkeypatch.setattr(biscuit, "ADAPTER_WAIT", 1.0)
+    link.connect = connect(99)
+    began = time.monotonic()
+    assert link.start()
+    assert wait_for(lambda: link.state == biscuit.FAILED)
+    assert time.monotonic() - began >= 1.0 and link.error == biscuit.why_none(ADAPTERS6[:1])
+    assert link.start()
+    assert wait_for(lambda: len(clients[-1].requests) == 2)
+    link.stop(wait=True)
+    assert link.state == biscuit.OFF and len(clients[-1].requests) == 2
+
+
 def test_a_missing_helper_is_said_in_the_words_of_the_device(tmp_path):
     link = biscuit.BiscuitLink(connect=lambda: (None, "missing", ""), diy=True)
     assert link.start()
@@ -455,17 +563,19 @@ def drawn_in(app, monkeypatch, color, face=None):
 
 def test_the_no_6ghz_reason_is_shown_whole(device, tmp_path, monkeypatch):
     five = [dict(ADAPTERS6[1], freqs=[2437, 5180])]
-
-    class NoSix(FakeClient):
-        def request(self, cmd, timeout=None, **args):
-            return {"adapters": five} if cmd == "adapters" else super().request(cmd, timeout, **args)
+    monkeypatch.setattr(biscuit, "ADAPTER_WAIT", 0)
     app = make_app(tmp_path)
-    app.biscuit = biscuit.BiscuitLink(connect=lambda: (NoSix(), "ready", ""))
     app.push(biscuit_screen.BiscuitNode())
-    press(app, "ENTER")
-    assert wait_for(lambda: app.biscuit.state == biscuit.FAILED)
-    assert app.biscuit.error == biscuit.why_none(five) and app.biscuit.error.endswith(" allows 6 GHz.")
-    assert " ".join(drawn_in(app, monkeypatch, gfx.RED)) == app.biscuit.error
+    for adapters in (five,) + REFUSED:
+        class NoSix(FakeClient):
+            def request(self, cmd, timeout=None, **args):
+                return {"adapters": adapters} if cmd == "adapters" else super().request(cmd, timeout, **args)
+        app.biscuit = biscuit.BiscuitLink(connect=lambda: (NoSix(), "ready", ""))
+        press(app, "ENTER")
+        assert wait_for(lambda: app.biscuit.state == biscuit.FAILED)
+        assert app.biscuit.error == biscuit.why_none(adapters)
+        assert " ".join(drawn_in(app, monkeypatch, gfx.RED)) == app.biscuit.error
+    assert biscuit.why_none(five).endswith(" allows 6 GHz.")
 
 
 class Link:
@@ -889,7 +999,7 @@ def test_the_node_adds_an_active_monitor_with_the_pager_address_after_its_own_is
     assert not any(c[:4] == ["ip", "link", "set", vif] for c in radios.calls[before:])
     assert radios.links["qmack0"] == "monitor"
     adapters = [a["interface"] for a in ask(sess, cmd="adapters")["adapters"]]
-    assert "qmack0" not in adapters and vif in adapters
+    assert "qmack0" not in adapters and vif not in adapters and "wlan1" in adapters
     assert ask(sess, cmd="scan", iface="qmack0")["ok"] is False
     assert ask(sess, cmd="monitor_start", iface="qmack0")["ok"] is False
     assert ask(sess, cmd="monitor_stop", vif=vif)["ok"]
@@ -928,3 +1038,18 @@ def test_a_monitor_is_not_given_a_number_whose_second_monitor_name_is_taken(radi
     radios._make("qmack0", "phy1", "monitor")
     assert ask(sess, cmd="monitor_start", iface="wlan2")["vif"] == "qmmon1"
     sess.restore()
+
+
+def test_a_second_connection_never_picks_the_monitors_a_running_node_holds(radios):  # noqa: F811
+    helper, sess = session(radios)
+    sess.system.node_socket = lambda vif: QuietSocket(PAGER)
+    vif = ask(sess, cmd="monitor_start", iface="wlan1")["vif"]
+    assert ask(sess, cmd="biscuit_node", vif=vif, device="pi")["ok"]
+    assert {"qmmon0", "qmack0"} <= set(radios.links)
+    other = helper.open_session(lambda data: None)
+    listed = ask(other, cmd="adapters")["adapters"]
+    assert [a["interface"] for a in listed] == ["wlan0", "wlan2"]
+    assert biscuit.pick_adapter(listed)["interface"] == "wlan2"
+    sess.restore()
+    assert biscuit.pick_adapter(ask(other, cmd="adapters")["adapters"])["interface"] == "wlan1"
+    other.restore()
