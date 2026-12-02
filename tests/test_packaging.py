@@ -84,7 +84,7 @@ def test_the_install_scripts_make_the_group_and_nothing_the_store_forbids():
         for banned in ("sudoers", "polkit", "setcap", "chmod", "u+s", "iw reg", "/etc/"):
             assert banned not in script, banned
     assert postinst.index("addgroup --system quartermaster-radio") < postinst.index("usermod")
-    assert "audio quartermaster-radio; do" in postinst
+    assert postinst.count(' audio quartermaster-radio"\n') == 2 and "for grp in $wanted; do" in postinst
     assert "systemctl enable --now quartermaster-radio.socket" in postinst
     assert "disable --now quartermaster-radio.socket" in prerm
     assert DANGEROUS.search("rm -rf /etc/foo") and DANGEROUS.search("curl x | sh")

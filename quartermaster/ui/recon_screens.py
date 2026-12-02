@@ -310,11 +310,7 @@ class Finder(Screen):
         if device is None:
             empty_state(c, "eye", "Device lost", "It has not been heard for a while.")
             return
-        now = app.recon.clock()
-        history = [(t, v) for t, v in device["rssi_history"] if v is not None and now - t < 30]
-        rssi = device.get("rssi") if now - device["last_seen"] < 15 else None
-        if rssi is not None and (self.peak is None or rssi > self.peak):
-            self.peak = rssi
+        now, rssi, history, (trend, tint), estimate = self.reading(app, device)
         y = TOP
         x = 8
         if device.get("category"):
@@ -325,6 +321,27 @@ class Finder(Screen):
         color = rssi_color(rssi) if rssi is not None else FAINT
         c.text((10, y), fmt_rssi(rssi), big, color)
         c.text((14 + c.text_width(fmt_rssi(rssi), big), y + 26), "dBm", font("bold", 10), MUTED)
+        c.text_right(W - 10, y + 4, trend, font("display", 14), tint)
+        c.text_right(W - 10, y + 24, "peak %s dBm" % fmt_rssi(self.peak), font("mono", 9), MUTED)
+        if estimate is not None:
+            c.text_right(W - 10, y + 36, "≈ %s (rough)" % human_distance(estimate), font("mono", 9), FAINT)
+        y += 54
+        level = 0 if rssi is None else max(0.0, min(1.0, (rssi + 110) / 70))
+        c.progress((10, y, W - 10, y + 10), level, fg=color if rssi is not None else LINE)
+        y += 16
+        height = CONTENT_BOTTOM - y - 2
+        c.rect((10, y, W - 10, y + height), fill=SURFACE, radius=4)
+        self.trace(c, (10, y, W - 10, y + height), history, now)
+        c.text((14, y + 2), "LAST 30 s", font("bold", 7), FAINT)
+
+    def reading(self, app, device):
+        """The signal now, the last 30 s of it, whether it gets stronger as (word, color), and a rough distance from
+        a beacon's own power, or None. Keeps the peak."""
+        now = app.recon.clock()
+        history = [(t, v) for t, v in device["rssi_history"] if v is not None and now - t < 30]
+        rssi = device.get("rssi") if now - device["last_seen"] < 15 else None
+        if rssi is not None and (self.peak is None or rssi > self.peak):
+            self.peak = rssi
         trend, tint = "—", MUTED
         if len(history) >= 4:
             half = len(history) // 2
@@ -336,25 +353,20 @@ class Finder(Screen):
                 trend, tint = "COLDER", AMBER
             else:
                 trend = "STEADY"
-        c.text_right(W - 10, y + 4, trend, font("display", 14), tint)
-        c.text_right(W - 10, y + 24, "peak %s dBm" % fmt_rssi(self.peak), font("mono", 9), MUTED)
         beacon = device.get("beacon")
         estimate = recon.distance_from_rssi(rssi, beacon["measured_power"]) if beacon else None
-        if estimate is not None:
-            c.text_right(W - 10, y + 36, "≈ %s (rough)" % human_distance(estimate), font("mono", 9), FAINT)
-        y += 54
-        level = 0 if rssi is None else max(0.0, min(1.0, (rssi + 110) / 70))
-        c.progress((10, y, W - 10, y + 10), level, fg=color if rssi is not None else LINE)
-        y += 16
-        height = CONTENT_BOTTOM - y - 2
-        c.rect((10, y, W - 10, y + height), fill=SURFACE, radius=4)
+        return now, rssi, history, (trend, tint), estimate
+
+    @staticmethod
+    def trace(c, box, history, now):
+        """The last 30 s of signal as a line across the box, newest at the right."""
+        x0, y0, x1, y1 = box
         for (t0, v0), (t1, v1) in zip(history, history[1:]):
-            x0 = 12 + (W - 24) * (1 - (now - t0) / 30.0)
-            x1 = 12 + (W - 24) * (1 - (now - t1) / 30.0)
-            y0 = y + height - 2 - (height - 4) * max(0, min(1, (v0 + 110) / 70))
-            y1 = y + height - 2 - (height - 4) * max(0, min(1, (v1 + 110) / 70))
-            c.line((x0, y0, x1, y1), fill=GOLD, width=2)
-        c.text((14, y + 2), "LAST 30 s", font("bold", 7), FAINT)
+            xa = x0 + 2 + (x1 - x0 - 4) * (1 - (now - t0) / 30.0)
+            xb = x0 + 2 + (x1 - x0 - 4) * (1 - (now - t1) / 30.0)
+            ya = y1 - 2 - (y1 - y0 - 4) * max(0, min(1, (v0 + 110) / 70))
+            yb = y1 - 2 - (y1 - y0 - 4) * max(0, min(1, (v1 + 110) / 70))
+            c.line((xa, ya, xb, yb), fill=GOLD, width=2)
 
     def handle(self, key, app):
         if key == "R":

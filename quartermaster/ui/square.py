@@ -13,6 +13,7 @@ from .node_screen import NodeMenu
 from .gfx import (AMBER, BG, CYAN, FOOTER_H, GOLD, GOLD_INK, GREEN, H, LINE, MUTED, RED, STATUS_H,
                   SURFACE, SURFACE_2, TEXT, W, Canvas, clock, font)
 from .gfx import ago as gfx_ago
+from .gfx import FAINT, human_distance, rssi_color
 from .keys import Key
 
 
@@ -111,9 +112,9 @@ class SquareUI:
                 label = "Filter: " + label
             actions.append((label, name))
         if app.banners():
-            actions.append(("Dismiss alert", "DELETE"))
+            actions.append(("Dismiss alert", "dismiss"))
             if "drive" in app.banners() and not any(key == "Q" for _, key in actions):
-                actions.append(("Quiet 10 min", "Q"))
+                actions.append(("Quiet 10 min", "quiet"))
         if isinstance(screen, screens.PhoneSetup):
             actions.append(("Address and PIN", "address"))
         if not isinstance(screen, (screens.Home, screens.Splash, screens.TextInput)):
@@ -132,7 +133,11 @@ class SquareUI:
             elif name == "ENTER" and not key.repeat:
                 _, chosen = self.actions[self.index]
                 self.mode = chosen if chosen in ("pan", "address") else ""
-                if not self.mode:
+                if chosen == "dismiss":
+                    app.banner_key(Key("DELETE"))
+                elif chosen == "quiet":
+                    recon_screens.toggle_quiet(app)
+                elif not self.mode:
                     command = Key(chosen)
                     if not app.banner_key(command):
                         screen.handle(command, app)
@@ -182,7 +187,7 @@ class SquareUI:
             screen.index = (screen.index + delta) % len(screen.TILES)
             return True
         failed = isinstance(screen, screens.Flashing) and screen.job.state == "failed"
-        if (failed or isinstance(screen, screens.Confirm)) and name in ("UP", "DOWN"):
+        if (failed or isinstance(screen, (screens.Confirm, screens.Summary))) and name in ("UP", "DOWN"):
             self.detail_line = max(0, self.detail_line + (1 if name == "DOWN" else -1))
             return True
         return False
@@ -241,6 +246,7 @@ class SquareUI:
         if app.drive is None:
             return
         s = app.drive.status()
+        screen.notices(app, s)
         y = self.top + 2
         if s["waiting_for_fix"]:
             y = self.paragraph(c, "Waiting for GPS fix", y, AMBER)
@@ -276,6 +282,8 @@ class SquareUI:
     def confirm(self, c, screen):
         y = self.paragraph(c, screen.title, 4, GOLD, face=self.bold)
         y1 = self.bottom - self.row - 3
+        lines = len(c.wrap(screen.words, self.size - 10, self.small))
+        self.detail_line = max(0, min(self.detail_line, lines - max(1, (y1 - y - 3) // (self.small.size + 3))))
         self.paragraph(c, screen.words, y + 3, end=y1, face=self.small, offset=self.detail_line)
         face = self.body if c.text_width(screen.action, self.body) <= self.size // 2 - 10 else self.small
         if screen.extra or c.text_width(screen.action, face) > self.size // 2 - 10:
@@ -295,9 +303,20 @@ class SquareUI:
         self.x = max(0, min(W - self.size, self.x))
         self.y = max(STATUS_H + 1, min(H - FOOTER_H - (self.bottom - self.top), self.y))
 
+    def empty_state(self, c, title, detail):
+        """What an empty list or a lost device says, wrapped to the screen."""
+        y = self.paragraph(c, title, self.top + 4, face=self.bold)
+        height = self.small.size + (3 if self.large else 2)
+        for line in c.wrap(detail, self.size - 10, self.small)[:(self.bottom - y - 1) // height]:
+            c.text((5, y), line, self.small, MUTED)
+            y += height
+
     def viewport(self, c, app, screen):
         source = Canvas()
         screen.render(source, app)
+        if self.mode != "pan" and source.empty:
+            self.empty_state(c, *source.empty)
+            return
         if self.mode != "pan" and source.selected_row:
             first, last = source.selected_row
             self.y = min(self.y, first)
@@ -358,9 +377,33 @@ class SquareUI:
         screen.clamp(len(files), screen.VISIBLE)
         self.rows(c, [screens.when(item["epoch"]) for item in files], screen.index,
                   bottom=self.bottom - self.row)
-        active = files[screen.index]
-        detail = ("REC  " if active["active"] else "") + screens.size_text(active["size"])
-        c.text((5, self.bottom - self.row), detail, self.small, GOLD)
+        active, y = files[screen.index], self.bottom - self.row
+        tag, color = ("REC", RED) if active["active"] else ("AIR", GOLD) if active.get("aircraft") else \
+            ("MESH", CYAN) if active.get("mesh") else ("", GOLD)
+        x = 5 + (c.text((5, y), tag, self.small, color) + 8 if tag else 0)
+        x += c.text((x, y), screens.size_text(active["size"]), self.small, GOLD) + 8
+        if not active["active"]:
+            marks = app.uploader.marks(active["name"], app.accounts()).values()
+            if "rejected" in marks:
+                c.text((x, y), "refused", self.small, RED)
+            elif "waiting" in marks:
+                c.text((x, y), "waiting", self.small, AMBER)
+
+    def keys(self, c, app, screen):
+        """The keys, and under them whether the chosen one is saved and what its last test said."""
+        line = self.small.size + 3
+        y = self.bottom - 3 * line
+        self.rows(c, ["Phone / PC setup"] + [label for _, label, _ in accounts.FIELDS], screen.index, bottom=y)
+        c.line((0, y - 2, self.size - 1, y - 2))
+        if screen.index == 0:
+            self.paragraph(c, "Scan a QR code, then paste all your keys in a web page.", y, MUTED, face=self.small)
+            return
+        field = accounts.FIELDS[screen.index - 1][0]
+        value = app.accounts().get(field, "")
+        c.text((5, y), accounts.masked(value) if value else "Not set", self.small, GREEN if value else MUTED)
+        test = screens.test_line(app, screens.FIELD_SERVICE[field])
+        text, color = test or ("Press K3 and choose Test to check it.", MUTED)
+        self.paragraph(c, text, y + line, color, face=self.small)
 
     def hardware(self, c, app, screen):
         cards = screen.cards(app)
@@ -404,17 +447,18 @@ class SquareUI:
         age = gfx_ago(screen.viewer.mono() - seen.last)
         c.text_right(self.size - 5, y, "REC  " + age if capture else age, self.small, RED if capture else MUTED)
 
-    def aircraft_detail(self, c, app, screen):
-        lines = []
-        for label, value, *_ in screen.rows(app):
-            lines.append("%s: %s" % (label, value) if label else str(value))
+    def details(self, c, app, screen):
+        """Labelled values as wide as the screen, each row in its own color."""
+        wrapped = []
+        for label, value, *rest in screen.rows(app):
+            line = "%s: %s" % (label, value) if label else str(value)
+            wrapped += [(part, rest[0] if rest else TEXT) for part in c.wrap(line, self.size - 10, self.small)]
         height = self.small.size + 3
-        wrapped = [part for line in lines for part in c.wrap(line, self.size - 10, self.small)]
         visible = max(1, (self.bottom - self.top - 4) // height)
         screen.top = max(0, min(screen.top, len(wrapped) - visible))
         y = self.top + 3
-        for line in wrapped[screen.top:screen.top + visible]:
-            c.text((5, y), line, self.small, TEXT)
+        for line, color in wrapped[screen.top:screen.top + visible]:
+            c.text((5, y), line, self.small, color)
             y += height
 
     def route(self, c, app, screen):
@@ -459,6 +503,74 @@ class SquareUI:
         c.text((5, self.bottom - self.row), "%s  %s" % (screens.size_text(entry["size"]), screen.kinds(entry)),
                self.small, GOLD, width=self.size - 10)
 
+    def finder(self, c, app, screen):
+        """The signal meter: the device, its signal now, whether it gets stronger, the peak and a rough distance,
+        then a bar and the last 30 s when there is room."""
+        device = app.recon.device(*screen.key)
+        if device is None:
+            self.empty_state(c, "Device lost", "It has not been heard for a while.")
+            return
+        now, rssi, history, (trend, tint), estimate = screen.reading(app, device)
+        y = self.top + 2
+        c.text((5, y), recon_screens.device_title(device), self.bold, TEXT, width=self.size - 10)
+        y += self.bold.size + 4
+        big, reading = font("display", 34 if self.large else 20), screens.fmt_rssi(rssi)
+        color = rssi_color(rssi) if rssi is not None else FAINT
+        c.text((5, y), reading, big, color)
+        baseline = y + big.getmetrics()[0]
+        c.text((9 + c.text_width(reading, big), baseline), "dBm", self.small, MUTED, anchor="ls")
+        y = baseline + 4
+        c.text((5, y), trend, self.bold, tint)
+        y += self.bold.size + 4
+        for text, shade in (("peak %s dBm" % screens.fmt_rssi(screen.peak), MUTED),
+                            ("≈ %s (rough)" % human_distance(estimate) if estimate is not None else "", FAINT)):
+            if text:
+                c.text((5, y), text, self.small, shade, width=self.size - 10)
+                y += self.small.size + 3
+        bar = 8 if self.large else 6
+        level = 0 if rssi is None else max(0.0, min(1.0, (rssi + 110) / 70))
+        c.progress((5, y + 1, self.size - 5, y + 1 + bar), level, fg=color if rssi is not None else LINE)
+        y += bar + 5
+        if self.bottom - 3 - y >= 14:
+            box = (5, y, self.size - 5, self.bottom - 3)
+            c.rect(box, fill=SURFACE, radius=3)
+            screen.trace(c, box, history, now)
+
+    def summary(self, c, app, screen):
+        """What the wardrive found, each value at the right, then where its log goes. Long values wrap under their
+        label, and the stick scrolls when it all does not fit."""
+        lines, face = [], self.bold
+        if screen.s["failed"]:
+            lines += [("", part, RED) for part in c.wrap(screen.s["failed"], self.size - 10, self.small)]
+        for label, value in screen.rows():
+            color = TEXT if label != "Saved as" or screen.saved else AMBER
+            if c.text_width(label, self.small) + c.text_width(value, face) + 8 <= self.size - 10:
+                lines.append((label, value, color))
+                continue
+            lines.append((label, "", color))
+            lines += [(None, part, color) for part in c.wrap(value, self.size - 10, face)]
+        if not screen.s["failed"]:
+            text, color = screen.sentence(app)
+            lines += [("", part, color) for part in c.wrap(text, self.size - 10, self.small)]
+        height = max(self.small.size + 3, face.size + 2)
+        visible = max(1, (self.bottom - self.top - 4) // height)
+        self.detail_line = max(0, min(self.detail_line, len(lines) - visible))
+        if len(lines) > visible:
+            track = self.bottom - self.top - 4
+            first = self.top + 2 + self.detail_line * track // len(lines)
+            c.line((self.size - 1, first, self.size - 1, first + visible * track // len(lines)), fill=GOLD)
+        y = self.top + 3
+        for label, value, color in lines[self.detail_line:self.detail_line + visible]:
+            if label is None:
+                c.text_right(self.size - 5, y, value, face, color)
+            elif not label:
+                c.text((5, y + face.size - self.small.size), value, self.small, color)
+            else:
+                c.text((5, y + face.size - self.small.size), label, self.small, MUTED)
+                if value:
+                    c.text_right(self.size - 5, y, value, face, color)
+            y += height
+
     def render(self, app, banners):
         screen = app.screen
         self.sync(screen)
@@ -499,8 +611,7 @@ class SquareUI:
             self.hardware(c, app, screen)
             foot = "↕ device · K3 actions"
         elif isinstance(screen, screens.Keys):
-            labels = ["Phone / PC setup"] + [label for _, label, _ in accounts.FIELDS]
-            self.rows(c, labels, screen.index)
+            self.keys(c, app, screen)
         elif isinstance(screen, screens.Logs):
             self.logs(c, app, screen)
         elif isinstance(screen, screens.Updates):
@@ -513,9 +624,17 @@ class SquareUI:
             foot = "OK details · K3 actions" if screen.chosen is not None else "K2 back · K3 actions"
         elif isinstance(screen, sky_screens.AircraftRoute):
             foot = self.route(c, app, screen)
-        elif isinstance(screen, sky_screens.AircraftDetail):
-            self.aircraft_detail(c, app, screen)
-            foot = "↕ scroll · OK route"
+        elif isinstance(screen, recon_screens.Finder):
+            self.finder(c, app, screen)
+            foot = "K2 back · K3 actions"
+        elif isinstance(screen, screens.Summary):
+            self.summary(c, app, screen)
+            foot = "OK menu · K3 actions"
+        elif isinstance(screen, screens.Details):
+            self.details(c, app, screen)
+            ok = next((label for key, label in screen.hints(app) if key == "OK"), "")
+            foot = "↕ scroll · OK " + ok.lower() if ok else "↕ scroll · K3 actions" if any(
+                name != "pan" for _, name in self.options(app)) else "↕ scroll · K2 back"
         elif isinstance(screen, sky_screens.Captures):
             self.captures(c, app, screen)
             foot = "K2 back · K3 actions"

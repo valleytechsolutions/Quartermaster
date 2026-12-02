@@ -190,6 +190,7 @@ class Canvas:
         self.image = Image.new("RGB", size, self.hue(BG))
         self.draw = ImageDraw.Draw(self.image) if self.plain else _ThemeDraw(self.image)
         self.selected_row = None
+        self.empty = None
 
     def hue(self, color):
         """The colour as this canvas draws it."""

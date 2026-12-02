@@ -62,7 +62,8 @@ def cardputer_layout(stage, manifest):
 def pi_layout(stage):
     launcher = stage / "usr/bin/quartermaster"
     launcher.parent.mkdir(parents=True)
-    launcher.write_text('#!/bin/sh\nset -e\nIFS= read -r display < /etc/quartermaster/display\n'
+    launcher.write_text('#!/bin/sh\nset -e\n'
+                        'IFS= read -r display < /etc/quartermaster/display || [ -n "$display" ]\n'
                         'cd /usr/lib/quartermaster/app\nexec /usr/bin/python3 -m quartermaster --display "$display" "$@"\n')
     launcher.chmod(0o755)
     profile = stage / "etc/quartermaster/display"

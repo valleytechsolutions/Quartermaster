@@ -103,6 +103,7 @@ class ListMixin:
 
 
 def empty_state(c, icon, title, detail):
+    c.empty = (title, detail)
     icons.draw(c, icon, W // 2 - 14, 40, 28, LINE)
     c.text_center(W // 2, 76, title, font("bold", 12), TEXT)
     for i, line in enumerate(c.wrap(detail, 280, font("ui", 10))[:4]):
@@ -493,6 +494,18 @@ class Wardrive(Screen):
                 app.cfg.get("country", "US")), AMBER
         return None
 
+    @staticmethod
+    def notices(app, s):
+        """Say once what the power guard did, and that alerts have no speaker to play on."""
+        drive, watch = app.drive, s.get("watch")
+        guard, notice = drive.guard, (s.get("power") or {}).get("notice")
+        if notice and guard is not None and guard.said != notice["id"]:
+            guard.said = notice["id"]
+            app.toast(notice["text"], AMBER, 6)
+        if watch and watch["speaker"] is False and not drive.watch.speaker_said:
+            drive.watch.speaker_said = True
+            app.toast("No speaker found: alerts show on screen only", AMBER, 5)
+
     def render(self, c, app):
         drive = app.drive
         if drive is None:
@@ -530,13 +543,7 @@ class Wardrive(Screen):
             many = len(deep.get("listeners") or ())
             x += c.pill(x, y, "DEEP" + ("x%d" % many if many > 1 else "") + (" F%d" % flock if flock else ""),
                         font("monob", 8), BG, GOLD, height=11) + 4
-        guard, notice = drive.guard, (s.get("power") or {}).get("notice")
-        if notice and guard is not None and guard.said != notice["id"]:
-            guard.said = notice["id"]
-            app.toast(notice["text"], AMBER, 6)
-        if watch and watch["speaker"] is False and not drive.watch.speaker_said:
-            drive.watch.speaker_said = True
-            app.toast("No speaker found: alerts show on screen only", AMBER, 5)
+        self.notices(app, s)
         small = font("ui", 8)
         extra = []
         if s.get("aircraft") is not None:
@@ -625,10 +632,17 @@ class Summary(Screen):
     def hints(self, app):
         return [("Esc", "Menu"), ("L", "Logs"), ("U", "Uploads"), ("W", "New wardrive")]
 
-    def render(self, c, app):
+    @property
+    def saved(self):
+        """The log the wardrive saved, or ""."""
+        s = self.s
+        return s["log"] or s.get("aircraft_log") or s.get("mesh_log") or ""
+
+    def rows(self):
+        """What the wardrive found and where it is saved, as (label, value)."""
         s = self.s
         files = s.get("files", 0)
-        saved = s["log"] or s.get("aircraft_log") or s.get("mesh_log") or ""
+        saved = self.saved
         rows = [("Wi-Fi networks", "{:,}".format(s["wifi"])), ("Bluetooth devices", "{:,}".format(s["ble"])),
                 ("2.4 / 5 / 6 GHz", "%d / %d / %d" % tuple(s["bands"].get(b, 0) for b in ("2.4", "5", "6"))),
                 ("WiGLE rows", "{:,}".format(s["rows"])),
@@ -641,6 +655,12 @@ class Summary(Screen):
         elif sky is not None or heard is not None:
             rows.insert(2, ("Aircraft" if heard is None else "Mesh nodes", "{:,}".format(sky if heard is None
                                                                                          else heard)))
+        return rows
+
+    def render(self, c, app):
+        s = self.s
+        saved = self.saved
+        rows = self.rows()
         step = 17 if len(rows) <= 6 else 15
         if s["failed"]:
             c.text((8, TOP - 1), s["failed"], font("ui", 9), RED, width=W - 16)
@@ -651,6 +671,13 @@ class Summary(Screen):
             c.line((8, y + 14, W - 8, y + 14))
         if s["failed"]:
             return
+        text, color = self.sentence(app)
+        c.text((8, TOP + 106), text, font("ui", 9), color, width=W - 16)
+
+    def sentence(self, app):
+        """Where the saved log goes next, as (text, color)."""
+        s = self.s
+        saved = self.saved
         status = app.upload_status()
         sites = [info["name"] for service, info in status["services"].items()
                  if info["configured"] and service in uploads.sites(saved)]
@@ -666,7 +693,7 @@ class Summary(Screen):
                            else "Automatic uploads are off. Press U to send it."), MUTED
         else:
             text, color = "Uploading to %s." % ", ".join(sites), GREEN
-        c.text((8, TOP + 106), text, font("ui", 9), color, width=W - 16)
+        return text, color
 
     def handle(self, key, app):
         if key == "L":
@@ -1495,7 +1522,18 @@ class Settings(Screen, ListMixin):
                "country": "Nodes use the Wi-Fi channels allowed in this country.",
                "check_updates": "Checks GitHub for a newer DIY package.",
                "auto_upload": "Automatic sends finished logs whenever the Pi is online.",
-               "alert_place": "Where alerts appear. K3 opens the alert controls."}
+               "alert_place": "Where alerts appear. K3 opens the alert controls.",
+               "power_guard": "Starts USB radios one by one and eases extra ones when power runs short, so the GPS "
+                              "keeps going.",
+               "adsb": "Auto listens when an RTL-SDR stick is plugged in. Aircraft go to WDGWars and Wardrift only.",
+               "deep_scan": "A spare USB adapter listens for Flock probes, deauth floods, evil twins and every "
+                            "network.",
+               "deep_scan_all": "With 2 or more USB adapters that can listen, every spare one does. One per band "
+                                "keeps scanning.",
+               "direct_scan": "USB adapters scan through the radio helper, not NetworkManager: fresher results.",
+               "radio_tuning": "Power save off and full legal transmit power on USB adapters, put back after.",
+               "drive_alerts": "Warns you about the devices you pick while you wardrive.",
+               "drive_alert_again": "When a moving device may alert again. Fixed cameras alert once."}
 
     def __init__(self, diy=False):
         self.index, self.top = 1, 0
