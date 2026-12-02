@@ -566,8 +566,30 @@ def test_the_capture_socket_hears_nothing_before_it_is_bound_to_the_monitor(monk
 
     monkeypatch.setattr(radiod.socket, "socket", Sock)
     radiod.Capture("qmmon0", radiod.bpf_program())
-    assert steps[0] == ("socket", 0) and steps[-1] == ("bind", ("qmmon0", socket.htons(radiod.ETH_P_ALL)))
+    assert steps[0] == ("socket", 0) and steps[-1] == ("bind", ("qmmon0", radiod.ETH_P_ALL))
     assert steps.index(("opt", radiod.SO_LOCK_FILTER)) < len(steps) - 1
+
+
+def test_the_packet_sockets_take_every_protocol_as_python_wants_it_in_host_order():
+    try:
+        capture = radiod.Capture("lo", radiod.bpf_program())
+        node = radiod.NodeSocket("lo", bytes.fromhex("001337971256"))
+    except (PermissionError, OSError) as exc:
+        pytest.skip("no packet socket here: %s" % exc)
+    try:
+        assert capture._sock.getsockname()[1] == radiod.ETH_P_ALL == node.sock.getsockname()[1]
+        reply = radiod.enow(radiod.CORE_REPLY, 0, b"encrypt=0;wdbatch=2;nodecfg=2;ch=6;ap6=1")
+        frame = radiod.NODE_RADIOTAP + radiod.espnow_frame(node.mac, bytes.fromhex("f42dc9650b80"), 9, reply)
+        sender = socket.socket(socket.AF_PACKET, socket.SOCK_RAW)
+        try:
+            sender.bind(("lo", 0))
+            sender.send(frame)
+        finally:
+            sender.close()
+        assert frame in node.recv(1.0)
+    finally:
+        capture.close()
+        node.close()
 
 
 def test_a_long_scan_never_holds_up_other_requests(radios, monkeypatch):

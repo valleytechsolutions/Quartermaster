@@ -1,8 +1,9 @@
 # Changelog
 
-## 1.4.6
+## 1.4.8
 
 - **A Biscuit node works like a Hak5 Pager node.** In Biscuit node mode the node sends from an address that starts like a Pager's (00:13:37) and keeps the last half of the adapter's own. A second monitor on the same adapter takes that address, so the adapter receives and answers what the Biscuit sends to it, as a Pager's radio does, while the node keeps sending, listening and changing channel the way the Pager payload does. An adapter that refuses the second monitor runs the node without it. Because the address is new, remove the old node in the Biscuit Manager app and add it again from Nearby.
+- **The radio helper hears what its monitors receive.** Its packet sockets gave the protocol number in the wrong byte order, so the kernel handed them nothing. The Biscuit node never saw the Biscuit's replies, and Deep scan heard no frames on its monitors. Both now get every frame the adapter receives.
 
 ## 1.4.0
 

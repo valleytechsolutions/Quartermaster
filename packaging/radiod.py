@@ -301,7 +301,7 @@ class Capture:
                 sock.setsockopt(socket.SOL_SOCKET, SO_RCVBUFFORCE, RCVBUF)
             except OSError:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RCVBUF)
-            sock.bind((vif, socket.htons(ETH_P_ALL)))
+            sock.bind((vif, ETH_P_ALL))
         except BaseException:
             sock.close()
             raise
@@ -1089,7 +1089,7 @@ class NodeSocket:
             sock.setsockopt(socket.SOL_SOCKET, SO_ATTACH_FILTER,
                             struct.pack("HP", len(NODE_FILTER), code.buffer_info()[0]))
             sock.setsockopt(socket.SOL_SOCKET, SO_LOCK_FILTER, 1)
-            sock.bind((vif, socket.htons(ETH_P_ALL)))
+            sock.bind((vif, ETH_P_ALL))
         except BaseException:
             sock.close()
             raise
