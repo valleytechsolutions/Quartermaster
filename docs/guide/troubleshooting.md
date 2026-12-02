@@ -67,7 +67,7 @@ Deep scan lines (**MON** and **DEEP**) are explained in [Deep scan](deep-scan.md
 
 | Message | Meaning |
 | --- | --- |
-| New node found. Add it under Node > My nodes. | Press **OK** on it in Node > My nodes. |
+| New node found. Node > My nodes to add it. (On the Hardware screen: New node found, then Add it under Node > My nodes.) | Press **OK** on it in Node > My nodes. Right after flashing, **OK** on the flashing screen adds it. |
 | Ready. It scans in the next wardrive or Recon. | All is fine. |
 | Channels (ch 1 6 11 ...) and sweeps | It scans. |
 | Hub for N wireless nodes. It does not scan. | This node is the hub. |

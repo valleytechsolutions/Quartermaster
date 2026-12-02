@@ -577,8 +577,30 @@ class App:
         fresh = [node["id"] for node in self.nodes.found() if node["id"] not in self._announced]
         if fresh:
             self._announced.update(fresh)
-            if not isinstance(self.screen, screens.Nodes):
+            if not isinstance(self.screen, (screens.Nodes, screens.Flashing)):
                 self.toast("New node found. Node > My nodes to add it.", GOLD, 5)
+
+    def add_node(self, node_id, name):
+        """Put a node in the settings, and say so. False when there is no room."""
+        try:
+            self.nodes.add(node_id, name)
+        except ValueError as exc:
+            self.toast(str(exc), AMBER)
+            return False
+        self.toast("%s added" % name, GREEN)
+        return True
+
+    def open_nodes(self, node_id=None):
+        """My nodes, in place of the flashing screens, with a node chosen. Asks for the country first, once."""
+        while isinstance(self.screen, (screens.Flashing, screens.FlashTargets)):
+            self.pop()
+        if not isinstance(self.screen, screens.Nodes):
+            self.push(screens.Nodes())
+        if node_id is not None:
+            self.screen.choose(self, node_id)
+        if not self.cfg.get("country_set") and not self.wardriving:
+            self.push(screens.Picker("Where are you?", [(code, name, "") for code, name in config.COUNTRIES],
+                                     self.cfg.get("country"), lambda code: self.change("country", code)))
 
     def remove_node(self, node_id):
         node = self.nodes.node(node_id)
@@ -614,9 +636,10 @@ class App:
             return self.toast("%s. Flashing restarts the board." % blocked, AMBER, 4)
         if self.flashing():
             return self.toast("Another board is being flashed", AMBER)
+        before = [node["id"] for node in self.nodes.found()]
         self.flash_job = FlashJob(self.nodes, target, mode, self.flasher_class)
         self.flash_job.start()
-        self.push(screens.Flashing(self.flash_job))
+        self.push(screens.Flashing(self.flash_job, before))
 
     def retry_flash(self, job, mode=None):
         """Try again on the same board: as a node if it came back as one, else on the port it was on."""

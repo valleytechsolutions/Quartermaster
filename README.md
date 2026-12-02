@@ -46,7 +46,7 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 Quartermaster comes in two versions, made from the same code. The CardputerZero version runs on the M5Stack CardputerZero. The DIY version runs on a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. The two versions are installed in different ways, so find the column for your device and follow only that one.
 
-The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.11. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.8 it is a tile on the menu.
+The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.11. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
 <table>
   <tr>
@@ -226,7 +226,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 - **No adapter needed.** The built-in Wi-Fi radio, Bluetooth and a GPS make a full wardriver.
 - **Nodes.** Small ESP32-C5, C3, C6 and S3 boards scan Wi-Fi beside your adapters. Quartermaster shares the channels out between them.
 - **Wireless nodes.** One node stays plugged in as a hub. Up to 17 more run on a battery and send what they hear to it by radio, through each other when the hub is out of reach.
-- **A 6 GHz node for a Biscuit or a Dual Band Wardriver.** With a 6 GHz USB adapter, Quartermaster can be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra, which it joins as a Pager node. It can also be the 6 GHz node of JustCallMeKoko's ESP32 Dual Band Wardriver in Core mode, which it joins as an external 6 GHz node, as his Pager node does. Both are on the **Node** tile of the menu. See [Biscuit node](docs/guide/biscuit.md) and [JCMK node](docs/guide/jcmk.md).
+- **A 6 GHz node for a Biscuit or a Dual Band Wardriver.** With a 6 GHz USB adapter, Quartermaster can be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra, which it joins as a Pager node, as the Biscuit Pager node by GSHD and CodeHedge does. It can also be the 6 GHz node of JustCallMeKoko's ESP32 Dual Band Wardriver in Core mode, which it joins as an external 6 GHz node, as his Pager node does. Both are on the **Node** tile of the menu. See [Biscuit node](docs/guide/biscuit.md) and [JCMK node](docs/guide/jcmk.md).
 - **Aircraft.** Plug in an RTL-SDR stick and the aircraft around you are logged. The aircraft viewer lists them live, shows the route each one flew and saves captures.
 - **LoRa mesh.** On the CardputerZero, fit the Cap LoRa-1262 and the Meshtastic and MeshCore nodes around you are logged. It only listens, and never sends.
 - **GPS from anything.** A USB receiver or gpsd, and on the CardputerZero also the Cap LoRa-1262 or a Grove GPS unit, found by itself.
@@ -274,7 +274,7 @@ For aircraft and mesh nodes, restart the Cardputer once after the first install.
 These still need a press:
 
 - **Starting a wardrive.** Press **W**, then **OK** to stop it. On a DIY Pi, choose **Wardrive** and press **OK**.
-- **Nodes.** Flash the board, then add it with **OK** in **Node > My nodes**. Wireless nodes are added there too. See [Nodes](#nodes).
+- **Nodes.** Flash the board in **Node > Flash a node**, and press **OK** when it is back as a node to add it. A board that already runs the node firmware is added with **OK** in **Node > My nodes**. Wireless nodes are added there too. See [Nodes](#nodes).
 - **Upload keys.** Enter them once. See [Upload keys](#upload-keys).
 - **Country.** Set it once if you use nodes or the Cap LoRa-1262. With the cap, the first wardrive asks.
 
@@ -545,7 +545,7 @@ When power is fine, Power guard changes nothing: every adapter scans and is tune
 
 ## Nodes
 
-Nodes work on both versions. On a DIY Pi, the Node menu and both node modes have their own layout, and the screens of your nodes and of the flasher show the CardputerZero layout, as [Nodes on a Pi](docs/guide/nodes.md#on-a-diy-raspberry-pi) explains.
+Nodes work on both versions. On a DIY Pi, every node screen has its own layout, as [Nodes on a Pi](docs/guide/nodes.md#on-a-diy-raspberry-pi) explains.
 
 Everything about nodes is on the **Node** tile of the menu, the last one, with the Biscuit Shop and JCMK logos. Press **N** on the menu to open it. It has four parts:
 
@@ -554,7 +554,7 @@ Everything about nodes is on the **Node** tile of the menu, the last one, with t
 - **Biscuit node**: Quartermaster becomes the 6 GHz node of a Biscuit. See [Biscuit node](docs/guide/biscuit.md).
 - **JCMK node**: Quartermaster becomes the 6 GHz node of a Dual Band Wardriver. See [JCMK node](docs/guide/jcmk.md).
 
-The line under the tile says what runs: the state of a node mode while one runs, new nodes to add, or how many nodes you have. In versions before 1.4.11, **Nodes**, **Flash a node** and **Biscuit node** are in **Settings**, and the last tile is **Biscuit Node**.
+The line under the tile says what runs: the state of a node mode while one runs, new nodes to add, or how many nodes you have. In versions before 1.4.10, **Nodes**, **Flash a node** and **Biscuit node** are in **Settings**. From 1.4.0 to 1.4.9 the last tile is **Biscuit Node**.
 
 A Quartermaster Node is a small ESP32 board on USB that scans Wi-Fi, and Bluetooth when you ask, beside your adapters. Quartermaster shares the channels out between the nodes, so with more nodes each channel is heard more often. An ESP32-C5 scans 2.4 and 5 GHz. An ESP32-C3, C6 or S3 scans 2.4 GHz only, so Quartermaster gives those the 2.4 GHz channels and the C5s are free for the many 5 GHz channels. Up to 20 nodes can be used at once, in any mix of chips: up to 8 plugged in and up to 17 wireless.
 
@@ -573,8 +573,8 @@ These boards are supported:
 
 Other boards with one of these chips and 4 MB of flash or more may work too. An ESP32-C3 needs a chip of revision v0.3 or later.
 
-1. Plug the board in. If it already runs the node firmware, Quartermaster says **New node found**. If not, flash it first (see below).
-2. Open **Node > My nodes** and press **OK** on the new node to add it. It scans in every wardrive and in Recon from then on.
+1. Plug the board in. If it already runs the node firmware, Quartermaster says **New node found**. If not, flash it in **Node > Flash a node** (see below). When flashing is done and the board is back as a node, press **OK** to add it, and **My nodes** opens with it.
+2. A board that already ran the node firmware is added in **Node > My nodes**: press **OK** on the new node. It scans in every wardrive and in Recon from then on.
 3. Press **OK** on a node to rename it, turn its Bluetooth on (that halves its time for Wi-Fi), tell it which light the board has, blink that light, update its firmware or remove it. A node uses no light until you choose one.
 
 Set **Settings > Country** to where you are: the nodes only use the Wi-Fi channels allowed there, and the Cap LoRa-1262 the LoRa band. Quartermaster asks the first time you open **Node > My nodes**, or start a wardrive with the cap fitted. Until then it uses United States. The Hardware screen has a card for each node with the channels it scans.
@@ -599,7 +599,7 @@ The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https:/
 
 ### Flashing a node
 
-**From the Cardputer or the Pi.** Plug the board in and open **Node > Flash a node**. Pick the board. Quartermaster finds out which chip it has and writes that chip's firmware. A board without the node firmware gets **Install**, which erases it. A node you already have can choose **Update**, which keeps its settings, or **First install**. A progress bar shows how far it is. A node whose firmware is older than the one that came with Quartermaster also shows **Update firmware** on its screen in **Node > My nodes**.
+**From the Cardputer or the Pi.** Plug the board in and open **Node > Flash a node**. Pick the board. Quartermaster finds out which chip it has and writes that chip's firmware. A board without the node firmware gets **Install**, which erases it. A node you already have can choose **Update**, which keeps its settings, or **First install**. A progress bar shows how far it is. When it is done, the board starts again as a node. A board you have not added yet is offered right there: press **OK** to add it, and **My nodes** opens with it chosen. If it has not come back after 30 seconds, unplug it and plug it in again, and it shows up in **My nodes**. A node whose firmware is older than the one that came with Quartermaster also shows **Update firmware** on its screen in **Node > My nodes**.
 
 **From a computer or a phone.** The [flasher web page](https://valleytechsolutions.github.io/Quartermaster/flasher/) works in Chrome or Edge on a computer, or Chrome on Android. Plug the board in, press **First install** for a new board, or **Update, keep settings** for a board that already runs Quartermaster Node, and pick the board in the list. Its files are in [docs/flasher](docs/flasher/). Safari and the browsers on iPhone and iPad cannot flash a board.
 
@@ -611,24 +611,45 @@ Flashing from the Cardputer waits until no wardrive or Recon runs. If a board do
 
 <table>
   <tr>
-    <td><img src="docs/screens/nodes.png" width="270" alt="Nodes"></td>
+    <td><img src="docs/screens/nodes.png" width="270" alt="My nodes"></td>
     <td><img src="docs/screens/node-detail.png" width="270" alt="A node"></td>
     <td><img src="docs/screens/flashing.png" width="270" alt="Flashing a node"></td>
   </tr>
   <tr>
-    <td align="center">Nodes</td>
+    <td align="center">My nodes</td>
     <td align="center">A node</td>
     <td align="center">Flashing a node</td>
   </tr>
   <tr>
+    <td><img src="docs/screens/flashed.png" width="270" alt="Flashing done: OK adds the node"></td>
     <td><img src="docs/screens/pairing.png" width="270" alt="Adding a wireless node"></td>
   </tr>
   <tr>
+    <td align="center">Done: OK adds it</td>
     <td align="center">Adding a wireless node</td>
   </tr>
 </table>
 
 The firmware, the boards it runs on and the serial protocol are described in [firmware/README.md](firmware/README.md).
+
+### Quartermaster as a 6 GHz node
+
+With a 6 GHz USB adapter, such as the ALFA AWUS036AXM, Quartermaster can itself be the 6 GHz node of another wardriver. That wardriver runs the wardrive and logs everything with its own GPS, and Quartermaster adds the 6 GHz band, which its own radios cannot hear. Both modes are on the **Node** tile, and the Hak5 Pager version of Quartermaster has Biscuit node mode too.
+
+| | Biscuit node | JCMK node |
+| --- | --- | --- |
+| For | A Biscuit, Biscuit Pro or Biscuit Ultra from [BiscuitShop](https://biscuitshop.us), firmware v1.7.0 or newer | justcallmekoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), firmware v2.4.1 or newer |
+| Set it to | **Extended** node mode | **Core** mode, with ESP-NOW encryption off |
+| It joins as | A Hak5 Pager node, as the Pager node by GSHD and [CodeHedge](https://github.com/CodeHedge) does | An external 6 GHz node, shown as **6G EXT**, as justcallmekoko's Pager node does |
+| Pairing | On the Biscuit: add it from a node search | On Quartermaster: pick your core from the list once |
+| Guide | [Biscuit node](docs/guide/biscuit.md) | [JCMK node](docs/guide/jcmk.md) |
+
+1. Plug in the 6 GHz adapter and set the other wardriver as the table says.
+2. Press **N** on the menu and choose **Biscuit node** or **JCMK node**. Press **OK** to open it and **OK** again to start.
+3. Pair it: add Quartermaster from a node search in the Biscuit manager app, or pick your Dual Band Wardriver core from the list.
+4. Start the wardrive on the other wardriver. The screen says **Scanning** and counts the 6 GHz networks heard and sent.
+
+It scans 6 GHz only, and goes back to 2.4 GHz channel 6 for a moment every second or two to talk to the other wardriver. One node mode runs at a time, and a wardrive and Recon wait while it runs. Both modes work the same on a DIY Pi. Thanks to justcallmekoko and CodeHedge, whose Pager nodes showed how.
 
 ## Aircraft
 
@@ -1023,8 +1044,8 @@ Recon and Drive Alerts build on this work and research:
 - [nyanBOX](https://github.com/jbohack/nyanBOX) by jbohack, MIT: AirTag and Find My adverts.
 - [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) by justcallmekoko, MIT: Pwnagotchi and DULT details, the maker ID check of its Flock Sniff for the batteries of Flock cameras, and the Remote ID element that Parrot drones send.
 - The device list of [buttplug.io](https://github.com/buttplugio/buttplug), Copyright (c) 2016-2023 Nonpolynomial Labs, LLC, BSD-3-Clause: the Bluetooth names and the Lovense-type service of the 18+ kind.
-- The Biscuit Pager node for the Hak5 Pager by GSHD and CodeHedge: what a Pager node says to a Biscuit. The Biscuit Shop logo on the Node tile belongs to [BiscuitShop](https://biscuitshop.us).
-- The Pager node of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in his [Hak5 Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads): what an external 6 GHz node says to a Dual Band Wardriver core. The JCMK logo on the Node tile belongs to justcallmekoko.
+- The [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) for the Hak5 Pager by GSHD and [CodeHedge](https://github.com/CodeHedge): what a Pager node says to a Biscuit, which Biscuit node mode follows. The Biscuit Shop logo on the Node tile belongs to [BiscuitShop](https://biscuitshop.us).
+- The [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver) by [justcallmekoko](https://github.com/justcallmekoko), MIT, and the Pager node in his [Hak5 Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads): what an external 6 GHz node says to a Dual Band Wardriver core, which JCMK node mode follows, and how a core shares channels out between its nodes, which Quartermaster's own nodes do too. The JCMK logo on the Node tile belongs to justcallmekoko.
 - The IEEE registration authority (address prefixes), the Bluetooth SIG assigned numbers, the Google Find Hub specification and OpenDroneID (ASTM F3411).
 
 ### Thanks

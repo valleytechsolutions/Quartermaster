@@ -163,7 +163,7 @@ Both HATs have the same controls: a joystick on one side of the screen and three
 | **F X Z C** or the arrow keys | Move the joystick |
 | **OK** (Enter) | Press the joystick, or press **K1** |
 | **Esc** | **K2** |
-| **W R L U H S K B** on the menu | Move to the item and press **OK** |
+| **W R L U H S K N** on the menu | Move to the item and press **OK** |
 | **Tab** or **Sym** in a text box | **K3** opens the keyboard on the screen, which has every symbol |
 
 Most other keys, such as **Space**, **Tab**, **Del** and the letter keys, are a line in the **K3** list of the same screen:
@@ -306,7 +306,7 @@ A ready image opens Quartermaster by itself each time the Pi starts. So does a m
 
 ### The menu
 
-The menu is a list of eight items: **Wardrive**, **Recon**, **Logs**, **Uploads**, **Hardware**, **Settings**, **Keys** and **Node**. Move the joystick up or down to choose one, and press **OK** to open it. **About**, which was the last item before 1.4.8, is now the last setting in **Settings**. **Node**, which was **Biscuit Node** before 1.4.11, has your nodes, the node flasher and both node modes.
+The menu is a list of eight items: **Wardrive**, **Recon**, **Logs**, **Uploads**, **Hardware**, **Settings**, **Keys** and **Node**. Move the joystick up or down to choose one, and press **OK** to open it. **About**, which was the last item before 1.4.0, is now the last setting in **Settings**. **Node**, which was **Biscuit Node** from 1.4.0 until 1.4.10, has your nodes, the node flasher and both node modes.
 
 The line under the list tells you about the item you are on. On **Wardrive**, it says how many radios will scan, or **BLE only** (Bluetooth only) when there is no Wi-Fi adapter or node. During a wardrive, it says **No fix yet** until the GPS has a fix, and then **REC** and the time. On **Hardware**, it says **GPS fix**, **GPS searching** or **No GPS**, or **Check adapter** when an adapter does not start. The small screens have no GPS mark at the top, so this is the quickest way to check the GPS.
 
@@ -402,15 +402,17 @@ During a wardrive that listens for aircraft, the viewer shows what the wardrive 
 
 ### Node
 
-**Node**, the last item of the menu, lists four things: **My nodes**, **Flash a node**, **Biscuit node** and **JCMK node**. Move the joystick to one and press **OK**. Under the list, a line says what the one you are on is doing, such as how many nodes you have or the state of a node mode. **My nodes** and **Flash a node** show the CardputerZero layout, as [Nodes on a Pi](guide/nodes.md#on-a-diy-raspberry-pi) in the user guide explains. Both node modes have their own layout.
+**Node**, the last item of the menu, lists four things: **My nodes**, **Flash a node**, **Biscuit node** and **JCMK node**. Move the joystick to one and press **OK**. Under the list, a line says what the one you are on is doing, such as how many nodes you have or the state of a node mode. **My nodes**, a node's screen, **Flash a node**, flashing and adding a wireless node have their own layout, as do both node modes, as [Nodes on a Pi](guide/nodes.md#on-a-diy-raspberry-pi) in the user guide explains. **My nodes** lists each node with its state, such as **Scanning** or **New**. When flashing ends and the board is back as a node, **OK** adds it and **My nodes** opens with it.
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
 | <img src="screens/diy/128/node-menu.png" width="256" alt="The Node menu on the 1.44inch HAT: My nodes, Flash a node, Biscuit node and JCMK node, and how many nodes there are"> | <img src="screens/diy/240/node-menu.png" width="240" alt="The Node menu on the 1.3inch HAT: My nodes, Flash a node, Biscuit node and JCMK node, and how many nodes there are"> |
+| <img src="screens/diy/128/nodes.png" width="256" alt="My nodes on the 1.44inch HAT: a new node to add, and a node that scans"> | <img src="screens/diy/240/nodes.png" width="240" alt="My nodes on the 1.3inch HAT: a new node to add, and a node that scans"> |
+| <img src="screens/diy/128/flashed.png" width="256" alt="Flashing done on the 1.44inch HAT: OK adds the node"> | <img src="screens/diy/240/flashed.png" width="240" alt="Flashing done on the 1.3inch HAT: OK adds the node"> |
 
 ### Biscuit node
 
-With a 6 GHz USB Wi-Fi adapter, the Pi can be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra. The Biscuit runs the wardrive, and Quartermaster adds the 6 GHz band to it.
+With a 6 GHz USB Wi-Fi adapter, the Pi can be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra, as the Biscuit Pager node by GSHD and CodeHedge is for the Hak5 Pager. The Biscuit runs the wardrive, and Quartermaster adds the 6 GHz band to it.
 
 1. Set the Biscuit to Extended node mode.
 2. On the menu, choose **Node**, then **Biscuit node**, and press **OK**. Press **OK** again to start. The screen says **Waiting**.

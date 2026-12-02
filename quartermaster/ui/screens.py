@@ -1684,7 +1684,7 @@ class IgnoreList(Screen, ListMixin):
 
 
 class Nodes(Screen, ListMixin):
-    title = "NODES"
+    title = "MY NODES"
     VISIBLE = 6
 
     def __init__(self):
@@ -1698,10 +1698,17 @@ class Nodes(Screen, ListMixin):
             rows.append(("pair", None))
         return rows
 
+    EMPTY = "Plug in an ESP32 board that runs the node firmware. To put the firmware on a board, press OK."
+
+    def choose(self, app, node_id):
+        self.index = next((i for i, (_, node) in enumerate(self.rows(app)) if node and node["id"] == node_id),
+                          self.index)
+        self.clamp(len(self.rows(app)), self.VISIBLE)
+
     def hints(self, app):
         rows = self.rows(app)
         if not rows:
-            return [("Esc", "Back")]
+            return [("OK", "Flash a node"), ("Esc", "Back")]
         self.clamp(len(rows), self.VISIBLE)
         word = {"new": "Add", "pair": "Pair"}.get(rows[self.index][0], "Open")
         return [("OK", word), ("F/X", "Move"), ("Esc", "Back")]
@@ -1709,9 +1716,7 @@ class Nodes(Screen, ListMixin):
     def render(self, c, app):
         rows = self.rows(app)
         if not rows:
-            empty_state(c, "chip", "No nodes yet",
-                        app.nodes.error or "Plug in an ESP32 board that runs the node firmware. To put the "
-                        "firmware on a board, use Node > Flash a node.")
+            empty_state(c, "chip", "No nodes yet", app.nodes.error or self.EMPTY)
             return
         self.clamp(len(rows), self.VISIBLE)
         for row, (kind, node) in enumerate(rows[self.top:self.top + self.VISIBLE]):
@@ -1743,6 +1748,9 @@ class Nodes(Screen, ListMixin):
         self.clamp(len(rows), self.VISIBLE)
         if self.move(key, len(rows), self.VISIBLE):
             return True
+        if key == "ENTER" and not rows and not key.repeat:
+            app.push(FlashTargets())
+            return True
         if key == "ENTER" and rows:
             kind, node = rows[self.index]
             if kind == "known":
@@ -1754,17 +1762,40 @@ class Nodes(Screen, ListMixin):
                 else:
                     app.toast("The hub is not ready yet", AMBER)
                 return True
-            name = default_name(node)
-            try:
-                app.nodes.add(node["id"], name)
-            except ValueError as exc:
-                app.toast(str(exc), AMBER)
-                return True
-            app.toast("%s added" % name, GREEN)
-            self.index = next((i for i, (kind, item) in enumerate(self.rows(app))
-                               if kind == "known" and item["id"] == node["id"]), self.index)
+            if app.add_node(node["id"], saved_name(node)):
+                self.choose(app, node["id"])
             return True
         return super().handle(key, app)
+
+    def square(self, ui, c, app):
+        """On a square HAT: each node with its state, and under the list what the chosen row does."""
+        rows = self.rows(app)
+        if not rows:
+            y = ui.paragraph(c, "No nodes yet", ui.top + 3, TEXT, face=ui.bold)
+            ui.paragraph(c, app.nodes.error or self.EMPTY, y + 3, AMBER if app.nodes.error else MUTED, face=ui.small)
+            return "OK flash a node · K2 back"
+        self.clamp(len(rows), self.VISIBLE)
+        entries = []
+        for kind, node in rows:
+            if kind == "new":
+                entries.append((default_name(node), "New", GOLD))
+            elif kind == "pair":
+                entries.append(("Add a wireless node", "", MUTED))
+            else:
+                entries.append((node["name"],) + node_word(node))
+        band = ui.row + 2
+        ui.rows(c, entries, self.index, bottom=ui.bottom - band)
+        kind, node = rows[self.index]
+        if kind == "new":
+            text, color = "New node. OK adds it.", GOLD
+        elif kind == "pair":
+            text, color = "Pair with the hub.", GOLD
+        elif node["plan_channels"]:
+            text, color = channels_text(node), MUTED
+        else:
+            text, color = node_word(node)
+        c.text((5, ui.bottom - band + 3), text, ui.small, color, width=ui.size - 10)
+        return "OK %s · K2 back" % {"new": "add", "pair": "pair"}.get(kind, "open")
 
 
 class NodeDetail(Screen, ListMixin):
@@ -1776,9 +1807,9 @@ class NodeDetail(Screen, ListMixin):
             "identify": "Blinks its light for 5 seconds, to tell it from the others.",
             "hub": "Stays plugged in and talks to the wireless nodes. It does not scan.",
             "update": "Writes the firmware that came with Quartermaster. Settings stay.",
-            "remove": "Quartermaster stops using it. Press OK on it in Nodes to add it back.",
+            "remove": "Quartermaster stops using it. Add it back from My nodes.",
             "forget": "The hub forgets it. Hold BOOT on it for 2 seconds to add it again."}
-    STRANDED = "Hold BOOT on it for 2 seconds, then add it from Nodes."
+    STRANDED = "Hold BOOT on it for 2 seconds, then add it from My nodes."
     AGAIN = "It shows up again while pairing is open."
 
     def __init__(self, node_id):
@@ -1818,31 +1849,8 @@ class NodeDetail(Screen, ListMixin):
         c.rect((4, y0, W - 4, y0 + 38), fill=SURFACE, radius=5)
         c.text((10, y0 + 2), node["name"], font("bold", 11), TEXT, width=200)
         c.text_right(W - 10, y0 + 3, word, font("ui", 9), color)
-        air = node["wireless"] and not node["port"]
-        if node["firmware"]:
-            kind = ("wireless via %s" % node["via"][-4:].upper() if node.get("via") else "wireless") if air else \
-                "hub" if node["hub"] else \
-                "chip %s  %d MB flash" % (node["chip"], node["flash_mb"] or 0)
-            facts = "%s  firmware %s  %s" % (board_name(node), node["firmware"], kind)
-        else:
-            facts = "Not heard since Quartermaster started" if air else "Not seen since Quartermaster started"
+        facts, left, tint, right = self.summary(node)
         c.text((10, y0 + 16), facts, font("mono", 8), MUTED, width=W - 20)
-        if node["error"] and (node["connected"] or air or node["error"] not in (NOT_PLUGGED, UNPLUGGED)):
-            left, tint = node["error"], AMBER
-        elif node["hub"] and node["hub_ready"]:
-            left, tint = "Hub for %s" % plural(node["wireless_nodes"], "wireless node"), TEXT
-        elif node["plan_channels"]:
-            left, tint = channels_text(node), TEXT
-        else:
-            left, tint = "Channels are shared out when a scan starts", FAINT
-        right = []
-        if node["connected"] and not node["hub"]:
-            right.append("{:,} network{}".format(node["networks"], "" if node["networks"] == 1 else "s"))
-        if air:
-            right.append(link_text(node))
-        elif node["last_heard"] is not None:
-            right.append("heard %s ago" % ago(node["last_heard"]))
-        right = "  ".join(part for part in right if part) if tint != AMBER else ""
         c.text_right(W - 10, y0 + 27, right, font("mono", 8), MUTED)
         room = W - 26 - (int(c.text_width(right, font("mono", 8))) if right else 0)
         c.text((10, y0 + 27), left, font("mono", 8), tint, width=room)
@@ -1859,10 +1867,61 @@ class NodeDetail(Screen, ListMixin):
         words = self.HELP[actions[self.index][0]]
         if foreign(node) and actions[self.index][0] == "forget":
             words = "The hub forgets it. " + self.AGAIN
-        lost = self.AGAIN + " Add it from Nodes." if foreign(node) else self.STRANDED
+        lost = self.AGAIN + " Add it from My nodes." if foreign(node) else self.STRANDED
         c.text((10, y0 + 45 + min(len(actions), self.VISIBLE) * 15),
                lost if node["error"] == NOT_ON_HUB and not stranded else words,
                font("ui", 9), AMBER if node["error"] == NOT_ON_HUB and not stranded else MUTED, width=W - 20)
+
+    @staticmethod
+    def summary(node):
+        """What the card at the top says: the board and firmware, the channels or the trouble with their color, and
+        how much it heard."""
+        air = node["wireless"] and not node["port"]
+        if node["firmware"]:
+            kind = ("wireless via %s" % node["via"][-4:].upper() if node.get("via") else "wireless") if air else \
+                "hub" if node["hub"] else \
+                "chip %s  %d MB flash" % (node["chip"], node["flash_mb"] or 0)
+            facts = "%s  firmware %s  %s" % (board_name(node), node["firmware"], kind)
+        else:
+            facts = "Not heard since Quartermaster started" if air else "Not seen since Quartermaster started"
+        if node["error"] and (node["connected"] or air or node["error"] not in (NOT_PLUGGED, UNPLUGGED)):
+            left, tint = node["error"], AMBER
+        elif node["hub"] and node["hub_ready"]:
+            left, tint = "Hub for %s" % plural(node["wireless_nodes"], "wireless node"), TEXT
+        elif node["plan_channels"]:
+            left, tint = channels_text(node), TEXT
+        else:
+            left, tint = "Channels are shared out when a scan starts", FAINT
+        right = []
+        if node["connected"] and not node["hub"]:
+            right.append("{:,} network{}".format(node["networks"], "" if node["networks"] == 1 else "s"))
+        if air:
+            right.append(link_text(node))
+        elif node["last_heard"] is not None:
+            right.append("heard %s ago" % ago(node["last_heard"]))
+        right = "  ".join(part for part in right if part) if tint != AMBER else ""
+        return facts, left, tint, right
+
+    def square(self, ui, c, app):
+        """On a square HAT: the name and state, what it heard or what is wrong, then its settings as a list."""
+        node = self.node(app)
+        if node is None:
+            return "K2 back"
+        actions = self.actions(node)
+        self.clamp(len(actions), len(actions))
+        word, color = node_word(node)
+        y = ui.top + 2
+        c.text_right(ui.size - 5, y + ui.bold.size - ui.small.size, word, ui.small, color)
+        c.text((5, y), node["name"], ui.bold, TEXT, width=ui.size - 12 - int(c.text_width(word, ui.small)))
+        y += ui.bold.size + 4
+        _, left, tint, right = self.summary(node)
+        for line, shade in ((left, tint), (right, MUTED)):
+            if line:
+                c.text((5, y), line, ui.small, shade, width=ui.size - 10)
+                y += ui.small.size + 3
+        ui.rows(c, [(label, value, GOLD if self.index == i else MUTED) if key not in ("remove", "forget")
+                    else (label, "", RED) for i, (key, label, value) in enumerate(actions)], self.index, start=y + 2)
+        return "OK change · K2 back"
 
     def handle(self, key, app):
         node = self.node(app)
@@ -1915,7 +1974,7 @@ class NodeDetail(Screen, ListMixin):
                 app.ask_flash(target)
         elif action == "remove":
             waiting = app.nodes.wireless() if node["hub"] else 0
-            app.confirm("Remove this node?", "%s is no longer used. Press OK on it in Nodes to add it back.%s"
+            app.confirm("Remove this node?", "%s is no longer used. Press OK on it in My nodes to add it back.%s"
                         % (node["name"], " " + self.stops(waiting) if waiting else ""),
                         "Remove", lambda: app.remove_node(node_id), danger=True)
         elif action == "forget":
@@ -2054,6 +2113,36 @@ class Pairing(Screen, ListMixin):
     def closed(self, app):
         app.nodes.pair(0)
 
+    def square(self, ui, c, app):
+        """On a square HAT: what to do now with the time left, then the nodes that asked and the ones added."""
+        names = self.follow(app)
+        hub = app.nodes.hub()
+        left = hub["pairing"] if hub is not None and hub["ready"] else 0
+        if hub is None or not hub["connected"]:
+            first, color = "The hub is unplugged. Plug it in to add wireless nodes.", AMBER
+        elif not hub["ready"]:
+            first, color = "Waiting for the hub to answer.", AMBER
+        elif left:
+            first, color = "Hold BOOT on the new node for 2 seconds.", TEXT
+        else:
+            first, color = "Pairing is closed. Press OK to open it again.", MUTED
+        y = ui.top + 3
+        if left:
+            clock = "%d:%02d" % divmod(left, 60)
+            c.text_right(ui.size - 5, y, clock, ui.bold, GOLD)
+            y = ui.paragraph(c, first, y + ui.bold.size + 4, color, face=ui.small)
+        else:
+            y = ui.paragraph(c, first, y, color, face=ui.small)
+        rows = self.rows(app, names)
+        self.clamp(len(rows), len(rows))
+        if rows:
+            ui.rows(c, [(default_name(item), "Adding…" if item["adding"] else "New", GOLD) if kind == "join"
+                        else (item["name"], "Added", GREEN) for kind, item in rows], self.index, start=y + 2)
+        elif left:
+            ui.paragraph(c, "No new node has asked yet.", y + 4, FAINT, face=ui.small)
+        return " · ".join("%s %s" % ("K2" if key == "Esc" else key, label.lower()) for key, label in self.hints(app)
+                          if key in ("OK", "Esc"))
+
 
 def flash_targets(app):
     """What can be flashed: the nodes plugged in, then the ports of ESP32-C5 boards that run no node firmware."""
@@ -2132,6 +2221,28 @@ class FlashTargets(Screen, ListMixin):
             return True
         return super().handle(key, app)
 
+    def square(self, ui, c, app):
+        """On a square HAT: the boards to flash, and under the list what the chosen one runs now."""
+        blocked = app.flash_blocked()
+        if blocked:
+            y = ui.paragraph(c, blocked, ui.top + 3, AMBER, face=ui.bold)
+            ui.paragraph(c, "Flashing restarts the board, so it waits until the scan stops.", y + 3, MUTED,
+                         face=ui.small)
+            return "K2 back"
+        targets = flash_targets(app)
+        if not targets:
+            y = ui.paragraph(c, "No board found", ui.top + 3, TEXT, face=ui.bold)
+            ui.paragraph(c, "Plug in an ESP32 board. If it does not show up: " + " ".join(BOOT_HELP), y + 3, MUTED,
+                         face=ui.small)
+            return "K2 back"
+        self.clamp(len(targets), self.VISIBLE)
+        band = ui.row + 2
+        ui.rows(c, [target["title"] for target in targets], self.index, bottom=ui.bottom - band)
+        detail = targets[self.index]["detail"]
+        c.text((5, ui.bottom - band + 3), detail, ui.small,
+               MUTED if detail in ("Up to date", "No node firmware") else AMBER, width=ui.size - 10)
+        return "OK flash · K2 back"
+
 
 class Flashing(Screen):
     title = "FLASHING"
@@ -2140,8 +2251,29 @@ class Flashing(Screen):
     PERMANENT_LIKE = tuple(re.compile(re.escape(words).replace("%s", ".+").replace("%d", "[0-9]+"))
                            for words in (flasher.LOCKED, flasher.EARLY, flasher.NEWER, flasher.SMALL, flasher.NO_BUILD))
 
-    def __init__(self, job):
-        self.job = job
+    COMEBACK = 30.0
+
+    def __init__(self, job, before=()):
+        self.job, self.before = job, set(before)
+        self.done_at = None
+
+    def offer(self, app):
+        """What the screen offers once a board that is not added yet is flashed: ("add", the node) once it is back
+        as a node, ("wait", None) for the first seconds, then ("late", None). ("", None) otherwise."""
+        job = self.job
+        if job.state != "done" or job.target["configured"]:
+            return "", None
+        real = os.path.realpath(job.path) if job.path else ""
+        found = app.nodes.found()
+        for node in found:
+            if node["id"] == job.target["node"] or real and node["port"] and os.path.realpath(node["port"]) == real:
+                return "add", node
+        fresh = [node for node in found if node["id"] not in self.before]
+        if len(fresh) == 1 and job.target["node"] is None:
+            return "add", fresh[0]
+        if self.done_at is None:
+            self.done_at = time.monotonic()
+        return ("late" if time.monotonic() - self.done_at > self.COMEBACK else "wait"), None
 
     def permanent(self):
         """A failure that trying again on the same board cannot mend."""
@@ -2156,8 +2288,33 @@ class Flashing(Screen):
         if self.job.state == "failed":
             return [("OK", "Try again"), ("Esc", "Back")]
         if self.job.state == "done":
+            kind, _ = self.offer(app)
+            if kind == "add":
+                return [("OK", "Add it"), ("Esc", "Not now")]
+            if kind:
+                return [("OK", "My nodes"), ("Esc", "Back")]
             return [("OK", "Done")]
         return []
+
+    def words(self, app):
+        """The lines under the bar, with their colors, while it flashes and once it is done."""
+        job = self.job
+        if job.state == "done":
+            kind, node = self.offer(app)
+            if kind == "add":
+                return [("Done. It is back as a node: %s." % default_name(node), GREEN),
+                        ("Press OK to add it to My nodes.", TEXT)]
+            if kind == "wait":
+                return [("Done. It starts again as a node…", GREEN), ("This takes a few seconds.", MUTED)]
+            if kind == "late":
+                return [("Done, but it has not come back as a node yet.", AMBER),
+                        ("Unplug it and plug it in again. It shows up in My nodes.", MUTED)]
+            return [("Done. It starts again as a node by itself.", GREEN)]
+        if job.state == "writing":
+            return [("Writing the firmware. This takes about a minute.", MUTED), ("Do not unplug the board.", AMBER)]
+        if job.waiting:
+            return [("Waiting for the port…", MUTED), ("It is busy for a moment.", FAINT)]
+        return [("Getting the board ready…", MUTED), ("Do not unplug the board.", AMBER)]
 
     def render(self, c, app):
         job = self.job
@@ -2177,22 +2334,40 @@ class Flashing(Screen):
         c.progress(bar, 1.0 if done else job.fraction, GREEN if done else GOLD)
         c.text_right(W - 10, TOP + 35, "%d %%" % round(100 * (1.0 if done else job.fraction)), font("bold", 10),
                      GREEN if done else GOLD)
-        if done:
-            lines = [("Done. It starts again as a node by itself.", GREEN)]
-            if not job.target["configured"]:
-                lines.append(("Then add it under Node > My nodes.", MUTED))
-        elif job.state == "writing":
-            lines = [("Writing the firmware. This takes about a minute.", MUTED),
-                     ("Do not unplug the board.", AMBER)]
-        elif job.waiting:
-            lines = [("Waiting for the port…", MUTED), ("It is busy for a moment.", FAINT)]
-        else:
-            lines = [("Getting the board ready…", MUTED), ("Do not unplug the board.", AMBER)]
-        for i, (line, color) in enumerate(lines):
+        for i, (line, color) in enumerate(self.words(app)):
             c.text((10, TOP + 56 + i * 13), line, font("ui", 9), color, width=W - 20)
+
+    def square(self, ui, c, app):
+        """On a square HAT: the board, the bar and the same words, wrapped to the screen."""
+        job = self.job
+        y = ui.paragraph(c, job.target["title"], ui.top + 3, GOLD, face=ui.bold)
+        if job.state == "failed":
+            y = ui.paragraph(c, "It did not work", y + 2, RED, face=ui.bold)
+            y = ui.paragraph(c, job.error, y + 1, TEXT, face=ui.small)
+            if job.needs_boot:
+                ui.paragraph(c, " ".join(BOOT_HELP), y + 2, MUTED, face=ui.small)
+        else:
+            done = job.state == "done"
+            high = 8 if ui.large else 6
+            c.progress((5, y + 4, ui.size - 6, y + 4 + high), 1.0 if done else job.fraction, GREEN if done else GOLD)
+            y += high + 8
+            for line, color in self.words(app):
+                y = ui.paragraph(c, line, y + 1, color, face=ui.small)
+        return " · ".join("%s %s" % ("K2" if key == "Esc" else key, label.lower()) for key, label in self.hints(app)
+                          if key in ("OK", "Esc")) or "Wait until it is done"
 
     def handle(self, key, app):
         state, job = self.job.state, self.job
+        if state == "done" and key == "ENTER" and not key.repeat:
+            kind, node = self.offer(app)
+            if kind == "add":
+                if app.add_node(node["id"], saved_name(node)):
+                    app.open_nodes(node["id"])
+            elif kind:
+                app.open_nodes()
+            else:
+                app.pop()
+            return True
         if state == "failed" and key == "ENTER" and job.error == flasher.LAYOUT and job.mode != "first":
             app.confirm("Install from scratch?", "This erases the board and its settings.", "Install",
                         lambda: app.retry_flash(job, "first"), danger=True)

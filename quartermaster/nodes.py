@@ -4,7 +4,7 @@ The serial line is described in firmware/PROTOCOL.md. A NodeManager finds the no
 open per node, and shares the Wi-Fi channels between the nodes in use while a wardrive or Recon runs. What a node
 hears reaches the wardrive in the same shape as a sweep of an adapter, a batch at a time.
 
-One node on USB may be the hub of up to 8 wireless nodes. It scans nothing: it passes their lines on in @R lines,
+One node on USB may be the hub of up to 17 wireless nodes. It scans nothing: it passes their lines on in @R lines,
 which an AirLink per wireless node reads as a NodeLink reads its port, and their commands go out through it as #TO.
 """
 

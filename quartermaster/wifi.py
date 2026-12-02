@@ -83,6 +83,9 @@ def _unescape(text):
     return raw.decode("utf-8", "replace")
 
 
+AKM_NUMBERS = {13: "IEEE 802.1X", 19: "PSK", 20: "PSK", 24: "SAE", 25: "SAE"}
+
+
 def capabilities(net):
     """The capability string WiGLE expects (Android style), e.g. [WPA2-PSK-CCMP][RSN-SAE-CCMP][ESS]."""
     parts = []
@@ -106,11 +109,14 @@ def capabilities(net):
         ciph = cipher(rsn.get("pairwise", []))
         for suite in rsn.get("auth") or ["PSK"]:
             upper = suite.upper()
+            number = re.fullmatch(r"00-0F-AC:(\d+)", upper)
+            if number:
+                upper = AKM_NUMBERS.get(int(number.group(1)), upper)
             if "SAE" in upper:
                 parts.append("[RSN-SAE-%s]" % ciph)
             elif "OWE" in upper:
                 parts.append("[RSN-OWE-%s]" % ciph)
-            elif "802.1X" in upper or "EAP" in upper or "SUITE-B" in upper or "SUITE B" in upper:
+            elif "802.1X" in upper or "EAP" in upper or "SUITE-B" in upper or "SUITE B" in upper or "FILS" in upper:
                 parts.append("[WPA2-EAP-%s]" % ciph)
             elif "PSK" in upper:
                 parts.append("[WPA2-PSK-%s]" % ciph)
@@ -139,6 +145,8 @@ def security_label(net):
         return "WPA"
     if "WEP" in caps:
         return "WEP"
+    if "[RSN-" in caps:
+        return "WPA2"
     return "OPEN"
 
 
@@ -266,6 +274,8 @@ class AdapterScanner:
                     if n["rssi"] is not None and (n["last_seen_ms"] is None or n["last_seen_ms"] <= limit)]
         for net in networks:
             net["interface"] = self.interface
+            if net["last_seen_ms"] is not None:
+                net["lag"] = net["last_seen_ms"] / 1000.0
         return networks
 
     def _helper_sweep(self, helper):

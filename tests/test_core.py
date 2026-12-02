@@ -384,6 +384,7 @@ def test_managed_sweep_waits_for_results(monkeypatch):
     scanner.sleep = lambda s: now.__setitem__(0, now[0] + s)
     found = scanner.scan()
     assert [n["bssid"][-2:] for n in found] == ["01", "03"]      # the 90 s old entry is dropped
+    assert [n["lag"] for n in found] == [0.12, 0.01]
     assert scanner.method == "nm+iw" and scanner.direct is False
     scanner.scan()
     assert sum(1 for c in calls if c[-1] == "scan") == 1          # direct trigger is not retried

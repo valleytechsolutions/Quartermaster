@@ -11,11 +11,11 @@ It is in the **Node** menu: press **N** on the menu, or open **Node**, the last 
   <img src="../screens/jcmk-pairing.png" width="320" alt="JCMK Node listing two cores that answered, with how strong each one is heard">
 </p>
 
-In node mode Quartermaster works like JustCallMeKoko's own Pager node, the C5 Wardriver node payload for the Hak5 Pager:
+In node mode Quartermaster works like JustCallMeKoko's own Pager node, the C5 Wardriver node payload for the Hak5 Pager in his [Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads):
 
 - It joins the core as an **external 6 GHz node**, as the Pager node does. The core lists it on its **Nodes** screen as **6G EXT**, after the last two parts of the node's address.
 - It scans **6 GHz only**. About every 1.5 seconds it goes back to 2.4 GHz channel 6 for a moment to talk to the core, and a network it hears there is never sent.
-- It sends each network it hears to the core, and sends it again until the core confirms that it got it. A network is sent again at most every 30 seconds.
+- It sends each network it hears to the core, up to 3 times, until the core confirms that it got it. A network is sent again at most every 30 seconds.
 - The core gives it no channels. The core's own nodes keep their share of the 2.4 and 5 GHz channels.
 
 The Dual Band Wardriver can also be a node of Quartermaster: with ESP-NOW encryption off, Quartermaster's hub takes it in as a wireless node and gives it channels. See [Dual Band Wardriver and Piglet nodes](nodes.md#dual-band-wardriver-and-piglet-nodes). JCMK node mode is the other way round.
@@ -80,3 +80,7 @@ The square screens show one column. While the node scans, they show the state, t
 | <img src="../screens/diy/128/jcmk.png" width="256" alt="JCMK Node on the 1.44inch HAT before the node is started: what to do, with the JCMK logo"> | <img src="../screens/diy/240/jcmk.png" width="240" alt="JCMK Node on the 1.3inch HAT before the node is started: what to do"> |
 | <img src="../screens/diy/128/jcmk-pairing.png" width="256" alt="JCMK Node on the 1.44inch HAT listing two cores to pick from"> | <img src="../screens/diy/240/jcmk-pairing.png" width="240" alt="JCMK Node on the 1.3inch HAT listing two cores to pick from"> |
 | <img src="../screens/diy/128/jcmk-node.png" width="256" alt="JCMK Node on the 1.44inch HAT while it scans: 96 networks heard on 6 GHz, 88 sent and 4 waiting"> | <img src="../screens/diy/240/jcmk-node.png" width="240" alt="JCMK Node on the 1.3inch HAT while it scans: 96 networks heard on 6 GHz, 88 sent and 4 waiting"> |
+
+## Credits
+
+JCMK node mode follows [justcallmekoko](https://github.com/justcallmekoko)'s [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver) and the Pager node in his [Hak5 Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads): Quartermaster says to the core what his Pager node says, so the core takes it as an external 6 GHz node. No code was copied from the payload. The JCMK logo on the Node tile belongs to justcallmekoko. See all [credits](license.md).

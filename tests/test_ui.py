@@ -1259,12 +1259,103 @@ def test_a_board_without_node_firmware_is_flashed_with_progress_plain_errors_and
     gate.set()
     finish(app)
     text = screen_text(app, drawn)
-    assert ("install", "first") in log and "Then add it under Node > My nodes." in text and "100 %" in text
+    assert ("install", "first") in log and "Done. It starts again as a node…" in text and "100 %" in text
     fake.error, fake.at, fake.gate = flasher.MISMATCH, "install", None
     press(app, "ESC", "ENTER", "ENTER")
     finish(app)
     text = screen_text(app, drawn)
     assert flasher.MISMATCH in text.replace("\n", " ") and screens.BOOT_HELP[0] not in text
+
+
+def test_a_flashed_board_that_comes_back_as_a_node_is_added_right_from_the_flashing_screen(
+        tmp_path, drawn, ports_let_go):
+    log = []
+    app, rig = node_app(tmp_path)
+    app.flasher_class = FakeFlasher(log)
+    open_entry(app, "flash")
+    targets = screens.flash_targets(app)
+    app.screen.index = next(i for i, target in enumerate(targets) if target["node"] == ONE)
+    press(app, "ENTER", "ENTER")
+    finish(app)
+    rig.manager.scan()
+    rig.settle()
+    text = screen_text(app, drawn)
+    name = screens.default_name(rig.manager.node(ONE))
+    assert "Done. It is back as a node: %s." % name in text and "Press OK to add it to My nodes." in text
+    assert "Add it" in text and "Not now" in text and rig.manager.known() == []
+    press(app, "ENTER")
+    assert [node["id"] for node in rig.manager.known()] == [ONE] and app.toast_text == "%s added" % name
+    assert isinstance(app.screen, screens.Nodes) and isinstance(app.stack[-2], node_screen.NodeMenu)
+    assert app.screen.rows(app)[app.screen.index][1]["id"] == ONE
+
+
+def test_a_flashed_board_that_does_not_come_back_leads_to_my_nodes(tmp_path, drawn, ports_let_go, monkeypatch):
+    log = []
+    app, rig = node_app(tmp_path, ports={"ttyACM0": ("303a:1001", NATIVE, Talker(b""))})
+    app.flasher_class = FakeFlasher(log)
+    open_entry(app, "flash")
+    press(app, "ENTER", "ENTER")
+    finish(app)
+    app.watch_nodes()
+    text = screen_text(app, drawn)
+    assert "Done. It starts again as a node…" in text and "This takes a few seconds." in text
+    assert "My nodes" in text and "New node found" not in (app.toast_text or "")
+    monkeypatch.setattr(screens.Flashing, "COMEBACK", 0.0)
+    text = screen_text(app, drawn)
+    assert "Done, but it has not come back as a node yet." in text and "It shows up in My nodes." in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.Nodes) and isinstance(app.stack[-2], node_screen.NodeMenu)
+    text = screen_text(app, drawn)
+    assert "No nodes yet" in text and "press OK" in text and "Flash a node" in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.FlashTargets)
+
+
+@pytest.mark.parametrize("profile", ["st7735-128", "st7789-240"])
+def test_on_a_hat_the_node_screens_have_their_own_layout_and_a_flashed_board_is_added_with_ok(
+        tmp_path, drawn, ports_let_go, monkeypatch, profile):
+    size = int(profile.rsplit("-", 1)[1])
+    for name, value in (("profile", profile), ("width", size), ("height", size)):
+        monkeypatch.setattr(Display, name, value, raising=False)
+    log = []
+    app, rig = node_app(tmp_path, configured=(TWO,))
+    app.flasher_class = FakeFlasher(log)
+    assert app.square is not None
+    open_entry(app, "nodes")
+    text = screen_text(app, drawn)
+    assert "MY NODES" in text and "OK add · K2 back" in text and "New" in text and "N0" in text
+    press(app, "DOWN")
+    assert "OK open · K2 back" in screen_text(app, drawn)
+    press(app, "ENTER")
+    text = screen_text(app, drawn)
+    assert isinstance(app.screen, screens.NodeDetail) and "OK change · K2 back" in text and "Name" in text
+    open_entry(app, "flash")
+    text = screen_text(app, drawn)
+    assert "OK flash · K2 back" in text and "ESP32-C5 E4F5" in text
+    target = next(target for target in screens.flash_targets(app) if target["node"] == ONE)
+    app.flash(target, "update")
+    finish(app)
+    rig.manager.scan()
+    rig.settle()
+    text = screen_text(app, drawn)
+    assert "OK add it · K2 not now" in text and "Press OK to add it to My nodes." in " ".join(text.split())
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.Nodes) and ONE in [node["id"] for node in rig.manager.known()]
+    assert "OK open · K2 back" in screen_text(app, drawn)
+
+
+def test_an_added_node_that_is_updated_says_done_and_goes_back(tmp_path, drawn, ports_let_go):
+    log = []
+    app, rig = node_app(tmp_path, configured=(ONE,))
+    app.flasher_class = FakeFlasher(log)
+    target = next(target for target in screens.flash_targets(app) if target["node"] == ONE)
+    open_entry(app, "flash")
+    app.flash(target, "update")
+    finish(app)
+    text = screen_text(app, drawn)
+    assert "Done. It starts again as a node by itself." in text and "Add it" not in text and "Done" in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.FlashTargets)
 
 
 def test_flashing_waits_until_no_wardrive_or_recon_runs_and_says_why(tmp_path, drawn, ports_let_go):
@@ -1786,7 +1877,7 @@ def test_a_c5_wardriver_or_piglet_node_has_no_bluetooth_switch_and_is_never_told
     assert rig.manager.node(wardriver)["error"] == rig.manager.node(AIR1)["error"] == nodes.NOT_ON_HUB
     open_node(app, wardriver)
     text = screen_text(app, drawn).replace("\n", " ")
-    assert "It shows up again while pairing is open. Add it from Nodes." in text and "BOOT" not in text
+    assert "It shows up again while pairing is open. Add it from My nodes." in text and "BOOT" not in text
     open_node(app, AIR1)
     assert screens.NodeDetail.STRANDED in screen_text(app, drawn).replace("\n", " ")
 
@@ -2324,7 +2415,7 @@ def test_every_word_about_a_node_fits_where_it_is_shown():
         assert canvas.text_width(words, gfx.font("ui", 8)) <= gfx.W - 57, words
     again = screens.NodeDetail.AGAIN
     for words in list(screens.NodeDetail.HELP.values()) + [screens.NodeDetail.STRANDED, "The hub forgets it. " + again,
-                                                           again + " Add it from Nodes."]:
+                                                           again + " Add it from My nodes."]:
         assert canvas.text_width(words, gfx.font("ui", 9)) <= gfx.W - 20, words
 
 

@@ -50,7 +50,8 @@ HAT_SLOT, HAT_GAP, HAT_LABEL = 256, 2, 19
 HAT_GROUND = (24, 32, 40)
 DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "keys",
        "phone-setup", "keyboard", "aircraft", "aircraft-detail", "aircraft-route", "recon", "about", "node-menu",
-       "biscuit", "biscuit-node", "jcmk", "jcmk-pairing", "jcmk-node")
+       "biscuit", "biscuit-node", "jcmk", "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed",
+       "pairing")
 NODE_SECONDS = 754
 NO_RAQM = "Pillow lays out text here without raqm, so its letters are spaced differently from the DIY pictures."
 
@@ -196,6 +197,19 @@ def plug_in_nodes(app, root):
     mast.networks, mast.sweeps = 1204, 37
     for _ in range(12):
         nodes.pump()
+
+
+def flashing(app, shot):
+    """The board just plugged in being flashed, then done and back as a node to add."""
+    job = FlashJob(app.nodes, {"node": SPARE, "path": "/dev/ttyACM1", "native": True, "title": "Stamp-C5 1A2B",
+                               "detail": "", "mode": "update", "configured": False}, "update")
+    job.state = "writing"
+    job.progress(611 * 1024, 1005216 + 8192)
+    app.push(screens.Flashing(job))
+    shot("flashing")
+    job.state = "done"
+    shot("flashed")
+    app.pop()
 
 
 def pair_wireless_nodes(app, root):
@@ -363,6 +377,15 @@ def diy(root):
         app.push(screens.About())
         shot("about")
         node_modes(app, shot)
+        plug_in_nodes(app, home)
+        app.open("Node")
+        press(app, "ENTER")
+        shot("nodes")
+        press(app, "DOWN", "ENTER")
+        shot("node-detail")
+        flashing(app, shot)
+        pair_wireless_nodes(app, home)
+        shot("pairing")
         app.shutdown()
     return pictures
 
@@ -715,13 +738,7 @@ def tour(app, root, shot):
     shot("nodes")
     press(app, "DOWN", "ENTER")
     shot("node-detail")
-    job = FlashJob(app.nodes, {"node": SPARE, "path": "/dev/ttyACM1", "native": True, "title": "Stamp-C5 1A2B",
-                               "detail": "", "mode": "update", "configured": False}, "update")
-    job.state = "writing"
-    job.progress(611 * 1024, 1005216 + 8192)
-    app.push(screens.Flashing(job))
-    shot("flashing")
-    app.pop()
+    flashing(app, shot)
     pair_wireless_nodes(app, root)
     shot("pairing")
     app.pop()

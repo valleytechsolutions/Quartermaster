@@ -72,10 +72,14 @@ class SquareUI:
             thumb_bottom = y + (first + count) * track // len(entries)
             c.line((self.size - 1, thumb_top, self.size - 1, thumb_bottom), fill=GOLD)
         for i in range(first, min(first + count, len(entries))):
-            name = entries[i]
+            name, value, tint = (entries[i], "", MUTED) if isinstance(entries[i], str) else entries[i]
             if i == selected:
                 c.rect((2, y, self.size - 3, y + self.row - 2), fill=SURFACE_2, outline=GOLD, radius=3)
-            c.text((6, y + 1), name, self.body, TEXT if i == selected else MUTED, width=self.size - 13)
+            room = self.size - 13
+            if value:
+                c.text_right(self.size - 7, y + 1 + self.body.size - self.small.size, value, self.small, tint)
+                room -= int(c.text_width(value, self.small)) + 4
+            c.text((6, y + 1), name, self.body, TEXT if i == selected else MUTED, width=room)
             y += self.row
 
     def paragraph(self, c, text, y, color=TEXT, end=None, face=None, offset=0):
@@ -501,7 +505,8 @@ class SquareUI:
         elif isinstance(screen, sky_screens.Captures):
             self.captures(c, app, screen)
             foot = "K2 back · K3 actions"
-        elif isinstance(screen, (BiscuitNode, JcmkNode, NodeMenu)):
+        elif isinstance(screen, (BiscuitNode, JcmkNode, NodeMenu, screens.Nodes, screens.NodeDetail,
+                                 screens.FlashTargets, screens.Flashing, screens.Pairing)):
             foot = screen.square(self, c, app)
         elif isinstance(screen, screens.About):
             y = self.paragraph(c, "Quartermaster " + __version__, self.top + 3, GOLD)

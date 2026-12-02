@@ -2,7 +2,7 @@
 
 This guide explains how to use Quartermaster 1.4.11 on the M5Stack CardputerZero. It is written for everyone, not only for people who know Linux or radio.
 
-The AppStore and the one command can give you an older version than 1.4.11. Then some things in this guide are not on your Cardputer yet, such as the themes, the **Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have, and the [changelog](../../CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.8 it is a tile on the menu.
+The AppStore and the one command can give you an older version than 1.4.11. Then some things in this guide are not on your Cardputer yet, such as the themes, the **Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have, and the [changelog](../../CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
 There is also a DIY version of Quartermaster, for a Raspberry Pi with a Waveshare LCD HAT. It has the same screens and nearly the same settings, with other controls. This guide is written for the CardputerZero. Where the DIY version works differently, the page ends with a section called **On a DIY Raspberry Pi**. The [DIY guide](../diy.md) explains how to build and install the DIY version, its controls and what is different. To tell the two versions apart, see [The CardputerZero version and the DIY version](#the-cardputerzero-version-and-the-diy-version) below.
 

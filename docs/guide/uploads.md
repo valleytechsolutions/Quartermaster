@@ -53,7 +53,7 @@ Keys are stored on the Cardputer in a file only your user can read.
 
 ## When logs are sent
 
-With **Settings > Send logs** on **Automatic** (the default), finished logs are sent whenever the Cardputer is online. A wardrive's log is sent once you stop the wardrive, never while it is still being written. With **Only when asked**, press **U** on the Logs screen or **OK** on the Uploads screen.
+With **Settings > Send logs** on **Automatic** (the default), finished logs are sent whenever the Cardputer is online. A wardrive's log is sent once you stop the wardrive, never while it is still being written. On a very long drive the log is split into parts of 8 MB, and a finished part may be sent while you still drive. With **Only when asked**, press **U** on the Logs screen or **OK** on the Uploads screen.
 
 If a site cannot be reached, Quartermaster tries again later, waiting longer each time (1, 2, 5, 10 and 15 minutes).
 

@@ -11,7 +11,7 @@ It is in the **Node** menu: press **N** on the menu, or open **Node**, the last 
   <img src="../screens/biscuit.png" width="320" alt="The Biscuit Node screen before the node is started: what to do, and what the node reports as">
 </p>
 
-In node mode Quartermaster works exactly like the Biscuit Pager node for the Hak5 Pager by GSHD and CodeHedge, so the Biscuit treats every Quartermaster the same way:
+In node mode Quartermaster works exactly like the Biscuit Pager node for the Hak5 Pager by GSHD and [CodeHedge](https://github.com/CodeHedge), so the Biscuit treats every Quartermaster the same way:
 
 - It reports to the Biscuit as a Pager node (`Pager:v1.1.0`) and sends only what the Pager node sends. It says `Pager:v1.1.0` again when the Biscuit adds it, gives it a job or answers it again, and every 30 seconds, so the Biscuit always shows it as a Pager.
 - The Biscuit finds it and pairs with it from a node search, as it does the Pager.
@@ -84,3 +84,7 @@ The square screens show one column. While the node waits for the Biscuit, the sc
 | --- | --- |
 | <img src="../screens/diy/128/biscuit.png" width="256" alt="Biscuit Node on the 1.44inch HAT before the node is started: what to do, with the Biscuit Shop logo"> | <img src="../screens/diy/240/biscuit.png" width="240" alt="Biscuit Node on the 1.3inch HAT before the node is started: what to do, and what the node reports as"> |
 | <img src="../screens/diy/128/biscuit-node.png" width="256" alt="Biscuit Node on the 1.44inch HAT while it scans: 148 networks heard on 6 GHz, 131 sent and 17 waiting"> | <img src="../screens/diy/240/biscuit-node.png" width="240" alt="Biscuit Node on the 1.3inch HAT while it scans: 148 networks heard on 6 GHz, 131 sent and 17 waiting"> |
+
+## Credits
+
+Biscuit node mode follows the [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) by GSHD and [CodeHedge](https://github.com/CodeHedge), the payload that makes a Hak5 Pager a 6 GHz node of a Biscuit. Quartermaster says to the Biscuit what that Pager node says, so the Biscuit takes it the same way. No code was copied from it. The Biscuit and the Biscuit Shop logo on the Node tile belong to [BiscuitShop](https://biscuitshop.us). See all [credits](license.md).

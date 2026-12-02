@@ -1,12 +1,12 @@
 """Node, in the menu: Quartermaster's own ESP32 nodes and their flasher, and the two modes in which Quartermaster is
 itself a 6 GHz node, for a Biscuit or for justcallmekoko's Dual Band Wardriver."""
 
-from .. import biscuit, config
+from .. import biscuit
 from . import icons
 from .biscuit_screen import BiscuitNode, summary
 from .gfx import FAINT, GOLD, MUTED, TEXT, W, font
 from .jcmk_screen import JcmkNode, mode_summary
-from .screens import TOP, FlashTargets, ListMixin, Nodes, Picker, Screen, plural
+from .screens import TOP, FlashTargets, ListMixin, Screen, plural
 
 ENTRIES = (
     ("nodes", "My nodes", "chip", "ESP32 boards that scan for Quartermaster"),
@@ -55,10 +55,7 @@ def tile(app):
 
 def open_entry(app, key):
     if key == "nodes":
-        app.push(Nodes())
-        if not app.cfg.get("country_set") and not app.wardriving:
-            app.push(Picker("Where are you?", [(code, name, "") for code, name in config.COUNTRIES],
-                            app.cfg.get("country"), lambda code: app.change("country", code)))
+        app.open_nodes()
     elif key == "flash":
         app.push(FlashTargets())
     elif key == "biscuit":

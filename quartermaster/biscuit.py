@@ -1,5 +1,5 @@
-"""Biscuit node mode: a spare USB adapter with 6 GHz scans 6 GHz for a Biscuit or Biscuit Pro, which logs it all
-with its own GPS.
+"""Biscuit node mode: a spare USB adapter with 6 GHz scans 6 GHz for a Biscuit, Biscuit Pro or Biscuit Ultra,
+which logs it all with its own GPS.
 
 The radio helper runs the node on a monitor interface it owns. It reports to the Biscuit as a Biscuit Pager node
 (`Pager:v1.1.0`) and sends what CodeHedge's Pager node sends. As with that node, there is no pairing here: the node

@@ -12,6 +12,20 @@ Everything about nodes is in the **Node** menu: press **N** on the menu, or open
   <img src="../screens/node-menu.png" width="320" alt="The Node menu: My nodes, Flash a node, Biscuit node and JCMK node">
 </p>
 
+## Quick start: flash, add, see
+
+1. Stop any wardrive or Recon, and plug the board in.
+2. Open **Node > Flash a node**, pick the board and press **OK**. It takes about a minute.
+3. When it is done, the board starts again as a node. As soon as it is back, the screen says **Done. It is back as a node** with its name. Press **OK** to add it.
+4. **My nodes** opens with your new node chosen. It says **Ready**, and **Scanning** while a wardrive or Recon runs.
+
+A board that already runs the node firmware needs no flashing: Quartermaster says **New node found** when you plug it in. Open **Node > My nodes** and press **OK** on it. With no nodes yet, **OK** on **My nodes** opens **Flash a node**.
+
+<p align="center">
+  <img src="../screens/flashed.png" width="320" alt="Flashing done: the board is back as a node, and OK adds it">
+  <img src="../screens/nodes.png" width="320" alt="My nodes: a new node to add, and a node that scans">
+</p>
+
 ## Supported boards
 
 - **Seeed XIAO ESP32-C5**
@@ -37,6 +51,7 @@ Other boards with one of these chips and 4 MB of flash or more may work too. An 
    - A board without the node firmware gets **Install**. This erases the board and takes about a minute.
    - A node you already have can choose **Update**, which keeps its settings, or **First install**, which erases it.
 4. A progress bar shows how far it is.
+5. When it is done, the board starts again as a node by itself. A board you have not added yet is offered right there: press **OK** to add it, and **My nodes** opens with it chosen. **Esc** leaves it for later. If it has not come back after 30 seconds, the screen says so: unplug it and plug it in again, and it shows up in **My nodes**. A node you already added needs nothing more.
 
 A node whose firmware is older than the one that came with Quartermaster shows **Old firmware**, and **Update firmware** on its own screen in **Node > My nodes**.
 
@@ -88,6 +103,8 @@ Messages you may see while flashing:
 
 ## Step 2: add the node
 
+If you flashed the board with Quartermaster and pressed **OK** when it was done, it is added already. Otherwise:
+
 1. Plug the board in. Quartermaster says **New node found. Node > My nodes to add it.**
 2. Open **Node > My nodes** and press **OK** on the new node.
 3. It scans in every wardrive and in Recon from then on.
@@ -108,7 +125,7 @@ Press **OK** on a node in **Node > My nodes**:
 | Identify | Blinks its light for 5 seconds, to tell it from the others. |
 | Hub for wireless nodes | Makes this node the hub (see below). |
 | Update firmware | Shows when the node's firmware is older than Quartermaster's, and only while the node is plugged in by USB. A wireless node must be plugged in first. Settings stay. |
-| Remove | Quartermaster stops using it. Press **OK** on it in My nodes to add it back. |
+| Remove | Quartermaster stops using it. Add it back from My nodes. |
 
 The Hardware screen has a card for each node with the channels it scans.
 
@@ -156,10 +173,15 @@ The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https:/
 
 ## On a DIY Raspberry Pi
 
-Nodes work the same way on a Pi. Choose **Node**, the last item of the menu. The Node menu has its own layout on both HATs. **My nodes**, a node's screen and **Flash a node** show the CardputerZero layout, and every step uses the joystick and **OK**. To type a node's name, press **K3** for the keyboard on the screen. See [Typing in a text box on a Pi](wardrive.md#typing-in-a-text-box-on-a-pi).
+Nodes work the same way on a Pi. Choose **Node**, the last item of the menu. Every node screen has its own layout on both HATs: the Node menu, **My nodes** with the state of each node, a node's screen, **Flash a node**, flashing with its progress bar, and adding a wireless node. Every step uses the joystick and **OK**, and **K2** goes back. When flashing ends and the board is back as a node, **OK** adds it and **K2** leaves it for later. To type a node's name, press **K3** for the keyboard on the screen. See [Typing in a text box on a Pi](wardrive.md#typing-in-a-text-box-on-a-pi). **K3** also offers **Pan details**, which shows the wider CardputerZero layout of the same screen.
 
 On a Zero, plug USB nodes, and the node that is the hub for wireless nodes, into the OTG hub. Wireless nodes need no USB port on the Pi.
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
 | <img src="../screens/diy/128/node-menu.png" width="256" alt="The Node menu on the 1.44inch HAT: My nodes, Flash a node, Biscuit node and JCMK node, and how many nodes there are"> | <img src="../screens/diy/240/node-menu.png" width="240" alt="The Node menu on the 1.3inch HAT: My nodes, Flash a node, Biscuit node and JCMK node, and how many nodes there are"> |
+| <img src="../screens/diy/128/nodes.png" width="256" alt="My nodes on the 1.44inch HAT: a new node to add, and a node that scans"> | <img src="../screens/diy/240/nodes.png" width="240" alt="My nodes on the 1.3inch HAT: a new node to add, and a node that scans"> |
+| <img src="../screens/diy/128/node-detail.png" width="256" alt="A node's screen on the 1.44inch HAT: its state, channels and settings"> | <img src="../screens/diy/240/node-detail.png" width="240" alt="A node's screen on the 1.3inch HAT: its state, channels, networks heard and settings"> |
+| <img src="../screens/diy/128/flashing.png" width="256" alt="Flashing a board on the 1.44inch HAT, with its progress bar"> | <img src="../screens/diy/240/flashing.png" width="240" alt="Flashing a board on the 1.3inch HAT, with its progress bar"> |
+| <img src="../screens/diy/128/flashed.png" width="256" alt="Flashing done on the 1.44inch HAT: OK adds the node"> | <img src="../screens/diy/240/flashed.png" width="240" alt="Flashing done on the 1.3inch HAT: OK adds the node"> |
+| <img src="../screens/diy/128/pairing.png" width="256" alt="Adding a wireless node on the 1.44inch HAT, with the time left to pair"> | <img src="../screens/diy/240/pairing.png" width="240" alt="Adding a wireless node on the 1.3inch HAT, with the time left to pair"> |
