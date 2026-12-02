@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.10
+
+- New: **the Node menu.** The last tile of the menu is now **Node**, with the key **N** and two logos side by side: the Biscuit Shop logo and the JCMK logo. Everything about nodes is in it: **My nodes**, **Flash a node**, **Biscuit node** and the new **JCMK node**. Each line says what it is doing, and the tile shows the state of a node mode while one runs, new nodes to add, or how many nodes you have. The **Nodes** section of Settings is gone: **Nodes**, **Flash a node** and **Biscuit node** moved to the Node menu, and the name on the Biscuit is set with **N** on the Biscuit Node screen, as before. Every message that named **Settings > Nodes** now names **Node > My nodes**.
+- New: **JCMK node mode.** With a 6 GHz USB adapter, Quartermaster can be the 6 GHz node of JustCallMeKoko's ESP32 Dual Band Wardriver in Core mode, the way his Pager node for the Hak5 Pager is. It joins the core as an external 6 GHz node, and the core lists it as **6G EXT**. It scans 6 GHz only, goes back to 2.4 GHz channel 6 for a moment about every 1.5 seconds, and sends each network until the core confirms it. The first start lists the cores that answer, with how strong each one is heard, and the one you pick is kept. **P** picks another. The screen says when the core has ESP-NOW encryption on, which its 6 GHz nodes cannot work with, and when the core does not confirm what it gets. See [JCMK node](docs/guide/jcmk.md).
+- Only one node mode runs at a time, and a wardrive and Recon wait while one runs, as with the Biscuit node.
+- The radio helper sends the messages of JCMK node mode too, on 2.4 GHz channel 6 and only while that mode runs. The Biscuit node works as in 1.4.8.
+- On a DIY Pi, **Node** is the last item of the menu, and the Node menu and the JCMK Node screen have their own layout on both HATs. While the cores are listed, the joystick picks one. **K3** offers **New core** and **Stop node**.
+- The user guide has a new page, [JCMK node](docs/guide/jcmk.md). The README, the DIY guide and the pages about nodes, the Biscuit node, Settings and the keys cover the Node menu, with new pictures for both versions.
+
 ## 1.4.8
 
 - **A Biscuit node works like a Hak5 Pager node.** In Biscuit node mode the node sends from an address that starts like a Pager's (00:13:37) and keeps the last half of the adapter's own. A second monitor on the same adapter takes that address, so the adapter receives and answers what the Biscuit sends to it, as a Pager's radio does, while the node keeps sending, listening and changing channel the way the Pager payload does. An adapter that refuses the second monitor runs the node without it. Because the address is new, remove the old node in the Biscuit Manager app and add it again from Nearby.

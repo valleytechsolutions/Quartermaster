@@ -12,12 +12,13 @@ from .. import accounts, adsb, config, drive_watch, faults, flasher, hardware, l
 from .. import skyview, updates_check
 from .. import engine, uploads, wigle
 from ..biscuit import BiscuitLink
+from ..jcmk import JcmkLink
 from ..engine import DEFAULT_ROOT, Wardrive
 from ..nodes import NodeManager
 from ..recon_engine import AlertSound, Recon
 from ..setup_server import SetupServer
 from . import icons, recon_screens, screens
-from .biscuit_screen import BiscuitNode
+from .node_screen import NodeMenu
 from .gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE, TEXT, W, Canvas,
                   clock, dim, font, set_theme)
 from .keys import navigation
@@ -36,8 +37,8 @@ PORT_WAIT, PORT_STEP = 20.0, 0.1
 FLASH_WAIT = 60.0
 FINISH_WAIT = 30.0
 UPDATE_SECONDS = 15.0
-BISCUIT_ON = "Biscuit node mode is on. Stop it under Biscuit Node in the menu first."
-BISCUIT_ON_SHORT = "Biscuit node mode is on. Stop it under Biscuit Node."
+NODE_ON = "%s node mode is on. Stop it under Node > %s node first."
+NODE_ON_SHORT = "%s node mode is on. Stop it under Node."
 GONE = "The node is not plugged in any more. Plug it in again and retry."
 FLASH_LAST = "Battery almost empty. Closing once the board is flashed."
 BUSY = "Something else is using this board's port. Plug the board in again and retry."
@@ -259,6 +260,7 @@ class App:
             root, gps, drive=lambda: self.drive if self.wardriving else None, diy=bool(self.square)))
         self.sky = None
         self.biscuit = BiscuitLink()
+        self.jcmk = JcmkLink()
         self.flasher_class = flasher_class
         self.flash_job = None
         self.updates = updates
@@ -365,7 +367,7 @@ class App:
             return self.start_wardrive()
         factory = {"Recon": recon_screens.Recon, "Logs": screens.Logs, "Uploads": screens.Uploads,
                    "Hardware": screens.Hardware, "Settings": lambda: screens.Settings(diy=bool(self.square)),
-                   "Keys": screens.Keys, "Biscuit Node": BiscuitNode}
+                   "Keys": screens.Keys, "Node": NodeMenu}
         self.home()
         self.push(factory[name]())
 
@@ -573,7 +575,7 @@ class App:
         if fresh:
             self._announced.update(fresh)
             if not isinstance(self.screen, screens.Nodes):
-                self.toast("New node found. Settings > Nodes to add it.", GOLD, 5)
+                self.toast("New node found. Node > My nodes to add it.", GOLD, 5)
 
     def remove_node(self, node_id):
         node = self.nodes.node(node_id)
@@ -688,9 +690,19 @@ class App:
         if name:
             self.toast("Capture saved in quartermaster/aircraft", GREEN, 5)
 
+    def node_mode(self):
+        """The name of the node mode that runs, or None."""
+        return "Biscuit" if self.biscuit.running else "JCMK" if self.jcmk.running else None
+
+    def node_mode_on(self):
+        """Say that a node mode runs and where to stop it. False when none runs."""
+        mode = self.node_mode()
+        if mode:
+            self.toast(NODE_ON % (mode, mode) if self.square else NODE_ON_SHORT % mode, AMBER, 4)
+        return bool(mode)
+
     def start_wardrive(self, ask=True):
-        if self.biscuit.running:
-            self.toast(BISCUIT_ON if self.square else BISCUIT_ON_SHORT, AMBER, 4)
+        if self.node_mode_on():
             return False
         if self.wardriving:
             if not isinstance(self.screen, screens.Wardrive):
@@ -830,8 +842,8 @@ class App:
             self.toast(drive.failed, RED, 5)
 
     def start_recon(self):
-        if self.biscuit.running:
-            return self.toast(BISCUIT_ON if self.square else BISCUIT_ON_SHORT, AMBER, 4)
+        if self.node_mode_on():
+            return
         self.recon.cfg = dict(self.cfg)
         try:
             self.recon.start()
@@ -1231,6 +1243,7 @@ class App:
 
     def shutdown(self):
         self.biscuit.stop(wait=True)
+        self.jcmk.stop(wait=True)
         if self.wardriving:
             self.drive.stop()
         if self.recon_running:

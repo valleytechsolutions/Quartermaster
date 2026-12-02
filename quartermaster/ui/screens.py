@@ -315,7 +315,7 @@ class Home(Screen):
     title = "QUARTERMASTER"
     TILES = [("W", "Wardrive", "wifi"), ("R", "Recon", "eye"), ("L", "Logs", "folder"), ("U", "Uploads", "cloud"),
              ("H", "Hardware", "chip"), ("S", "Settings", "sliders"), ("K", "Keys", "key"),
-             ("B", "Biscuit Node", "biscuit")]
+             ("N", "Node", "node")]
     COLUMNS = 4
     ICON, LOGO = 18, 26
 
@@ -363,8 +363,8 @@ class Home(Screen):
             return "Scan and log", MUTED
         if label == "Keys":
             return "%d of 3 set" % len(accounts.ready(app.accounts())), MUTED
-        if label == "Biscuit Node":
-            from .biscuit_screen import tile
+        if label == "Node":
+            from .node_screen import tile
             return tile(app)
         return "", MUTED
 
@@ -379,7 +379,7 @@ class Home(Screen):
             live = (label == "Wardrive" and app.wardriving) or (label == "Recon" and app.recon_running)
             c.rect((x, y, x + tw, y + th), fill=SURFACE_2 if selected else SURFACE, outline=GOLD if selected else LINE,
                    radius=6)
-            size = self.LOGO if icon == "biscuit" else self.ICON
+            size = self.LOGO if icon == "node" else self.ICON
             inset = 7 - (size - self.ICON) // 2
             icons.draw(c, "record" if live and label == "Wardrive" else icon, x + inset, y + inset, size,
                        color if live else (GOLD if selected else TEXT))
@@ -740,7 +740,7 @@ class Hardware(Screen):
         cards.extend(self.node_card(node) for node in known)
         for node in app.nodes.found():
             cards.append({"tag": "NEW", "color": GOLD, "title": "New node found  " + default_name(node),
-                          "detail": "Add it under Settings > Nodes."})
+                          "detail": "Add it under Node > My nodes."})
         for card in (self.aircraft_card(app, status), self.lora_card(app, status)):
             if card is not None:
                 cards.append(card)
@@ -970,7 +970,7 @@ class Hardware(Screen):
         elif node["in_use"]:
             card.update(bands=node["plan_bands"], detail=channels_text(node), right=plural(node["sweeps"], "sweep"))
         elif old_firmware(node):
-            card.update(detail="Old firmware. Update it under Settings > Nodes.", detail_color=AMBER)
+            card.update(detail="Old firmware. Update it under Node > My nodes.", detail_color=AMBER)
         else:
             card.update(detail="Ready. It scans in the next wardrive or Recon.", right="firmware " + node["firmware"])
         return card
@@ -1514,14 +1514,6 @@ class Settings(Screen, ListMixin):
         if key == "drive_watch":
             count = len(app.cfg.get(key, ()))
             return "%d %s" % (count, "entry" if count == 1 else "entries")
-        if key == "nodes":
-            found = len(app.nodes.found())
-            return plural(len(app.cfg.get("nodes", ())), "node") + (", %d new" % found if found else "")
-        if key == "flash_node":
-            return ""
-        if key == "biscuit_node":
-            from .biscuit_screen import summary
-            return summary(app)[0]
         if key == "check_updates":
             return "v" + __version__
         if key == "about":
@@ -1599,19 +1591,6 @@ class Settings(Screen, ListMixin):
         elif name == "drive_alert_skip":
             from .recon_screens import SkipList
             app.push(SkipList())
-        elif name == "nodes":
-            app.push(Nodes())
-            if not app.cfg.get("country_set") and not self.locked(app, "country"):
-                app.push(Picker("Where are you?", [(value, text, "") for value, text in config.COUNTRIES],
-                                app.cfg.get("country"), lambda value: app.change("country", value)))
-        elif name == "flash_node":
-            app.push(FlashTargets())
-        elif name == "biscuit_node":
-            from .biscuit_screen import BiscuitNode
-            app.push(BiscuitNode())
-        elif name == "biscuit_name" and app.biscuit.running:
-            from .biscuit_screen import RUNNING
-            app.toast(RUNNING, AMBER, 4)
         elif name == "check_updates":
             app.push(Updates())
             app.check_updates()
@@ -1715,7 +1694,7 @@ class Nodes(Screen, ListMixin):
         if not rows:
             empty_state(c, "chip", "No nodes yet",
                         app.nodes.error or "Plug in an ESP32 board that runs the node firmware. To put the "
-                        "firmware on a board, use Settings > Flash a node.")
+                        "firmware on a board, use Node > Flash a node.")
             return
         self.clamp(len(rows), self.VISIBLE)
         for row, (kind, node) in enumerate(rows[self.top:self.top + self.VISIBLE]):
@@ -1957,7 +1936,7 @@ class NodeDetail(Screen, ListMixin):
 
 
 class Pairing(Screen, ListMixin):
-    """Settings > Nodes > Add a wireless node. The hub's pairing window stays open while this screen does."""
+    """Node > My nodes > Add a wireless node. The hub's pairing window stays open while this screen does."""
 
     title = "ADD A WIRELESS NODE"
     VISIBLE = 4
@@ -2184,7 +2163,7 @@ class Flashing(Screen):
         if done:
             lines = [("Done. It starts again as a node by itself.", GREEN)]
             if not job.target["configured"]:
-                lines.append(("Then add it under Settings > Nodes.", MUTED))
+                lines.append(("Then add it under Node > My nodes.", MUTED))
         elif job.state == "writing":
             lines = [("Writing the firmware. This takes about a minute.", MUTED),
                      ("Do not unplug the board.", AMBER)]

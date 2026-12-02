@@ -41,33 +41,31 @@ def why_none(adapters):
     return "The 6 GHz adapter is in use for a network. Disconnect it first."
 
 
-class BiscuitLink:
-    """Node mode as the screens see it. One thread owns each run from the helper connection to its close."""
+class NodeLink:
+    """A node mode as the screens see it. One thread owns each run from the helper connection to its close."""
+    LABEL = "Node"
+    LIVE = ()
 
-    def __init__(self, device="cardputer", connect=radio_helper.connect, diy=False):
-        self.device, self.connect, self.diy = device, connect, diy
-        self.tag = False
+    def __init__(self, connect=radio_helper.connect, diy=False):
+        self.connect, self.diy = connect, diy
         self.state, self.error = OFF, ""
         self.live = {}
         self.adapter = ""
         self.started = None
         self._client = None
+        self._vif = None
         self._thread = None
         self._wanted = False
         self._lock = threading.Lock()
-
-    @property
-    def name(self):
-        return self.live.get("name") or ""
 
     @property
     def running(self):
         return self.state not in (OFF, FAILED)
 
     @property
-    def firmware(self):
-        """What the node tells the Biscuit it is: what the helper says it sends, or what it will be asked to send."""
-        return self.live.get("firmware") or FIRMWARE + (TAG if self.tag else "")
+    def first(self):
+        """The state while the helper starts the node."""
+        return self.LIVE[0]
 
     def start(self):
         with self._lock:
@@ -76,9 +74,13 @@ class BiscuitLink:
             self.state, self.error = STARTING, ""
             self.live, self.adapter, self.started = {}, "", time.monotonic()
             self._wanted = True
-            self._thread = threading.Thread(target=self._run, daemon=True, name="biscuit")
+            self._thread = threading.Thread(target=self._run, daemon=True, name=self.LABEL.lower())
             self._thread.start()
         return True
+
+    def _begin(self, client, vif):
+        """Ask the helper to run the node on the monitor."""
+        raise NotImplementedError
 
     def _run(self):
         client = None
@@ -93,14 +95,10 @@ class BiscuitLink:
             self.adapter = adapter["interface"]
             vif = client.request("monitor_start", iface=adapter["interface"])["vif"]
             client.biscuit = self._message
-            try:
-                client.request("biscuit_node", vif=vif, device=self.device, **({"tag": True} if self.tag else {}))
-            except radio_helper.HelperError as exc:
-                if self.tag and "unexpected argument" in str(exc):
-                    raise radio_helper.HelperError(OLD_HELPER)
-                raise
+            self._begin(client, vif)
+            self._vif = vif
             if self._wanted:
-                self.state = SEARCHING
+                self.state = self.first
             while self._wanted and not client.closed.wait(0.5):
                 pass
             if self._wanted:
@@ -108,10 +106,10 @@ class BiscuitLink:
         except radio_helper.HelperError as exc:
             self.error = str(exc)[:120] or "Node mode could not start."
         except Exception:
-            faults.note("Biscuit node")
+            faults.note(self.LABEL)
             self.error = "Node mode hit a problem. See errors.log."
         finally:
-            self._client = None
+            self._client = self._vif = None
             if client is not None:
                 client.close()
             with self._lock:
@@ -122,8 +120,7 @@ class BiscuitLink:
         kind = message.get("kind")
         if kind == "status":
             self.live = message
-            if self._wanted and message.get("state") in (
-                    SEARCHING, JOINED, SCANNING, SECURE, OLD):
+            if self._wanted and message.get("state") in self.LIVE:
                 self.state = message["state"]
         elif kind == "error":
             self.error = str(message.get("error", ""))[:120]
@@ -146,3 +143,31 @@ class BiscuitLink:
     def status(self):
         return dict(self.live, state=self.state, error=self.error, adapter=self.adapter,
                     seconds=int(time.monotonic() - self.started) if self.started and self.running else 0)
+
+
+class BiscuitLink(NodeLink):
+    """Biscuit node mode."""
+    LABEL = "Biscuit node"
+    LIVE = (SEARCHING, JOINED, SCANNING, SECURE, OLD)
+
+    def __init__(self, device="cardputer", connect=radio_helper.connect, diy=False):
+        super().__init__(connect=connect, diy=diy)
+        self.device = device
+        self.tag = False
+
+    @property
+    def name(self):
+        return self.live.get("name") or ""
+
+    @property
+    def firmware(self):
+        """What the node tells the Biscuit it is: what the helper says it sends, or what it will be asked to send."""
+        return self.live.get("firmware") or FIRMWARE + (TAG if self.tag else "")
+
+    def _begin(self, client, vif):
+        try:
+            client.request("biscuit_node", vif=vif, device=self.device, **({"tag": True} if self.tag else {}))
+        except radio_helper.HelperError as exc:
+            if self.tag and "unexpected argument" in str(exc):
+                raise radio_helper.HelperError(OLD_HELPER)
+            raise

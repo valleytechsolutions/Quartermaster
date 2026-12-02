@@ -17,7 +17,7 @@ Then the menu shows eight tiles. Press the letter to jump straight to one:
 | **H** | Hardware | Everything that is plugged in, and any problem with it. |
 | **S** | Settings | See [Settings](settings.md). |
 | **K** | Keys | Your upload keys. See [Uploads](uploads.md). |
-| **B** | Biscuit Node | Be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra. See [Biscuit node](biscuit.md). |
+| **N** | Node | Your own ESP32 nodes and the node flasher, and the modes in which Quartermaster is the 6 GHz node of a Biscuit or a Dual Band Wardriver. See [Nodes](nodes.md), [Biscuit node](biscuit.md) and [JCMK node](jcmk.md). |
 
 **About** is the last line of **Settings**, with the version, the credits and **T** for tips. To get there fast, press **S** and move up once: the list goes round to its last line. Before 1.4.0, About was a tile on the menu.
 
@@ -76,7 +76,7 @@ If you stop a wardrive before there was ever a fix, nothing is saved. The summar
 
 ## The country
 
-Set **Settings > Country** to where you are if you use [nodes](nodes.md) or the [Cap LoRa-1262](aircraft-and-lora.md). It decides which Wi-Fi channels nodes may use and which LoRa band the cap listens on. Until you choose, Quartermaster uses United States. It asks you the first time you open **Settings > Nodes**, or start a wardrive with the cap fitted.
+Set **Settings > Country** to where you are if you use [nodes](nodes.md) or the [Cap LoRa-1262](aircraft-and-lora.md). It decides which Wi-Fi channels nodes may use and which LoRa band the cap listens on. Until you choose, Quartermaster uses United States. It asks you the first time you open **Node > My nodes**, or start a wardrive with the cap fitted.
 
 The country setting never changes the country (regulatory domain) of the Cardputer's own Wi-Fi adapters. See [Getting the most networks](more-networks.md).
 
@@ -113,7 +113,7 @@ When the battery is almost empty (3 %), a running wardrive is saved and Quarterm
 
 **Where to see the GPS.** The Pi's small screen has no GPS mark at the top. On the menu, move to **Hardware**. The line under the list then says **GPS fix**, **GPS searching** or **No GPS**. When an adapter does not start, it says **Check adapter** instead. During a wardrive, the wardrive screen shows **GPS fix** or **No fix** beside the timer. While a wardrive waits for its first fix, it says **Waiting for GPS fix**, and on the menu the line under **Wardrive** says **No fix yet**.
 
-**The country.** On a Pi, **Settings > Country** sets the Wi-Fi channels that nodes use and that [Deep scan](deep-scan.md) listens on. There is no LoRa band to set, because there is no LoRa cap. Quartermaster asks for it the first time you open **Settings > Nodes**, and never when a wardrive starts. The Pi's own Wi-Fi country is a setting of the Pi, not of Quartermaster. Set it in Raspberry Pi Imager, or as the [DIY guide](../diy.md) shows.
+**The country.** On a Pi, **Settings > Country** sets the Wi-Fi channels that nodes use and that [Deep scan](deep-scan.md) listens on. There is no LoRa band to set, because there is no LoRa cap. Quartermaster asks for it the first time you open **Node > My nodes**, and never when a wardrive starts. The Pi's own Wi-Fi country is a setting of the Pi, not of Quartermaster. Set it in Raspberry Pi Imager, or as the [DIY guide](../diy.md) shows.
 
 **Your first wardrive.** On the menu, choose **Wardrive** and press **OK**. To stop, press **OK**, then **OK** again, because **Stop + save** is picked first. See [the wardrive screen on a Pi](wardrive.md#on-a-diy-raspberry-pi).
 

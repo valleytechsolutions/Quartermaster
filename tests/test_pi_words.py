@@ -9,7 +9,7 @@ import pytest
 
 from quartermaster import adsb, deepscan, powerguard, radio_helper, setup_server, skyview
 from quartermaster.engine import Wardrive
-from quartermaster.ui import recon_screens, screens, sky_screens
+from quartermaster.ui import node_screen, recon_screens, screens, sky_screens
 from tests.fakes import ADAPTERS, Display, Fleet, Hardware, NoBle, SkyHardware
 from tests.test_core import NOW
 from tests.test_setup import Browser
@@ -223,10 +223,16 @@ def test_every_setting_and_what_the_radio_helper_needs_are_said_in_the_words_of_
             if key is not None:
                 app.screen.index = index
                 look(app)
-    for key in ("ignore", "recon_categories", "drive_alert_types", "drive_watch", "drive_alert_skip", "nodes",
-                "flash_node", "check_updates"):
+    for key in ("ignore", "recon_categories", "drive_alert_types", "drive_watch", "drive_alert_skip",
+                "check_updates"):
         app.open("Settings")
         app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == key)
+        press(app, "ENTER")
+        look(app)
+    for index in range(len(node_screen.ENTRIES)):
+        app.open("Node")
+        app.screen.index = index
+        look(app)
         press(app, "ENTER")
         look(app)
     said(device, drawn, HELPER)

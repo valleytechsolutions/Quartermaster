@@ -6,7 +6,7 @@ Press **S** on the menu. Move with **F** and **X**. The line at the bottom expla
 
 - **Z** and **C** step through the choices.
 - **OK** opens a list of choices when there are more than two, or switches between the two.
-- Settings marked with a list (such as **Nodes**) open their own screen.
+- Settings marked with a list (such as **Ignored networks**) open their own screen.
 
 Settings are saved at once. The settings in **Scanning**, **Deep scan**, **Logging** and **GPS** cannot be changed while a wardrive runs (except **Ignored networks**). Stop the wardrive first.
 
@@ -46,12 +46,14 @@ If the radio helper is not ready, the help line says "Helper:" and what to do.
 
 ## Nodes
 
-| Setting | What it does |
+Nodes are not in Settings. Since version 1.4.10 they have their own menu: press **N** on the menu, or open **Node**, the last tile.
+
+| In the Node menu | What it does |
 | --- | --- |
-| Nodes | ESP32 boards that scan Wi-Fi beside your adapters, on USB or wireless. Add, name or update them here. See [Nodes](nodes.md). |
+| My nodes | ESP32 boards that scan Wi-Fi beside your adapters, on USB or wireless. Add, name or update them here. See [Nodes](nodes.md). |
 | Flash a node | Puts the node firmware on an ESP32-C5, C3, C6 or S3 board, or updates a node. |
-| Biscuit node | Makes Quartermaster a Pager 6 GHz node for a Biscuit, Biscuit Pro or Biscuit Ultra, with a 6 GHz USB adapter. Add it from a node search on the Biscuit. This opens the same screen as **Biscuit Node** on the menu. See [Biscuit node](biscuit.md). |
-| Name on the Biscuit | What a Biscuit node reports as: **Pager**, or Pager QUARTERMASTER. Pager is the tested name. The other adds QUARTERMASTER after it. It cannot be changed while the node runs. See [The name on the Biscuit](biscuit.md#the-name-on-the-biscuit). |
+| Biscuit node | Makes Quartermaster a Pager 6 GHz node for a Biscuit, Biscuit Pro or Biscuit Ultra, with a 6 GHz USB adapter. **N** on its screen sets what it reports as. See [Biscuit node](biscuit.md). |
+| JCMK node | Makes Quartermaster an external 6 GHz node for an ESP32 Dual Band Wardriver in Core mode, with a 6 GHz USB adapter. See [JCMK node](jcmk.md). |
 
 ## Logging
 

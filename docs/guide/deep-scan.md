@@ -82,7 +82,7 @@ When Deep scan cannot run at all, a **DEEP** line says why, for example "Needs a
 
 ## The radio helper
 
-Listening, Direct scans, Radio tuning, Biscuit node mode and resetting a stuck adapter need system rights that an app should not have. The install adds a small **radio helper** that does only those steps.
+Listening, Direct scans, Radio tuning, the Biscuit and JCMK node modes and resetting a stuck adapter need system rights that an app should not have. The install adds a small **radio helper** that does only those steps.
 
 What the install adds:
 
@@ -93,10 +93,10 @@ What the install adds:
 
 How it is kept safe:
 
-- It starts only when Quartermaster asks for it. Nothing listens until you turn on Deep scan and start a wardrive or Recon, or start Biscuit node mode.
+- It starts only when Quartermaster asks for it. Nothing listens until you turn on Deep scan and start a wardrive or Recon, or start Biscuit or JCMK node mode.
 - It runs as its own user without special rights, except the two network rights it needs and the quartermaster-usbreset group, which lets it reset the 7 known adapters after a brownout.
 - It answers only members of the quartermaster-radio group, and only a fixed list of commands.
-- It has no way to change the country. The only frames it sends are the messages of [Biscuit node](biscuit.md) mode to the Biscuit, on 2.4 GHz channel 6, while that mode runs. It never touches the built-in Wi-Fi.
+- It has no way to change the country. The only frames it sends are the messages of [Biscuit node](biscuit.md) and [JCMK node](jcmk.md) mode to the Biscuit or the Dual Band Wardriver, on 2.4 GHz channel 6, while one of those modes runs. It never touches the built-in Wi-Fi.
 - It puts every adapter back when the wardrive stops, when the app closes or crashes, and when the helper itself stops.
 
 **Restart the Cardputer once after the first install**, so that your user joins the new group. Until then, Settings and the Hardware screen say "Restart the Cardputer once so the new permission applies."
