@@ -465,7 +465,7 @@ def test_stop_does_not_wait_for_the_wifi_sweep_in_progress_and_keeps_every_row_a
         dumps.append(args)
         if len(dumps) > 2:
             sweeping.set()
-        return subprocess.CompletedProcess(args, 0, SCAN if len(dumps) <= 2 else "", "")
+        return subprocess.CompletedProcess(args, 0, (SCAN if len(dumps) <= 2 else "").encode(), b"")
 
     class Scanner(wifi.AdapterScanner):
         def __init__(self, adapter):

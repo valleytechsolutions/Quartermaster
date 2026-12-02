@@ -6,6 +6,7 @@ site accepts it or says it already has it. Anything else is kept and tried again
 later. Aircraft and mesh files go to WDGWars and Wardrift only.
 """
 
+import fnmatch
 import http.client
 import json
 import os
@@ -35,6 +36,16 @@ DONE, DUPLICATE, REJECTED, AUTH, RETRY, NOTHING = "done", "duplicate", "rejected
 SETTLED = (DONE, DUPLICATE, REJECTED, NOTHING)
 BACKOFF = (60, 120, 300, 600, 900)
 IDLE_CHECK = 60
+_LOG_NAME = re.compile("|".join(fnmatch.translate(pattern) for pattern in (wigle.LOG_GLOB, adsb.FILE_GLOB,
+                                                                                mesh.FILE_GLOB)))
+
+
+def log_paths(folder):
+    """The wardrive logs, aircraft files and mesh files in a folder, by name, read with one look at the folder."""
+    folder = Path(folder)
+    with os.scandir(folder) as found:
+        names = sorted(entry.name for entry in found if _LOG_NAME.match(entry.name))
+    return [folder / name for name in names]
 
 
 class Outcome:
@@ -556,8 +567,7 @@ class Uploader:
         written is left out."""
         before = self.active()
         try:
-            files = sorted(list(self.logs_dir.glob(wigle.LOG_GLOB)) + list(self.logs_dir.glob(adsb.FILE_GLOB)) +
-                           list(self.logs_dir.glob(mesh.FILE_GLOB)))
+            files = log_paths(self.logs_dir)
         except OSError:
             return []
         active = {before, self.active()}

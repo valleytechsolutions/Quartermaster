@@ -74,6 +74,10 @@ The name cannot be changed while the node runs. Stop the node first. While it ru
 
 The Biscuit decides how it lists a node, and its firmware is not open source. So **Pager** stays the name a new install uses. If your Biscuit does not find Quartermaster with the longer name, or does not list it as a Pager, go back to **Pager**. Quartermaster itself scans and sends in the same way with either name.
 
+## Credits
+
+Biscuit node mode follows the [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) by GSHD and [CodeHedge](https://github.com/CodeHedge), the payload that makes a Hak5 Pager a 6 GHz node of a Biscuit. Quartermaster says to the Biscuit what that Pager node says, so the Biscuit takes it the same way. No code was copied from it. The Biscuit and the Biscuit Shop logo on the Node tile belong to [BiscuitShop](https://biscuitshop.us). See all [credits](license.md).
+
 ## On a DIY Raspberry Pi
 
 Node mode works the same way on a Pi with a 6 GHz USB adapter. Choose **Node**, the last item of the menu, then **Biscuit node**. It has its own layout on both HATs. **OK** starts and stops it, and **K2** goes back. While the node is off, press **K3** and choose **Name** to add QUARTERMASTER to the name, or to take it off.
@@ -84,7 +88,3 @@ The square screens show one column. While the node waits for the Biscuit, the sc
 | --- | --- |
 | <img src="../screens/diy/128/biscuit.png" width="256" alt="Biscuit Node on the 1.44inch HAT before the node is started: what to do, with the Biscuit Shop logo"> | <img src="../screens/diy/240/biscuit.png" width="240" alt="Biscuit Node on the 1.3inch HAT before the node is started: what to do, and what the node reports as"> |
 | <img src="../screens/diy/128/biscuit-node.png" width="256" alt="Biscuit Node on the 1.44inch HAT while it scans: 148 networks heard on 6 GHz, 131 sent and 17 waiting"> | <img src="../screens/diy/240/biscuit-node.png" width="240" alt="Biscuit Node on the 1.3inch HAT while it scans: 148 networks heard on 6 GHz, 131 sent and 17 waiting"> |
-
-## Credits
-
-Biscuit node mode follows the [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) by GSHD and [CodeHedge](https://github.com/CodeHedge), the payload that makes a Hak5 Pager a 6 GHz node of a Biscuit. Quartermaster says to the Biscuit what that Pager node says, so the Biscuit takes it the same way. No code was copied from it. The Biscuit and the Biscuit Shop logo on the Node tile belong to [BiscuitShop](https://biscuitshop.us). See all [credits](license.md).

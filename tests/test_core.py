@@ -377,8 +377,8 @@ def test_managed_sweep_waits_for_results(monkeypatch):
             return Result()
         dumps = sum(1 for c in calls if c[-1] == "dump")
         # first poll: only stale cache; later polls: the fresh sweep
-        return Result(0, SCAN.replace("120 ms ago", "60000 ms ago").replace("10 ms ago", "70000 ms ago")
-                      if dumps == 1 else SCAN)
+        return Result(0, (SCAN.replace("120 ms ago", "60000 ms ago").replace("10 ms ago", "70000 ms ago")
+                          if dumps == 1 else SCAN).encode())
 
     scanner = wifi.AdapterScanner({"interface": "wlan1"}, runner=runner, clock=lambda: now[0])
     scanner.sleep = lambda s: now.__setitem__(0, now[0] + s)
@@ -406,7 +406,7 @@ def test_a_sweep_reads_the_whole_dump_once_and_counts_fresh_networks_by_their_la
         if args[-1] != "dump":
             return Result()
         dumps.append(stale if not dumps else SCAN)
-        return Result(0, dumps[-1])
+        return Result(0, dumps[-1].encode())
 
     parse = wifi.parse_iw_scan
     monkeypatch.setattr(wifi, "parse_iw_scan", lambda text: parsed.append(text) or parse(text))
@@ -434,7 +434,7 @@ def test_stopping_the_fleet_ends_the_sweep_in_progress_and_keeps_the_sweeps_alre
         dumps.append(args)
         if len(dumps) > 2:
             sweeping.set()
-        return Result(0, SCAN if len(dumps) <= 2 else "")
+        return Result(0, (SCAN if len(dumps) <= 2 else "").encode())
 
     class Scanner(wifi.AdapterScanner):
         def __init__(self, adapter):

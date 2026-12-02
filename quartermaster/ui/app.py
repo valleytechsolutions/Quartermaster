@@ -10,7 +10,7 @@ from PIL import Image
 
 from .. import accounts, adsb, config, drive_watch, faults, flasher, hardware, lora, mesh, power, powerguard, tones
 from .. import skyview, updates_check
-from .. import engine, uploads, wigle
+from .. import engine, uploads
 from ..biscuit import BiscuitLink
 from ..jcmk import JcmkLink
 from ..engine import DEFAULT_ROOT, Wardrive
@@ -331,8 +331,7 @@ class App:
         if refresh or self._files_at is None or now - self._files_at > 3:
             active, files = self.active_log(), []
             try:
-                paths = sorted(list(self.logs_dir.glob(wigle.LOG_GLOB)) + list(self.logs_dir.glob(adsb.FILE_GLOB)) +
-                               list(self.logs_dir.glob(mesh.FILE_GLOB)), reverse=True)
+                paths = uploads.log_paths(self.logs_dir)[::-1]
             except OSError:
                 paths = []
             for path in paths:

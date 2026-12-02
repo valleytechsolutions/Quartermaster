@@ -17,6 +17,7 @@ from . import faults
 
 
 _SEEN = re.compile(r"\n\tlast seen: ([0-9]{1,12}) ms ago")
+_SEEN_RAW = re.compile(rb"\n\tlast seen: ([0-9]{1,12}) ms ago")
 # The lines of scan output that parse_iw_scan reads. A modern access point prints over a hundred lines, and all
 # but a dozen of them are about data rates and antennas.
 _READ = re.compile(r"BSS |[\t ]\s*(?:freq:|signal:|last seen:|SSID:|DS Parameter set: channel|\* primary channel:"
@@ -242,7 +243,9 @@ class AdapterScanner:
         self.poll_seconds = 1.0
         self.sweep_timeout = 12.0
 
-    def _run(self, args, timeout=20):
+    def _run(self, args, timeout=20, text=True):
+        if not text:
+            return self.runner(args, capture_output=True, timeout=timeout, check=False)
         return self.runner(args, capture_output=True, text=True, errors="replace", timeout=timeout, check=False)
 
     def scan(self):
@@ -298,20 +301,21 @@ class AdapterScanner:
         the results are polled until the number heard since the request holds steady."""
         if shutil.which("nmcli"):
             self._run(["nmcli", "device", "wifi", "rescan", "ifname", self.interface], timeout=10)
-        previous, text, deadline = -1, "", started + self.sweep_timeout
+        previous, deadline = -1, started + self.sweep_timeout
         while True:
             self.sleep(self.poll_seconds)
             if self.halt.is_set():
                 return ""
-            result = self._run(["iw", "dev", self.interface, "scan", "dump"])
+            result = self._run(["iw", "dev", self.interface, "scan", "dump"], text=False)
             if result.returncode != 0:
-                self.last_error = (result.stderr or "scan failed").strip().splitlines()[-1][:80]
+                said = (result.stderr or b"").decode("utf-8", "replace").strip().splitlines() or ["scan failed"]
+                self.last_error = said[-1][:80]
                 raise ScanUnavailable("%s: %s" % (self.interface, self.last_error))
-            text = result.stdout
+            raw = result.stdout or b""
             window = (self.clock() - started) * 1000 + 300
-            fresh = sum(1 for ago in _SEEN.findall(text) if int(ago) <= window)
+            fresh = sum(1 for ago in _SEEN_RAW.findall(raw) if int(ago) <= window)
             if (fresh and fresh == previous) or self.clock() >= deadline:
-                return text
+                return raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
             previous = fresh
 
 
