@@ -10,7 +10,7 @@
 | **OK** (Enter) | Open or confirm |
 | **Esc** | Back |
 | **Space** | On the menu: start or stop a wardrive |
-| **W R L U H S K B** | On the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Keys or Biscuit Node |
+| **W R L U H S K N** | On the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Keys or Node |
 | **Esc** or **Q** on the menu | Quit Quartermaster. It asks first, with **Cancel** picked: move to **Quit** with **Z** or **C** and press **OK**, or press **Y** |
 
 In a text box (for example when you type a key):

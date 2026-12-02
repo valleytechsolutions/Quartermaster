@@ -99,8 +99,11 @@ def test_the_readme_settings_table_lists_every_setting():
     readme = read(ROOT / "README.md")
     table = readme[readme.index("\n## Settings\n"):readme.index("\n## Logs\n")]
     rows = [line.split("|")[2].strip() for line in table.splitlines() if line.startswith("|") and line.count("|") > 3]
-    for _, label, _, _ in config.SETTINGS:
-        assert any(row == label or row.startswith(label + " (") for row in rows), label
+    for _, items in config.SECTIONS:
+        for _, label, _, _ in items:
+            assert any(row == label or row.startswith(label + " (") for row in rows), label
+    for _, label, _, _ in config.NODE_SETTINGS:
+        assert label not in rows, label
 
 
 def test_the_readme_links_every_page_of_the_user_guide():
@@ -110,11 +113,11 @@ def test_the_readme_links_every_page_of_the_user_guide():
         assert page.name == "README.md" or "](docs/guide/%s)" % page.name in links, page.name
 
 
-def test_the_docs_say_the_radio_helper_sends_only_biscuit_node_messages():
+def test_the_docs_say_the_radio_helper_sends_only_the_messages_of_the_node_modes():
     readme, deep = read(ROOT / "README.md"), read(GUIDE / "deep-scan.md")
     assert "cannot change the country or send frames" not in readme
     assert "no way to change the country or to send frames" not in deep
-    sends = ("The only frames it sends are the messages of [Biscuit node](%s) mode to the Biscuit, on 2.4 GHz "
-             "channel 6, while that mode runs.")
-    assert sends % "docs/guide/biscuit.md" in readme
-    assert sends % "biscuit.md" in deep
+    sends = ("The only frames it sends are the messages of [Biscuit node](%sbiscuit.md) and [JCMK node](%sjcmk.md) "
+             "mode to the Biscuit or the Dual Band Wardriver, on 2.4 GHz channel 6, while one of those modes runs.")
+    assert sends % ("docs/guide/", "docs/guide/") in readme
+    assert sends % ("", "") in deep

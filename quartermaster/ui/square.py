@@ -8,6 +8,8 @@ from PIL import Image
 from .. import __version__, accounts, qr
 from . import icons, recon_screens, screens, sky_screens
 from .biscuit_screen import BiscuitNode
+from .jcmk_screen import JcmkNode
+from .node_screen import NodeMenu
 from .gfx import (AMBER, BG, CYAN, FOOTER_H, GOLD, GOLD_INK, GREEN, H, LINE, MUTED, RED, STATUS_H,
                   SURFACE, SURFACE_2, TEXT, W, Canvas, clock, font)
 from .gfx import ago as gfx_ago
@@ -214,7 +216,8 @@ class SquareUI:
         detail, color = screen.subtitle(label, app)
         y = self.bottom - band
         icons.draw(c, icon, 5, y + 1, self.row - 4, color)
-        c.text((self.row + 5, y + 1), detail, self.small, color, width=self.size - self.row - 10)
+        x = icons.width(icon, self.row - 4) + 9
+        c.text((x, y + 1), detail, self.small, color, width=self.size - x - 5)
 
     def wardrive(self, c, app, screen):
         if app.drive is None:
@@ -500,7 +503,7 @@ class SquareUI:
         elif isinstance(screen, sky_screens.Captures):
             self.captures(c, app, screen)
             foot = "K2 back · K3 actions"
-        elif isinstance(screen, BiscuitNode):
+        elif isinstance(screen, (BiscuitNode, JcmkNode, NodeMenu)):
             foot = screen.square(self, c, app)
         elif isinstance(screen, screens.About):
             y = self.paragraph(c, "Quartermaster " + __version__, self.top + 3, GOLD)

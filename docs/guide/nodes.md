@@ -6,6 +6,12 @@ A **node** is a small ESP32 board running the Quartermaster Node firmware. It sc
 
 You can use up to **20 nodes** in all, in any mix of chips: up to **8 on USB**, and up to **17 wireless nodes** through one hub.
 
+Everything about nodes is in the **Node** menu: press **N** on the menu, or open **Node**, the last tile. **My nodes** lists your nodes and new ones to add, and **Flash a node** puts the firmware on a board. The same menu has the two modes in which Quartermaster is itself a 6 GHz node: [Biscuit node](biscuit.md) and [JCMK node](jcmk.md). In versions before 1.4.10, **Nodes** and **Flash a node** are in **Settings**.
+
+<p align="center">
+  <img src="../screens/node-menu.png" width="320" alt="The Node menu: My nodes, Flash a node, Biscuit node and JCMK node">
+</p>
+
 ## Supported boards
 
 - **Seeed XIAO ESP32-C5**
@@ -27,12 +33,12 @@ Other boards with one of these chips and 4 MB of flash or more may work too. An 
 
 1. Stop any wardrive or Recon. Flashing restarts the board.
 2. Plug the board in.
-3. Open **Settings > Flash a node** and pick the board. Quartermaster finds out which chip it has and writes that chip's firmware.
+3. Open **Node > Flash a node** and pick the board. Quartermaster finds out which chip it has and writes that chip's firmware.
    - A board without the node firmware gets **Install**. This erases the board and takes about a minute.
    - A node you already have can choose **Update**, which keeps its settings, or **First install**, which erases it.
 4. A progress bar shows how far it is.
 
-A node whose firmware is older than the one that came with Quartermaster shows **Old firmware**, and **Update firmware** on its own screen in **Settings > Nodes**.
+A node whose firmware is older than the one that came with Quartermaster shows **Old firmware**, and **Update firmware** on its own screen in **Node > My nodes**.
 
 ### From a computer or an Android phone
 
@@ -82,17 +88,17 @@ Messages you may see while flashing:
 
 ## Step 2: add the node
 
-1. Plug the board in. Quartermaster says **New node found. Settings > Nodes to add it.**
-2. Open **Settings > Nodes** and press **OK** on the new node.
+1. Plug the board in. Quartermaster says **New node found. Node > My nodes to add it.**
+2. Open **Node > My nodes** and press **OK** on the new node.
 3. It scans in every wardrive and in Recon from then on.
 
-The first time you open **Settings > Nodes**, Quartermaster asks for your country. The country decides which Wi-Fi channels the nodes may use. Until you choose, it uses United States.
+The first time you open **Node > My nodes**, Quartermaster asks for your country. The country decides which Wi-Fi channels the nodes may use. Until you choose, it uses United States.
 
 If gpsd is installed, plug a node in by its own USB port, not a serial (UART) port, because gpsd may take a serial port for a GPS.
 
 ## A node's screen
 
-Press **OK** on a node in **Settings > Nodes**:
+Press **OK** on a node in **Node > My nodes**:
 
 | Row | What it does |
 | --- | --- |
@@ -102,7 +108,7 @@ Press **OK** on a node in **Settings > Nodes**:
 | Identify | Blinks its light for 5 seconds, to tell it from the others. |
 | Hub for wireless nodes | Makes this node the hub (see below). |
 | Update firmware | Shows when the node's firmware is older than Quartermaster's, and only while the node is plugged in by USB. A wireless node must be plugged in first. Settings stay. |
-| Remove | Quartermaster stops using it. Press **OK** on it in Nodes to add it back. |
+| Remove | Quartermaster stops using it. Press **OK** on it in My nodes to add it back. |
 
 The Hardware screen has a card for each node with the channels it scans.
 
@@ -111,7 +117,7 @@ The Hardware screen has a card for each node with the channels it scans.
 Nodes do not have to be plugged in. One node stays on the Cardputer as the **hub**. Up to 17 more run on a battery or a USB charger and send what they hear to the hub by radio.
 
 1. Open the node that stays plugged in and turn on **Hub for wireless nodes**. The hub does not scan itself. There is one hub: turning it on for one node turns it off for the others. It needs node firmware 1.1.0 or later.
-2. In **Settings > Nodes**, choose **Add a wireless node**. Pairing stays open for 60 seconds. Press **OK** to open it again.
+2. In **Node > My nodes**, choose **Add a wireless node**. Pairing stays open for 60 seconds. Press **OK** to open it again.
 3. Power the new node from a battery or a USB charger, **not from the Cardputer**, and hold its **BOOT** button for 2 seconds (on a Stamp-C5, hold G28 to GND). It shows up as **New wireless node**. Press **OK** to add it.
 
    On a Stamp-C5 whose **Light** is set to G28, this button no longer works, so holding it cannot add the node. Quartermaster warns you before you pick G28. To add such a node, plug it in and set its **Light** to something other than G28 first. (People with a serial terminal can instead send it `#UNPAIR` while it is plugged in. See the [node firmware notes](../../firmware/README.md).)
@@ -130,7 +136,7 @@ Good to know:
 
 ### Dual Band Wardriver and Piglet nodes
 
-The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in node mode with encryption off, and Hamspiced's [Piglet](https://github.com/Hamspiced/piglet) mesh nodes. They show up while pairing is open, named **C5 Wardriver** or **Piglet**, and are added like any wireless node. Quartermaster gives each one a range of channels to scan. They keep their own lights and settings, they do not relay, and they count towards the 17 wireless nodes. The hub needs node firmware 1.2.0 for them. Like every wireless node, they talk to the hub on 2.4 GHz channel 6.
+The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in node mode with encryption off, and Hamspiced's [Piglet](https://github.com/Hamspiced/piglet) mesh nodes. They show up while pairing is open, named **C5 Wardriver** or **Piglet**, and are added like any wireless node. Quartermaster gives each one a range of channels to scan, as a Dual Band Wardriver core does for its own nodes. They keep their own lights and settings, they do not relay, and they count towards the 17 wireless nodes. The hub needs node firmware 1.2.0 for them. Like every wireless node, they talk to the hub on 2.4 GHz channel 6. To make Quartermaster a 6 GHz node of a Dual Band Wardriver instead, see [JCMK node](jcmk.md).
 
 ## Node messages
 
@@ -150,6 +156,10 @@ The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https:/
 
 ## On a DIY Raspberry Pi
 
-Nodes work the same way on a Pi. **Settings > Nodes**, a node's screen and **Flash a node** show the CardputerZero layout, and every step uses the joystick and **OK**. To type a node's name, press **K3** for the keyboard on the screen. See [Typing in a text box on a Pi](wardrive.md#typing-in-a-text-box-on-a-pi).
+Nodes work the same way on a Pi. Choose **Node**, the last item of the menu. The Node menu has its own layout on both HATs. **My nodes**, a node's screen and **Flash a node** show the CardputerZero layout, and every step uses the joystick and **OK**. To type a node's name, press **K3** for the keyboard on the screen. See [Typing in a text box on a Pi](wardrive.md#typing-in-a-text-box-on-a-pi).
 
 On a Zero, plug USB nodes, and the node that is the hub for wireless nodes, into the OTG hub. Wireless nodes need no USB port on the Pi.
+
+| Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
+| --- | --- |
+| <img src="../screens/diy/128/node-menu.png" width="256" alt="The Node menu on the 1.44inch HAT: My nodes, Flash a node, Biscuit node and JCMK node, and how many nodes there are"> | <img src="../screens/diy/240/node-menu.png" width="240" alt="The Node menu on the 1.3inch HAT: My nodes, Flash a node, Biscuit node and JCMK node, and how many nodes there are"> |

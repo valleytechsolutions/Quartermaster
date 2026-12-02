@@ -17,8 +17,8 @@ from PIL import features
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from quartermaster import (accounts, adsb, biscuit, config, deepscan, drive_watch, lora, mesh, skyview,  # noqa: E402
-                           tones, uploads, wigle)
+from quartermaster import (accounts, adsb, biscuit, config, deepscan, drive_watch, jcmk, lora, mesh,  # noqa: E402
+                           skyview, tones, uploads, wigle)
 from quartermaster.recon import STRONG  # noqa: E402
 from quartermaster.engine import Wardrive  # noqa: E402
 from quartermaster.nodes import NodeManager  # noqa: E402
@@ -49,8 +49,8 @@ HAT_TILES = ("menu", "settings", "wardrive", "confirm", "hardware")
 HAT_SLOT, HAT_GAP, HAT_LABEL = 256, 2, 19
 HAT_GROUND = (24, 32, 40)
 DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "keys",
-       "phone-setup", "keyboard", "aircraft", "aircraft-detail", "aircraft-route", "recon", "about", "biscuit",
-       "biscuit-node")
+       "phone-setup", "keyboard", "aircraft", "aircraft-detail", "aircraft-route", "recon", "about", "node-menu",
+       "biscuit", "biscuit-node", "jcmk", "jcmk-pairing", "jcmk-node")
 NODE_SECONDS = 754
 NO_RAQM = "Pillow lays out text here without raqm, so its letters are spaced differently from the DIY pictures."
 
@@ -251,15 +251,16 @@ def lit(at):
 
 
 def steady(app):
-    """The screen as a picture: no toast over it, every blinking mark lit, a wardrive 26 minutes old and a Biscuit
-    node on for 12 minutes and 34 seconds."""
+    """The screen as a picture: no toast over it, every blinking mark lit, a wardrive 26 minutes old and a node mode
+    on for 12 minutes and 34 seconds."""
     app.toast_until = 0
     while not (lit(time.monotonic()) and lit(time.monotonic() + 0.1)):
         time.sleep(0.005)
     if app.wardriving and not app.drive.waiting:
         app.drive._started = time.monotonic() - 1574
-    if app.biscuit.running:
-        app.biscuit.started = time.monotonic() - NODE_SECONDS
+    for link in (app.biscuit, app.jcmk):
+        if link.running:
+            link.started = time.monotonic() - NODE_SECONDS
     return app.compose()
 
 
@@ -361,11 +362,7 @@ def diy(root):
         app.home()
         app.push(screens.About())
         shot("about")
-        app.open("Biscuit Node")
-        shot("biscuit")
-        joined(app)
-        shot("biscuit-node")
-        app.biscuit.state, app.biscuit.live, app.biscuit.adapter = biscuit.OFF, {}, ""
+        node_modes(app, shot)
         app.shutdown()
     return pictures
 
@@ -392,6 +389,29 @@ def flock(app):
     app.drive.watch._show({"time": NOW, "category": "flock", "label": drive_watch.LABELS["flock"],
                            "name": "Flock-3A1007", "address": "B4:1E:52:3A:10:07", "rssi": -71, "confidence": STRONG,
                            "evidence": "Flock Safety OUI", "transport": "wifi"}, False)
+
+
+def node_modes(app, shot):
+    """The Node menu, then both node modes: off, and running for a while."""
+    app.open("Node")
+    shot("node-menu")
+    press(app, "DOWN", "DOWN", "ENTER")
+    shot("biscuit")
+    joined(app)
+    shot("biscuit-node")
+    app.biscuit.state, app.biscuit.live, app.biscuit.adapter = biscuit.OFF, {}, ""
+    app.open("Node")
+    press(app, "DOWN", "DOWN", "DOWN", "ENTER")
+    shot("jcmk")
+    link = app.jcmk
+    link.state, link.adapter, link.started = jcmk.PAIRING, "wlan1", time.monotonic() - 9
+    link.live = {"state": jcmk.PAIRING, "cores": [["30:ED:A0:5C:41:0B", -48], ["30:ED:A0:61:7F:22", -77]]}
+    shot("jcmk-pairing")
+    link.state, link.core, link.started = jcmk.SCANNING, "30:ed:a0:5c:41:0b", time.monotonic() - NODE_SECONDS
+    link.live = {"state": jcmk.SCANNING, "core": "30:ED:A0:5C:41:0B", "heard": 96, "sent": 88, "updates": 263,
+                 "queued": 4, "channel": 53}
+    shot("jcmk-node")
+    link.state, link.live, link.adapter, link.core = biscuit.OFF, {}, "", ""
 
 
 def joined(app):
@@ -690,8 +710,8 @@ def tour(app, root, shot):
     shot("alert-types")
     press(app, "ESC")
     plug_in_nodes(app, root)
-    app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == "nodes")
-    press(app, "ENTER")
+    app.home()
+    press(app, "N", "ENTER")
     shot("nodes")
     press(app, "DOWN", "ENTER")
     shot("node-detail")
@@ -720,12 +740,9 @@ def tour(app, root, shot):
     press(app, "T")
     shot("tips")
     app.home()
-    press(app, "B")
-    shot("biscuit")
-    joined(app)
-    shot("biscuit-node")
-    app.biscuit.state, app.biscuit.live, app.biscuit.adapter = biscuit.OFF, {}, ""
-    press(app, "ESC", "R")
+    node_modes(app, shot)
+    app.home()
+    press(app, "R")
     shot("recon-ready")
     press(app, "T")
     shot("watch-list")

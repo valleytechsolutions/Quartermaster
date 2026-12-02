@@ -67,11 +67,11 @@ Deep scan lines (**MON** and **DEEP**) are explained in [Deep scan](deep-scan.md
 
 | Message | Meaning |
 | --- | --- |
-| New node found. Add it under Settings > Nodes. | Press **OK** on it in Settings > Nodes. |
+| New node found. Add it under Node > My nodes. | Press **OK** on it in Node > My nodes. |
 | Ready. It scans in the next wardrive or Recon. | All is fine. |
 | Channels (ch 1 6 11 ...) and sweeps | It scans. |
 | Hub for N wireless nodes. It does not scan. | This node is the hub. |
-| Old firmware. Update it under Settings > Nodes. | Update it. |
+| Old firmware. Update it under Node > My nodes. | Update it. |
 | Being updated | Wait. |
 | Not plugged in | Plug it in, or remove it from the list. |
 | Other node messages | See [Node messages](nodes.md#node-messages). |
@@ -186,7 +186,7 @@ See also [Troubleshooting](../diy.md#troubleshooting) in the DIY guide.
 | --- | --- |
 | Restart the Pi once | Restart the Pi with `sudo reboot`. |
 | Update Quartermaster | Install the newest Pi package, as **Updating** under [Good to know](../diy.md#good-to-know) in the DIY guide shows. Run only step 3 of the manual install, then restart the Pi. |
-| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.8_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
+| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.10_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
 | Radio helper not found. Reinstall the Pi package from GitHub. | Switch the radio helper on with `sudo systemctl enable --now quartermaster-radio.socket`. If the message stays, reinstall the Pi package as the line above shows. |
 
 **Quartermaster closed.** After **Quit** on the menu, Quartermaster stays closed until the Pi starts again. Restart the Pi to open it. If Quartermaster stops because of an error, it opens again by itself after a few seconds.
