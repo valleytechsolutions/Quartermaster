@@ -524,7 +524,7 @@ def main():
                 out.write("\n".join(lines) + "\n")
         except OSError:
             pass
-    say("QM-SCAN-PROBE 1, %s" % time.strftime("%Y-%m-%d %H:%M:%S %Z"))
+    say("QM-SCAN-PROBE 2, %s" % time.strftime("%Y-%m-%d %H:%M:%S %Z"))
     facts(say)
     before = power()
     events = Events()
