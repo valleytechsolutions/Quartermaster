@@ -92,7 +92,7 @@ On the left are the logo, the name of the site and who you are there, then the m
 
 **Wardrift**
 
-- Under the name are your character and your user name, such as "Calico · blackbeard".
+- Under the name are your character and your username, such as "Calico · blackbeard".
 - Under the main number are your level with your class, and your faction.
 - The bar **To level 18** shows how far you are to the next level, such as "640 exp to go".
 - **Routes**, **Threats** and **Streak** are the routes you logged, the threats you flagged and how many days in a row you were out.
@@ -111,8 +111,9 @@ The sites are asked only while Stats is open. The menu, a wardrive and Recon ask
 - When you open Stats for the first time after a start, each linked site is asked, unless its numbers are less than 10 minutes old.
 - While Stats stays open, WiGLE is asked again every 3 hours, and WDGWars and Wardrift every 30 minutes. WiGLE allows each account only a few questions a day, so it is asked less often.
 - **R** asks at once, but each site at most once a minute. Sooner than that, the screen says "Just asked. Try again in a minute". After a try without internet nothing was sent, so **R** asks again after 5 seconds.
-- When a site says it is busy, Quartermaster leaves it alone for 5 to 15 minutes, and **R** says how long to wait, such as "Just asked. Try again in 14 min". After that time the site is asked again by itself. A page with nothing saved yet says so: "It is asked again in 15 min."
+- When a site says it is busy, Quartermaster leaves it alone for 5 to 15 minutes, and **R** says how long to wait, such as "Try again in 14 min". After that time the site is asked again by itself. A page with nothing saved yet says so: "It is asked again in 15 min."
 - While a sign-in to Wardrift is on its way, **R** says "Already signing in".
+- After you change a key, the site is asked with the new key by itself, at most a minute after it was last asked. Until then its page says "Waiting to ask", or "Waiting" on a Pi.
 - Without internet, a site is asked again after a minute.
 
 ## The marks
@@ -143,10 +144,10 @@ Logos are read only while Stats is open, and only over a secure connection. A pi
 - **The pages.** Move the joystick left and right to go through the four pages. The dots beside the title show which page you are on.
 - **The first page.** Move up and down to choose a site, and press **OK** to open its page.
 - **The page of a site.** The numbers are a list. Move up and down to scroll through it. The gold line at the right edge shows where you are in the list. When the numbers are saved ones, the list starts with the reason and with how old they are.
-- **K3** offers **Refresh**, which is **R** on the CardputerZero. On the Wardrift page it also offers **Sign out**, which is **D**, or **Erase** after Wardrift ended the sign-in. **Pan details** shows the CardputerZero page at its real size.
+- **K3** offers **Refresh**, which is **R** on the CardputerZero. On the Wardrift page it also offers **Sign out**, which is **D**, or **Erase** after Wardrift ended the sign-in. **Pan details** shows the CardputerZero page at its real size. The bottom line of a page names **K3** whenever it has something to offer there.
 - **K2** goes back to the menu.
 
-**Linking a site.** On the page of a site without a key, **OK** opens **Keys** on the right line. On the Wardrift page, **OK** opens the box for your user name, then the box for your password. Press **K3** for the keyboard on the screen, or type on a USB keyboard. After a wrong password, your user name is still in its box, so only the password is typed again. **Keys** itself is in **Settings**: open **Settings**, move the joystick up twice and press **OK**.
+**Linking a site.** On the page of a site without a key, **OK** opens **Keys** on the right line. On the Wardrift page, **OK** opens the box for your username, then the box for your password. Press **K3** for the keyboard on the screen, or type on a USB keyboard. After a wrong password, your username is still in its box, so only the password is typed again. **Keys** itself is in **Settings**: open **Settings**, move the joystick up twice and press **OK**.
 
 **The marks** are small words on a Pi: live, reading, saved, no answer, no key, refused, sign in and signing in. On its first page, the 1.44inch HAT has no room for the two longest, no answer and signing in. There the line under the name of the site says it. The page of a site always shows the mark.
 

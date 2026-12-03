@@ -228,7 +228,7 @@ def test_the_first_page_shows_all_three_sites_with_their_main_number(device, tmp
                                      ("Esc", "Back")]
         assert not [line for line in lines if "LIVE" in line], "only a site that is not live says so here"
     else:
-        assert "STATS" in lines and "↔ site · OK open" in lines and lines.count("live") == 3
+        assert "STATS" in lines and "↔ · OK open · K3 actions" in lines and lines.count("live") == 3
         for words in ("48,211", "Wi-Fi", "39,174", "found", "41,077", "networks"):
             assert words in lines, words
         if device == "st7789-240":
@@ -340,10 +340,11 @@ def test_a_site_without_its_key_says_so_and_ok_opens_its_row_of_keys(device, tmp
         assert screen.hints(app) == [("Z/C", "Page"), ("F/X", "Move"), ("OK", "Open"), ("Esc", "Back")]
     else:
         assert lines.count("No key yet") == 2 and "Not signed in yet" in lines
+        assert "↔ site · OK open" in lines, "K3 has nothing to offer before a site is linked"
     for page, row, field in ((1, 1, "WiGLE API name"), (2, 3, "WDGWars API key")):
         screen.page = page
         lines = scrolled(app, drawn)
-        text = " ".join(lines)
+        text = " ".join(lines).replace("\u00a0", " ")
         name = stats.NAMES[stats.SERVICES[page - 1]]
         if device == "cardputer":
             assert "%s is not linked" % name in lines and "NO KEY" in lines and "Press OK to add your key" in lines
@@ -380,7 +381,7 @@ def test_a_key_the_site_refuses_shows_no_numbers_and_ok_opens_keys(device, tmp_p
     answered(app)
     answered(app)
     lines = scrolled(app, drawn)
-    text = " ".join(lines)
+    text = " ".join(lines).replace("\u00a0", " ")
     assert "48,211" not in lines and "Check the key under Settings > Keys." in text
     if device == "cardputer":
         assert "KEY REFUSED" in lines and "WiGLE did not accept the name and token" in lines
@@ -449,6 +450,11 @@ def test_wardrift_asks_to_sign_in_and_the_password_goes_nowhere_but_to_wardrift(
     kept = path.read_text()
     assert "pass word" not in kept and json.loads(kept)["wardrift_session"]["username"] == "Blackbeard"
     assert "pass word" not in json.dumps(app.cfg) and "pass word" not in (tmp_path / "accounts.json").read_text()
+    act(app, "Sign out")
+    press(app, "RIGHT", "ENTER")
+    assert app.toast_text == "Signed out of Wardrift" and "Blackbeard" not in path.read_text()
+    press(app, "ENTER")
+    assert app.screen.title == "Wardrift username" and app.screen.value == "", "the name went with the sign-out"
 
 
 def test_the_newest_letter_of_the_password_shows_for_a_moment(device, tmp_path, drawn, monkeypatch):
@@ -663,15 +669,21 @@ def test_growth_with_no_room_for_its_time_is_cut_to_the_number_alone(tmp_path, d
     assert "▲ 123,456" in lines and "▲ 123,456 in" not in lines and "▲ 123,456 in 3 days" not in lines
 
 
-def test_a_new_key_typed_within_a_minute_says_the_site_is_asked_in_a_moment(device, tmp_path, drawn):
+def test_a_new_key_typed_within_a_minute_says_the_site_is_asked_within_a_minute(device, tmp_path, drawn):
     app = linked(tmp_path)
     screen = opened(app, 1)
     app.clock.move(20)
     saved = dict(KEYS, wigle_token="another0token")
     accounts.save(saved, tmp_path / "accounts.json")
     lines = scrolled(app, drawn)
-    assert "Asking WiGLE in a moment." in " ".join(lines) and "Asking WiGLE now." not in " ".join(lines)
+    assert "WiGLE is asked within a minute." in " ".join(lines) and "Asking WiGLE" not in " ".join(lines)
+    assert ("Waiting to ask" if device == "cardputer" else "Waiting") in lines and "Reading your stats" not in lines
     assert "48,211" not in lines and app.sites.names() == ["wigle", "wdgwars", "wardrift"]
+    screen.page = 0
+    assert "Waiting to ask" in said(app, drawn)
+    screen.page = 1
+    act(app, "Refresh")
+    assert app.toast_text == "Just asked. Try again in a minute" and app.sites.asked == []
     app.clock.move(41)
     app.sites.open.clear()
     screen.top = 0
@@ -714,7 +726,10 @@ def test_refresh_asks_again_but_not_twice_in_a_minute_and_says_why_not(device, t
     assert app.toast_text == "WDGWars asks to wait a while" and app.toast_color == gfx.AMBER
     app.clock.move(61)
     act(app, "Refresh")
-    assert app.toast_text == "Just asked. Try again in 14 min" and app.sites.names() == ["wdgwars"]
+    assert app.toast_text == "Try again in 14 min" and app.sites.names() == ["wdgwars"]
+    app.clock.move(5 * 60)
+    act(app, "Refresh")
+    assert app.toast_text == "Try again in 9 min" and app.sites.asked == []
 
 
 def test_refresh_with_nothing_linked_says_what_to_do_first(device, tmp_path):
@@ -789,7 +804,7 @@ def test_a_site_asked_for_the_first_time_says_it_is_reading_and_then_what_went_w
     answered(app)
     screen.top = 0
     lines = scrolled(app, drawn)
-    text = " ".join(lines)
+    text = " ".join(lines).replace("\u00a0", " ")
     assert "WiGLE sent an answer this version cannot read" in text and "Nothing is saved from WiGLE yet." in text
     if device == "cardputer":
         assert "NO ANSWER" in lines and "Press R to ask again." in text
@@ -843,7 +858,8 @@ def test_no_page_ever_breaks_or_draws_past_the_screen_whatever_a_site_sends(devi
             if app.square and page:
                 for _ in range(45):
                     press(app, "DOWN")
-                    inked(app, monkeypatch)
+                    found += inked(app, monkeypatch)
+            assert not [words for words, _, _, _ in found if "↔" in words and "…" in words], (case, page)
             assert isinstance(screen.hints(app), list)
             press(app, "TAB", "ESC") if app.square else None
     assert seen > 100 and quiet is not None
@@ -1116,7 +1132,24 @@ def test_a_site_that_asks_to_wait_says_when_it_is_asked_again(device, tmp_path, 
     assert "Press R to ask again." not in text and "K3 > Refresh asks again." not in text
     app.clock.move(61)
     act(app, "Refresh")
-    assert app.toast_text == "Just asked. Try again in 14 min" and app.sites.names() == ["wigle", "wdgwars", "wardrift"]
+    assert app.toast_text == "Try again in 14 min" and app.sites.names() == ["wigle", "wdgwars", "wardrift"]
+
+
+def test_a_new_key_does_not_wait_for_what_the_site_told_the_old_one(device, tmp_path, drawn):
+    app = linked(tmp_path)
+    app.sites.reply["wigle"] = stats.Answer(stats.BUSY, "WiGLE asks to wait a while", wait=15 * 60)
+    opened(app, 1)
+    app.clock.move(20)
+    accounts.save(dict(KEYS, wigle_token="another0token"), tmp_path / "accounts.json")
+    assert "WiGLE is asked within a minute." in " ".join(scrolled(app, drawn))
+    act(app, "Refresh")
+    assert app.toast_text == "Just asked. Try again in a minute"
+    assert app.sites.names() == ["wigle", "wdgwars", "wardrift"]
+    app.clock.move(41)
+    app.sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"]))
+    answered(app)
+    answered(app)
+    assert app.sites.names() == ["wigle"] and "48,211" in scrolled(app, drawn)
 
 
 def test_one_badge_is_one_badge(tmp_path, drawn):
@@ -1145,20 +1178,48 @@ def test_a_level_on_wdgwars_shows_on_every_screen(device, tmp_path, drawn):
         assert lines.index("Gang") < lines.index("Level") < lines.index("New APs today")
 
 
-def test_old_numbers_say_their_age_whole_when_the_reason_has_no_room(tmp_path, drawn):
+def test_old_numbers_say_their_age_and_why_beside_the_name_of_the_site(tmp_path, drawn, monkeypatch):
     app = linked(tmp_path)
-    opened(app, 1)
+    screen = opened(app, 1)
     for service in stats.SERVICES:
         app.sites.reply[service] = stats.Answer(stats.OFFLINE, "No internet", reached=False)
     app.clock.move(3 * 3600)
     answered(app)
     answered(app)
     assert "3 h ago · no internet" in said(app, drawn)
-    app.clock.move(200 * 86400)
+    for days in (200, 3800):
+        app.clock.move(days * 86400)
+        answered(app)
+        answered(app)
+        for page in (1, 2, 3):
+            screen.page = page
+            lines = said(app, drawn)
+            age = "%d days ago · no internet" % (days if days == 200 else 4000)
+            assert age in lines and "SAVED" in lines, (page, lines)
+            found = {text: (left, right) for text, left, right, _ in inked(app, monkeypatch)}
+            assert found[age][0] >= found[stats.NAMES[stats.SERVICES[page - 1]]][1] + 6, (page, found)
+
+
+def test_the_age_and_the_reason_keep_clear_of_the_name_however_long_and_the_age_is_whole_without_it(
+        tmp_path, drawn, monkeypatch):
+    app = linked(tmp_path)
+    opened(app, 2)
+    app.sites.reply["wdgwars"] = stats.Answer(stats.OFFLINE, "No internet", reached=False)
+    app.clock.move(3 * 3600)
     answered(app)
     answered(app)
-    lines = said(app, drawn)
-    assert "200 days ago" in lines and "SAVED" in lines and not any("ago" in line and "…" in line for line in lines)
+    whole, alone = [], []
+    for letters in range(11, 60):
+        monkeypatch.setitem(stats_screen.WHY, stats.OFFLINE, "n" * letters)
+        found = {text: (left, right) for text, left, right, _ in inked(app, monkeypatch)}
+        age = "3 h ago · " + "n" * letters
+        if age in found:
+            whole.append(letters)
+            assert found[age][0] >= found["WDGWars"][1] + 6, letters
+        else:
+            alone.append(letters)
+            assert "3 h ago" in found and "SAVED" in found and not any("…" in line for line in found), letters
+    assert whole and alone and max(whole) < min(alone)
 
 
 def test_a_number_too_long_for_the_page_is_said_short_and_as_large_as_the_others(tmp_path, monkeypatch):
@@ -1244,6 +1305,100 @@ def test_on_a_hat_a_page_with_nothing_to_show_has_its_title_in_the_color_of_the_
     app.stats.data["wardrift_session"] = {}
     title = "Sign in to Wardrift" if device == "cardputer" else "Sign in"
     assert {text: color for text, _, _, color in inked(app, monkeypatch)}[title] == stats_screen.COLORS["wardrift"]
+
+
+def test_on_a_hat_a_path_through_the_menus_is_not_broken_at_its_arrow(device, tmp_path, drawn):
+    if device == "cardputer":
+        return
+    app = linked(tmp_path / "new", keys=None, signed_in=False)
+    screen = opened(app)
+    for page in (1, 2):
+        screen.page, screen.top = page, 0
+        lines = scrolled(app, drawn)
+        assert any("Settings\u00a0>\u00a0Keys." in line for line in lines), (page, lines)
+    app = linked(tmp_path / "old")
+    app.sites.reply["wigle"] = stats.Answer(stats.AUTH, "WiGLE did not accept the name and token")
+    app.sites.reply["wdgwars"] = stats.Answer(stats.BUSY, "WDGWars is busy (503)")
+    screen = opened(app)
+    for page, words in ((1, "Settings\u00a0>\u00a0Keys."), (2, "K3\u00a0>\u00a0Refresh")):
+        screen.page, screen.top = page, 0
+        lines = scrolled(app, drawn)
+        assert any(words in line for line in lines), (page, lines)
+        assert not [line for line in lines if line.startswith(">") or line.endswith(">")]
+
+
+def test_on_a_hat_a_page_starts_at_its_top_again_when_numbers_turn_into_words_or_words_into_numbers(
+        device, tmp_path, drawn):
+    if device == "cardputer":
+        return
+    app = linked(tmp_path / "out")
+    screen = opened(app, 3)
+    press(app, *["DOWN"] * 60)
+    app.compose()
+    assert screen.top > 0
+    act(app, "Sign out")
+    press(app, "RIGHT", "ENTER")
+    lines = said(app, drawn)
+    assert screen.top == 0 and any(line.startswith("Sign in with your") for line in lines), lines
+    app = linked(tmp_path / "in")
+    app.sites.reply["wigle"] = stats.Answer(stats.ERROR, "WiGLE said a great many words about what went wrong " * 3)
+    screen = opened(app, 1)
+    press(app, *["DOWN"] * 60)
+    lines = said(app, drawn)
+    if device == "st7789-240":
+        assert screen.top == 0 and "↔ site · K3 actions" in lines, "the longest words a site can say fit here"
+    else:
+        assert screen.top > 0 and "↔ site · ↕ · K3 actions" in lines, "the footer says that the words scroll"
+    app.sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"]))
+    app.clock.move(61)
+    act(app, "Refresh")
+    answered(app)
+    lines = said(app, drawn)
+    assert screen.top == 0 and "48,211" in lines and "blackbeard · since 2021" in lines
+
+
+def test_the_first_page_of_a_hat_says_why_a_site_gave_no_answer_once_and_in_amber_where_no_mark_fits(
+        device, tmp_path, monkeypatch):
+    if device == "cardputer":
+        return
+    app = linked(tmp_path)
+    app.sites.reply["wardrift"] = stats.Answer(stats.BUSY, "Wardrift is busy (503)")
+    app.sites.reply["wdgwars"] = stats.Answer(stats.BUSY, "WDGWars said more words than this narrow line can hold")
+    opened(app)
+    found = inked(app, monkeypatch)
+    texts, colors = [words for words, _, _, _ in found], {words: color for words, _, _, color in found}
+    if device == "st7789-240":
+        assert texts.count("no answer") == 2 and texts.count("No answer") == 1, "said twice only when nothing else fits"
+        assert colors["Wardrift is busy (503)"] == gfx.MUTED and colors["no answer"] == gfx.AMBER
+    else:
+        assert texts.count("No answer") == 2 and "no answer" not in texts and colors["No answer"] == gfx.AMBER
+
+
+def test_the_footer_of_a_hat_names_k3_only_when_k3_has_something_to_offer(device, tmp_path, drawn, monkeypatch):
+    if device == "cardputer":
+        return
+    app = linked(tmp_path, keys=None, signed_in=False)
+    gate = threading.Event()
+
+    def sign_in(username, password, base):
+        gate.wait(5)
+        return stats.Answer(stats.OK, "Signed in to Wardrift as %s" % username), dict(SESSION, username=username)
+    monkeypatch.setattr(stats, "sign_in_wardrift", sign_in)
+    screen = opened(app, 3)
+    assert "↔ site · OK sign in" in said(app, drawn)
+    app.stats.sign_in("blackbeard", "word")
+    try:
+        lines = said(app, drawn)
+        assert "↔ site" in lines and "Signing in" in lines and not any("K3" in line for line in lines)
+        assert [label for label, _ in app.square.options(app)] == ["Pan details"]
+    finally:
+        gate.set()
+        finish()
+    answered(app)
+    answered(app)
+    assert any(line.endswith("K3 actions") for line in said(app, drawn))
+    screen.page = 0
+    assert "↔ · OK open · K3 actions" in said(app, drawn)
 
 
 def test_the_marks_of_the_pages_are_round_on_the_large_hat_and_square_on_the_small_one(device, tmp_path, monkeypatch):

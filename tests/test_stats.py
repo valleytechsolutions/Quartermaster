@@ -413,8 +413,9 @@ def test_no_internet_is_told_apart_from_a_site_that_gives_no_answer(monkeypatch)
      "Secure connection failed"),
     (http.client.RemoteDisconnected("Remote end closed connection without response"),
      "Connection problem: the site closed the connection"),
-    (http.client.IncompleteRead(b"half"), "Connection problem: the answer was cut off"),
-    (http.client.BadStatusLine("HTTP/9"), "Connection problem: the answer was cut off"),
+    (http.client.IncompleteRead(b"half"), "Connection problem: the answer could not be read"),
+    (http.client.BadStatusLine("HTTP/9"), "Connection problem: the answer could not be read"),
+    (http.client.LineTooLong("header line"), "Connection problem: the answer could not be read"),
     (OSError(101, "Network is unreachable"), "Connection problem: Network is unreachable")])
 def test_what_went_wrong_on_the_way_is_said_in_plain_words(monkeypatch, error, words):
     def request(*args, **kwargs):
@@ -615,6 +616,27 @@ def test_refresh_by_hand_asks_again_a_moment_after_a_try_that_never_left_the_dev
     assert held.view("wigle", KEYS)["state"] == stats.OK and held.wait("wigle") == 60, "it was asked: a minute again"
     clock.move(5)
     assert held.refresh(KEYS, manual=True, services=("wigle",)) == []
+
+
+def test_a_new_key_waits_only_for_the_rest_between_two_questions_and_not_for_what_the_old_key_was_told():
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    look(held)
+    clock.move(3 * 3600)
+    sites.reply["wigle"] = stats.Answer(stats.OFFLINE, "No internet connection", reached=False)
+    sites.reply["wdgwars"] = stats.Answer(stats.BUSY, "WDGWars is busy (429)", wait=15 * 60)
+    assert look(held) == list(stats.SERVICES)
+    assert (held.wait("wigle", OTHER), held.wait("wdgwars", OTHER)) == (5, 60)
+    assert held.wait("wdgwars", KEYS) == held.wait("wdgwars") == 15 * 60
+    clock.move(4)
+    assert look(held, OTHER) == [] and held.wait("wigle", OTHER) == 1
+    clock.move(1)
+    assert look(held, OTHER) == ["wigle"], "the last try never left the device: the new key is asked after a moment"
+    clock.move(54)
+    assert look(held, OTHER) == [] and held.wait("wdgwars", OTHER) == 1
+    clock.move(1)
+    assert look(held, OTHER) == ["wdgwars"], "a site that was asked is asked with the new key a minute later"
+    assert held.wait("wdgwars", OTHER) == 15 * 60, "and what it tells the new key holds for the new key"
 
 
 def test_a_new_start_asks_at_once_when_the_numbers_are_old_however_lately_a_site_was_tried(tmp_path):

@@ -544,7 +544,7 @@ class Stats:
             asked, after = self._asked.get(service), self._next.get(service, 0)
             owed, quiet = service in self._owed, self._quiet.get(service, 0)
         if owed or entry.get("key", "") != mark(service, accounts, session):
-            return asked is None or mono - asked >= MIN_GAP
+            return asked is None or mono - asked >= _gap(entry)
         if mono < quiet or 0 < entry.get("wait_until", 0) - now <= LONGEST_WAIT:
             return False
         if manual:
@@ -553,15 +553,20 @@ class Stats:
             return not 0 <= now - entry.get("time", 0) < FRESH
         return mono >= after
 
-    def wait(self, service):
-        """Seconds until Refresh may ask this site again, 0 when it may now."""
+    def wait(self, service, accounts=None):
+        """Seconds until Refresh may ask this site again, 0 when it may now. With the keys given, a key that this
+        site has not been asked with yet waits only for the rest between two questions, as in due()."""
         now, mono = self.clock(), self.mono()
         with self._lock:
             entry = self.data["services"].get(service) or {}
+            session = self.data["wardrift_session"]
             asked, quiet = self._asked.get(service), self._quiet.get(service, 0)
+            owed = service in self._owed
+        gap = max(0, _gap(entry) - (mono - asked)) if asked is not None else 0
+        if owed or (accounts is not None and entry.get("key", "") != mark(service, accounts, session)):
+            return gap
         site = entry.get("wait_until", 0) - now
-        gap = _gap(entry) - (mono - asked) if asked is not None else 0
-        return max(0, site if 0 < site <= LONGEST_WAIT else 0, quiet - mono, gap)
+        return max(gap, site if 0 < site <= LONGEST_WAIT else 0, quiet - mono)
 
     def opened(self):
         """A Stats screen is showing. Only from here on, until close(), is anything read by itself."""

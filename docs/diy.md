@@ -390,7 +390,7 @@ The Pi uses the Wi-Fi network you gave Raspberry Pi Imager. To join another one,
 - On the page of a site, move up or down to scroll through its numbers.
 - **K3** offers **Refresh**, which asks the sites again. On the Wardrift page it also offers **Sign out**. After Wardrift ended the sign-in, it offers **Erase** instead, which erases your Wardrift name and the saved Wardrift numbers from the Pi.
 
-WiGLE and WDGWars answer with the keys you saved under **Settings > Keys**. Wardrift asks you to sign in once, because its upload key cannot read stats. Press **OK** on the Wardrift page, then type your user name and your password with the keyboard that **K3** opens. Your password goes to Wardrift only and is never saved.
+WiGLE and WDGWars answer with the keys you saved under **Settings > Keys**. Wardrift asks you to sign in once, because its upload key cannot read stats. Press **OK** on the Wardrift page, then type your username and your password with the keyboard that **K3** opens. Your password goes to Wardrift only and is never saved.
 
 The sites are asked only while Stats is open, and the Pi must be online. Without a network, the pages show the numbers they read last. [Stats](guide/stats.md) in the user guide explains every number and every mark.
 

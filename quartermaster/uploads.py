@@ -154,7 +154,8 @@ def _guarded(call):
     except (http.client.HTTPException, OSError) as exc:
         said = getattr(exc, "strerror", None)
         if not said:
-            said = "the site closed the connection" if isinstance(exc, ConnectionError) else "the answer was cut off"
+            closed = isinstance(exc, ConnectionError)
+            said = "the site closed the connection" if closed else "the answer could not be read"
         return Outcome(RETRY, "Connection problem: %s" % said)
 
 
