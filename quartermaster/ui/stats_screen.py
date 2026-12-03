@@ -33,6 +33,8 @@ BODY = TAB_TOP + TAB_H + 5
 SPLIT = 172
 UNITS = ((10 ** 12, "T"), (10 ** 9, "B"), (10 ** 6, "M"), (10 ** 3, "K"))
 GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+")
+# A mark 14 high. With half of that as the radius every Pillow version draws the same round ends.
+ROUND = {"height": 13, "radius": 7}
 
 
 def fmt(value):
@@ -464,7 +466,8 @@ class StatsPages(Screen):
             else:
                 width = int(c.text_width(mark[0], font("monob", 8))) + 10 if mark else 0
                 if mark:
-                    c.pill(right - width, y + 12, mark[0], font("monob", 8), mark[1], mark[2], pad=5, height=13)
+                    fill = BG if chosen and mark[2] == SURFACE_2 else mark[2]
+                    c.pill(right - width, y + 12, mark[0], font("monob", 8), mark[1], fill, pad=5, **ROUND)
                 room = right - width - 56
                 who = brief(view, app)
             used = c.text((46, y + 5), view["name"], font("bold", 12), TEXT, width=room) + 8
@@ -483,7 +486,7 @@ class StatsPages(Screen):
         mark = chip(view)
         width = int(c.text_width(mark[0], font("monob", 8))) + 10 if mark else 0
         if mark:
-            c.pill(right - width, BODY, mark[0], font("monob", 8), mark[1], mark[2], pad=5, height=13)
+            c.pill(right - width, BODY, mark[0], font("monob", 8), mark[1], mark[2], pad=5, **ROUND)
         if not n:
             title, words, tint = notice(view, app)
             if c.text_width(title, font("bold", 10)) > right - 44:
@@ -549,7 +552,7 @@ class StatsPages(Screen):
             texts.pop()
         for text, (_, _, color) in zip(texts, marks):
             text = c.fit(text, room - 12, face)
-            x += c.pill(x, y, text, face, color, SURFACE_2, pad=6, height=13) + 4
+            x += c.pill(x, y, text, face, color, SURFACE_2, pad=6, **ROUND) + 4
 
     def meter(self, c, data, x, y, room):
         if data is None:

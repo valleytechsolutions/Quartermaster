@@ -203,6 +203,33 @@ def test_only_whole_numbers_and_short_clean_words_come_out_of_an_answer():
     assert stats.tidy("no") == {} and stats.tidy(None) == {}
 
 
+@pytest.mark.parametrize("value", ["--5", "-", "²", "٣", "5-", "+5", "1" * 19, "1 2", "0x10", "1e3", "", " "])
+def test_words_that_only_look_like_a_number_are_left_out_and_break_nothing(tmp_path, value):
+    assert stats.tidy({"wifi": value, "rank": " -7 "}) == {"rank": -7}
+    assert stats.read_wigle({"statistics": {"discoveredWiFiGPS": value, "discoveredWiFi": 7}}) == \
+        {"wifi": 7, "wifi_all": 7}
+    path, key = tmp_path / "stats.json", stats.mark("wigle", KEYS)
+    path.write_text(json.dumps({"services": {"wigle": {"state": "ok", "key": key, "owner": key, "time": NOW,
+                                                       "numbers": {"wifi": value, "rank": "1520"}}}}))
+    assert stats.Stats(path, logos=NoLogos()).view("wigle", KEYS)["numbers"] == {"rank": 1520}
+
+
+def test_a_day_this_system_cannot_tell_is_left_out_and_breaks_nothing(monkeypatch):
+    def refuse(when=None):
+        raise OverflowError("timestamp out of range for platform time_t")
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    with monkeypatch.context() as patch:
+        patch.setattr(stats.time, "localtime", refuse)
+        read = stats.read_wigle({"statistics": {"discoveredWiFi": 7, "first": 99999999999,
+                                                "last": "2026-11-30 08:00:00"}})
+        for value in (5, 9):
+            kept = held.record("wigle", stats.Answer(stats.OK, "", {"wifi": value}), key=stats.mark("wigle", KEYS))
+            clock.move(3600)
+    assert read == {"wifi": 7, "wifi_all": 7, "last": "2026-11-30"} and kept is True
+    assert held.view("wigle", KEYS)["numbers"] == {"wifi": 9}
+
+
 def test_wigle_is_asked_with_the_upload_key_and_wdgwars_with_its_own(sites):
     sites.replies += [(200, WIGLE), (200, WDGWARS)]
     answer = stats.fetch_wigle(KEYS, sites.url)
@@ -571,6 +598,20 @@ def test_a_reader_that_fails_is_noted_and_shown_as_an_answer_that_cannot_be_read
     assert held.view("wigle", KEYS)["state"] == stats.OK
 
 
+def test_an_answer_that_cannot_be_kept_is_noted_and_the_site_is_not_asked_over_and_over(noted, monkeypatch):
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+
+    def broken(*args):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(held, "_grow", broken)
+    assert look(held) == ["wigle", "wdgwars", "wardrift"]
+    assert "Keeping the stats from WiGLE" in noted.read_text() and "RuntimeError" in noted.read_text()
+    assert not any(held.busy(service) for service in stats.SERVICES)
+    clock.move(120)
+    assert look(held) == [] and sites.names() == ["wigle", "wdgwars", "wardrift"]
+
+
 def test_one_point_a_day_is_kept_and_says_how_the_main_number_grew():
     clock, sites = Clock(), Answers()
     held = make(clock, sites)
@@ -643,6 +684,13 @@ def test_a_sign_in_that_fails_changes_nothing_and_one_that_breaks_is_noted(tmp_p
     settle(held)
     assert (said[-1].state, said[-1].detail) == (stats.ERROR, "The sign-in could not be finished")
     assert "Wardrift sign-in" in noted.read_text() and held.signed_in() == "blackbeard" and not held.signing()
+
+    def deaf(answer):
+        raise RuntimeError("nobody listens")
+    monkeypatch.setattr(stats, "sign_in_wardrift", lambda *args: (refused, None))
+    held.sign_in("blackbeard", "word", deaf)
+    settle(held)
+    assert "nobody listens" in noted.read_text() and not held.signing()
 
 
 def test_signing_in_as_someone_else_drops_the_numbers_of_the_first_account(monkeypatch):

@@ -742,6 +742,64 @@ def test_every_color_of_the_pages_has_a_place_in_the_themes(device, tmp_path, mo
     assert colors - set(gfx.LIGHT) <= SAME_IN_EVERY_THEME, sorted(colors - set(gfx.LIGHT) - SAME_IN_EVERY_THEME)
 
 
+def pills(app, monkeypatch):
+    """Each pill the screen draws now, as (text, fill, height, radius)."""
+    found, pill = [], gfx.Canvas.pill
+
+    def record(canvas, x, y, text, f, fg, bg, **more):
+        found.append((text, bg, more.get("height"), more.get("radius")))
+        return pill(canvas, x, y, text, f, fg, bg, **more)
+    with monkeypatch.context() as patch:
+        patch.setattr(gfx.Canvas, "pill", record)
+        app.compose()
+    return found
+
+
+def test_the_mark_of_the_chosen_row_stands_out_from_its_row(tmp_path, monkeypatch):
+    app = linked(tmp_path, keys=None, signed_in=False)
+    opened(app)
+    assert [mark[:2] for mark in pills(app, monkeypatch)] == [
+        ("NO KEY", gfx.BG), ("NO KEY", gfx.SURFACE_2), ("SIGN IN", gfx.GOLD_DIM)]
+    press(app, "DOWN")
+    assert [mark[:2] for mark in pills(app, monkeypatch)] == [
+        ("NO KEY", gfx.SURFACE_2), ("NO KEY", gfx.BG), ("SIGN IN", gfx.GOLD_DIM)]
+    press(app, "DOWN")
+    assert [mark[:2] for mark in pills(app, monkeypatch)] == [
+        ("NO KEY", gfx.SURFACE_2), ("NO KEY", gfx.SURFACE_2), ("SIGN IN", gfx.GOLD_DIM)]
+
+
+def test_every_pillow_version_draws_the_marks_and_the_stats_icon_the_same(tmp_path, monkeypatch):
+    """The pictures in the docs are drawn once and compared on every Pillow version. Older versions round a pill
+    with half its height as the radius, and a shape on part of a pixel, a pixel differently."""
+    from PIL import Image, ImageDraw
+    from quartermaster.ui import icons
+    app = linked(tmp_path)
+    screen = opened(app)
+    grown(app)
+    shapes = []
+    for page in range(4):
+        screen.page = page
+        shapes += pills(app, monkeypatch)
+    app.stats.record("wigle", stats.Answer(stats.AUTH, "WiGLE did not accept the name and token"))
+    for page in (0, 1):
+        screen.page = page
+        shapes += pills(app, monkeypatch)
+    assert {text for text, _, _, _ in shapes} >= {"LIVE", "KEY REFUSED", "World #1,520 ▲12"}
+    assert {(height, radius) for _, _, height, radius in shapes} == {(13, 7)}
+
+    class Whole(ImageDraw.ImageDraw):
+        def rounded_rectangle(self, box, radius=0, **more):
+            assert all(isinstance(value, int) for value in tuple(box) + (radius,)), (box, radius)
+            return super().rounded_rectangle(box, radius=radius, **more)
+    for size in (10, 12, 18, 26):
+        mask = Image.new("L", (size * 4, size * 4), 0)
+        icons.podium(Whole(mask), size * 4)
+        left, top, right, bottom = mask.getbbox()
+        assert 0 <= left < right <= size * 4 and 0 <= top < bottom <= size * 4
+        bars = [bool(mask.getpixel((x, bottom - 2))) for x in range(size * 4)]
+        assert sum(1 for before, after in zip([False] + bars, bars) if after and not before) == 3
+
+
 def test_the_logo_of_a_site_is_drawn_once_it_is_there_and_a_lettered_badge_until_then(device, tmp_path, drawn):
     from PIL import Image
     app = linked(tmp_path)

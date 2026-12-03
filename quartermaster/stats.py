@@ -73,8 +73,10 @@ def _number(value):
         return None
     if isinstance(value, float):
         value = int(value) if math.isfinite(value) else None
-    elif isinstance(value, str) and len(value) < 20 and value.strip().lstrip("-").isdigit():
-        value = int(value.strip())
+    elif isinstance(value, str):
+        text = value.strip()
+        digits = text[1:] if text.startswith("-") else text
+        value = int(text) if digits.isascii() and digits.isdigit() and len(digits) < 19 else None
     return value if isinstance(value, int) and abs(value) < LARGEST else None
 
 
@@ -92,10 +94,18 @@ def _text(value, limit=40):
     return ""
 
 
+def _date(when):
+    """The day of a time as 2019-05-04, or "" for a time this system cannot tell."""
+    try:
+        return time.strftime("%Y-%m-%d", time.localtime(when))
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
 def _day(value):
     """'2019-05-04 ...' or a time stamp, as 2019-05-04."""
     if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 1e14:
-        return time.strftime("%Y-%m-%d", time.localtime(value / 1000 if value > 1e11 else value))
+        return _date(value / 1000 if value > 1e11 else value)
     text = _text(value, 64)
     return text[:10] if len(text) >= 10 and text[4] == "-" and text[7] == "-" and text[:4].isdigit() else ""
 
@@ -529,7 +539,10 @@ class Stats:
         except Exception:
             faults.note("Stats from %s" % NAMES[service])
             answer = Answer(ERROR, UNREADABLE % NAMES[service])
-        self.record(service, answer, token)
+        try:
+            self.record(service, answer, token)
+        except Exception:
+            faults.note("Keeping the stats from %s" % NAMES[service])
 
     def record(self, service, answer, token=None, key=None):
         """Keep an answer, with the mark of the key it was asked with. One whose question was replaced or given up
@@ -542,11 +555,13 @@ class Stats:
             if held is not None and key is None:
                 key = held[2]
             self._asks.pop(service, None)
+            self._next[service] = mono + (answer.wait or (EVERY[service] if answer.reached else RETRY))
             entry = dict(self.data["services"].get(service) or {})
             entry.update(state=answer.state, detail=answer.detail, checked=now,
                          wait_until=now + answer.wait if answer.wait else 0)
             if key is not None:
                 entry["key"] = key
+            self.data["services"][service] = entry
             if answer.state == OK and isinstance(answer.data, dict):
                 if entry.get("owner", "") != entry.get("key", ""):
                     self.data["history"].pop(service, None)
@@ -554,8 +569,6 @@ class Stats:
                 self._grow(service, entry["numbers"].get(HEADLINE[service]), now)
             elif answer.state == SIGN_IN:
                 self.data["wardrift_session"] = {"username": self.data["wardrift_session"].get("username", "")}
-            self.data["services"][service] = entry
-            self._next[service] = mono + (answer.wait or (EVERY[service] if answer.reached else RETRY))
             self._save()
         if answer.reached:
             self.logos.want()
@@ -567,8 +580,7 @@ class Stats:
         if value is None:
             return
         points = [p for p in _points(self.data["history"].get(service, [])) if p[0] <= now]
-        day = time.strftime("%Y-%m-%d", time.localtime(now))
-        if points and time.strftime("%Y-%m-%d", time.localtime(points[-1][0])) == day:
+        if points and _date(points[-1][0]) == _date(now):
             points[-1] = [now, value]
         else:
             points.append([now, value])
@@ -583,27 +595,34 @@ class Stats:
         def work():
             try:
                 answer, session = sign_in_wardrift(username, password, self.endpoints["wardrift"])
+                if session:
+                    self._keep(session)
             except Exception:
                 faults.note("Wardrift sign-in")
                 answer, session = Answer(ERROR, "The sign-in could not be finished"), None
-            if session:
-                with self._lock:
-                    entry = self.data["services"].get("wardrift")
-                    if entry and entry.get("owner", "") != mark("wardrift", {}, session):
-                        self.data["services"].pop("wardrift")
-                        self.data["history"].pop("wardrift", None)
-                    elif entry:
-                        entry["wait_until"] = 0
-                    self.data["wardrift_session"] = session
-                    self._asks.pop("wardrift", None)
-                    self._asked.pop("wardrift", None)
-                    self._save()
             self._signing = None
-            if session:
-                self.refresh({}, manual=True, services=("wardrift",))
-            self.on_change()
-            done(answer)
+            try:
+                if session:
+                    self.refresh({}, manual=True, services=("wardrift",))
+                self.on_change()
+                done(answer)
+            except Exception:
+                faults.note("Wardrift sign-in")
         threading.Thread(target=work, daemon=True, name="stats-signin").start()
+
+    def _keep(self, session):
+        """Keep a new Wardrift session. The numbers of another account go, and a wait the site asked for ends."""
+        with self._lock:
+            entry = self.data["services"].get("wardrift")
+            if entry and entry.get("owner", "") != mark("wardrift", {}, session):
+                self.data["services"].pop("wardrift")
+                self.data["history"].pop("wardrift", None)
+            elif entry:
+                entry["wait_until"] = 0
+            self.data["wardrift_session"] = session
+            self._asks.pop("wardrift", None)
+            self._asked.pop("wardrift", None)
+            self._save()
 
     def sign_out(self):
         with self._lock:
