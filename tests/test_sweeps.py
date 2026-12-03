@@ -337,10 +337,10 @@ class Direct:
     """An adapter whose sweeps the app starts itself: each scan gives the text the test set."""
 
     def __init__(self):
-        self.now, self.text = [50.0], ""
+        self.now, self.text, self.step = [50.0], "", 3.0
 
     def runner(self, args, **_):
-        self.now[0] += 3.0
+        self.now[0] += self.step
         return Result(0, self.text)
 
 
@@ -362,6 +362,73 @@ def test_what_was_heard_between_two_sweeps_is_kept_and_what_was_handed_on_before
     assert [net["lag"] for net in found] == [9.0, 14.4, 0.2]
     radio.text = block("07", 4400) + block("08", 4600)
     assert names(held.scan()) == ["07"], "with no pause it is the sweep and a second and a half, as it was"
+
+
+def stamped(name, ago, stamp, freq=5180, ssid="n"):
+    """A network as iw 6.9 prints it: the kernel's stamp of the last frame heard, and its age."""
+    return ("BSS aa:bb:cc:dd:ee:%s(on wlan1)\n\tlast seen: %s [boottime]\n\tTSF: 0 usec (0d, 00:00:00)\n\tfreq: %d\n"
+            "\tsignal: -70.00 dBm\n\tlast seen: %d ms ago\n\tSSID: %s\n" % (name, stamp, freq, ago, ssid))
+
+
+def direct(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    radio = Direct()
+    return radio, wifi.AdapterScanner({"interface": IFACE}, runner=radio.runner, clock=lambda: radio.now[0])
+
+
+def test_a_hearing_is_handed_on_once_and_the_next_hearing_of_the_same_network_again(monkeypatch):
+    radio, held = direct(monkeypatch)
+    radio.text = stamped("01", 100, "812.400s") + stamped("02", 1200, "811.300s")
+    found = held.scan()
+    assert names(found) == ["01", "02"] and all("stamp" not in net for net in found)
+    radio.text = stamped("01", 3100, "812.400s") + stamped("02", 200, "814.300s") + stamped("03", 4400, "810.100s")
+    assert names(held.scan()) == ["02", "03"], "01 was not heard again; 03 was heard after the read before"
+    radio.text = stamped("02", 3200, "814.300s") + stamped("03", 100, "817.400s")
+    assert names(held.scan()) == ["03"]
+
+
+def test_a_network_heard_again_with_the_same_stamp_on_another_band_or_by_another_name_is_new(monkeypatch):
+    radio, held = direct(monkeypatch)
+    radio.text = stamped("01", 100, "812.400s")
+    held.scan()
+    radio.text = (stamped("01", 3100, "812.400s") + stamped("01", 3100, "812.400s", freq=2437)
+                  + stamped("01", 3100, "812.400s", ssid="guest"))
+    assert [(net["frequency"], net["ssid"]) for net in held.scan()] == [(2437, "n"), (5180, "guest")]
+
+
+def test_a_hearing_left_out_once_is_left_out_while_it_is_still_new_enough_to_be_read(monkeypatch):
+    radio, held = direct(monkeypatch)
+    radio.step = 0.5
+    radio.text = stamped("01", 100, "812.400s")
+    assert names(held.scan()) == ["01"]
+    radio.text = stamped("01", 600, "812.400s")
+    assert names(held.scan()) == []
+    radio.text = stamped("01", 1100, "812.400s")
+    assert names(held.scan()) == [], "three reads within a second and a half all see the same hearing"
+
+
+def test_without_the_stamps_of_an_older_iw_what_is_new_enough_is_handed_on_as_before(monkeypatch):
+    radio, held = direct(monkeypatch)
+    radio.text = block("01", 100)
+    held.scan()
+    radio.text = block("01", 3100)
+    assert names(held.scan()) == ["01"]
+
+
+def test_a_failed_read_keeps_what_was_handed_on(monkeypatch):
+    radio, held = direct(monkeypatch)
+    radio.text = stamped("01", 100, "812.400s")
+    held.scan()
+    good = radio.runner
+    held.runner = lambda args, **more: Result(1, b"", b"command failed: Network is down (-100)")
+    held.direct = False
+    monkeypatch.setattr(held, "sleep", lambda seconds: radio.now.__setitem__(0, radio.now[0] + seconds))
+    with pytest.raises(wifi.ScanUnavailable):
+        held.scan()
+    held.runner, held.direct = good, True
+    radio.now[0] -= 2.0
+    radio.text = stamped("01", 1600, "812.400s")
+    assert names(held.scan()) == []
 
 
 def test_after_a_long_gap_only_the_last_25_seconds_are_kept(monkeypatch):

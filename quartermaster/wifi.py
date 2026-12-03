@@ -265,7 +265,7 @@ def parse_iw_scan(text):
             if match:
                 current = {"bssid": match.group(1).upper(), "ssid": "", "rssi": None, "channel": None,
                            "frequency": None, "privacy": False, "ibss": False, "wps": False, "wpa": None,
-                           "rsn": None, "last_seen_ms": None, "hidden": False}
+                           "rsn": None, "last_seen_ms": None, "hidden": False, "stamp": None}
                 networks.append(current)
                 block = None
                 continue
@@ -300,6 +300,8 @@ def parse_iw_scan(text):
             match = re.search(r"\b([0-9]{1,12}) ms ago", stripped)
             if match:
                 current["last_seen_ms"] = int(match.group(1))
+            elif stripped.endswith("s [boottime]"):
+                current["stamp"] = stripped[10:-12].strip()
         elif stripped.startswith("SSID:"):
             ssid = _unescape(line.split("SSID:", 1)[1].strip())
             if ssid.strip("\x00") == "":
@@ -329,7 +331,9 @@ def parse_iw_scan(text):
 
 
 class AdapterScanner:
-    """Scans one interface. `scan()` returns what was heard in this sweep and since the sweep before it."""
+    """Scans one interface. `scan()` returns what was heard in this sweep and since the sweep before it. The kernel
+    stamps each network with the moment its last frame was heard, so a network whose stamp has not changed since it
+    was handed on is not handed on again."""
 
     def __init__(self, adapter, runner=subprocess.run, clock=time.monotonic):
         self.adapter = adapter
@@ -349,6 +353,7 @@ class AdapterScanner:
         self.event_poll = EVENT_POLL
         self.blind = 0              # sweeps in a row that the events did not tell of: from two on, poll instead
         self._read_at = None
+        self._handed = {}
 
     def _run(self, args, timeout=20, text=True):
         if not text:
@@ -383,12 +388,21 @@ class AdapterScanner:
         before, self._read_at = self._read_at, read
         kept = elapsed if before is None else max(elapsed, min(read - before, KEPT))
         limit = int(kept * 1000) + 1500
-        networks = [n for n in parse_iw_scan(text)
-                    if n["rssi"] is not None and (n["last_seen_ms"] is None or n["last_seen_ms"] <= limit)]
-        for net in networks:
+        handed, self._handed = self._handed, {}
+        networks = []
+        for net in parse_iw_scan(text):
+            stamp = net.pop("stamp")
+            if net["rssi"] is None or (net["last_seen_ms"] is not None and net["last_seen_ms"] > limit):
+                continue
+            if stamp is not None:
+                key = (net["bssid"], net["ssid"], net["frequency"])
+                self._handed[key] = stamp
+                if handed.get(key) == stamp:
+                    continue
             net["interface"] = self.interface
             if net["last_seen_ms"] is not None:
                 net["lag"] = net["last_seen_ms"] / 1000.0
+            networks.append(net)
         return networks
 
     def _helper_sweep(self, helper):
