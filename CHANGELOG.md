@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.16
+## 1.4.17
 
 - **Stats.** A new **Stats** tile on the menu, with the key **T**, shows your own numbers and ranks on WiGLE, WDGWars and Wardrift. The first page has all three sites, each with its main number and how much it grew this week. **Z** and **C**, or the left and right arrows, go through one full page per site: its logo, who you are there, the main number, your ranks, the bar that matters most on that site and six more numbers. **R** asks the sites again. Without internet, the last numbers stay on the screen with how old they are. See [Stats](docs/guide/stats.md).
 - WiGLE and WDGWars answer with the keys you already use for uploads. Wardrift's upload key cannot read stats, so the Wardrift page asks you to sign in once with your Wardrift account. Only the sign-in is kept on the device, never the password. **D** on the Wardrift page signs out and erases it. When Wardrift ends the sign-in, the page says so, and **D** erases the name and the numbers that are left. After a wrong password, your name is still in its box.
