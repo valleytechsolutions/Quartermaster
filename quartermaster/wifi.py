@@ -464,9 +464,11 @@ class AdapterScanner:
         deadline = started + self.sweep_timeout
         rest = 0.0 if sweeping else events.ready_in(self.interface)
         while rest and self.clock() + rest < deadline:
-            self.sleep(rest)
+            self.sleep(min(rest, self.event_poll))
             if self.halt.is_set():
                 return b""
+            if not events.alive():
+                return None
             starts, ends, sweeping = events.look(self.interface)
             rest = 0.0 if sweeping else events.ready_in(self.interface)
         asked = None if sweeping else self.clock()

@@ -299,13 +299,29 @@ def test_a_sweep_that_starts_by_itself_while_the_request_waits_is_read_and_not_a
     assert radio.now[0] == pytest.approx(102.2, abs=0.11) and radio.lost == 0
 
 
-def test_a_sweep_that_starts_and_ends_by_itself_while_the_request_waits_makes_it_wait_again(radio):
+def test_a_sweep_that_starts_and_ends_by_itself_while_the_request_waits_is_read_at_its_end(radio):
     radio.sweep, radio.hears, radio.parks = 0.68, ((0.3, "01"), (0.6, "03")), True
     held = scanner(radio)
     held.scan()
     radio.begin(101.0, lasts=0.5)
+    assert "01" in names(held.scan()) and radio.asked == [100.0]
+    assert radio.now[0] == pytest.approx(101.6, abs=0.11), "read at its end, not after a sweep of our own"
     held.scan()
     assert radio.asked[1] == pytest.approx(102.6, abs=0.11) and radio.parked == 0 and radio.lost == 0
+
+
+def test_events_that_stop_during_the_wait_before_a_request_send_the_sweep_back_to_polling(radio):
+    radio.sweep, radio.hears = 0.68, ((0.3, "01"), (0.6, "03"))
+    held = scanner(radio)
+    held.scan()
+
+    def sleep(seconds):
+        radio.listening = False
+        radio.sleep(seconds)
+    held.sleep = sleep
+    held.scan()
+    assert len(radio.asked) == 2 and radio.asked[1] == pytest.approx(101.0, abs=0.11)
+    assert held.method == "nm+iw" and held.blind == 0
 
 
 def test_the_wait_before_a_request_ends_at_the_limit_of_a_sweep(radio):
