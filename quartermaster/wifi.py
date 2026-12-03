@@ -30,6 +30,7 @@ _EVENT = re.compile(r"(?:\d+\.\d+: )?(\S+) \(phy #\d+\): scan (started|finished|
 EVENT_POLL = 0.1
 ASK_AGAIN = 4.0
 HOLD_OFF = 1.6
+HANDOVER = 2.0
 LONGEST_SWEEP = 30.0
 KEPT = 25.0
 EVENTS_RETRY = 30.0
@@ -350,6 +351,7 @@ class AdapterScanner:
         self.poll_seconds = 1.0
         self.sweep_timeout = 12.0
         self.events = None          # the kernel's scan events, when the fleet listens to them
+        self.handover = None        # takes what a long sweep has heard so far, when the fleet gives one
         self.event_poll = EVENT_POLL
         self.blind = 0              # sweeps in a row that the events did not tell of: from two on, poll instead
         self._read_at = None
@@ -382,11 +384,18 @@ class AdapterScanner:
             text = self._managed_sweep(started)
             self.method = "nm+iw"
         read = self.clock()
-        elapsed = read - started
         self.sweeps += 1
-        self.last_sweep_seconds = elapsed
+        self.last_sweep_seconds = read - started
+        return self._networks(text, read, started)
+
+    def _networks(self, text, read, started):
+        """What a read holds that was heard since the read before, up to 25 seconds back, or since this scan began
+        when that is longer, and a second and a half more."""
         before, self._read_at = self._read_at, read
-        kept = elapsed if before is None else max(elapsed, min(read - before, KEPT))
+        if before is None:
+            kept = read - started
+        else:
+            kept = max(read - max(started, before), min(read - before, KEPT))
         limit = int(kept * 1000) + 1500
         handed, self._handed = self._handed, {}
         networks = []
@@ -477,12 +486,22 @@ class AdapterScanner:
             if asked is not None and began == starts and now - again >= ASK_AGAIN:
                 self._ask()
                 again = now
+            elif self.handover is not None and (asked is None or began != starts) and \
+                    now - max(started, self._read_at or started) >= HANDOVER:
+                self._hand_over(started)
         raw = self._dump()
         if asked is None and over == ends:
             events.forget(self.interface)
         unseen = asked is not None and (began, over) == (starts, ends) and self._heard_since(raw, asked)
         self.blind = self.blind + 1 if unseen else 0
         return raw
+
+    def _hand_over(self, started):
+        """Hand on what a sweep that goes on has heard so far, so that a long sweep over three bands reaches the
+        screen and the alerts every two seconds, as it did when the results were polled."""
+        networks = self._networks(self._text(self._dump()), self.clock(), started)
+        if networks and not self.halt.is_set():
+            self.handover(networks)
 
     def _heard_since(self, raw, asked):
         """Whether the results hold a network heard well after a moment. The network the adapter is connected to
@@ -558,12 +577,26 @@ class WifiFleet:
                 scanner = self.scanner_class(adapter)
                 if hasattr(scanner, "events"):
                     scanner.events = self.events
-                self.running[name] = (scanner, getattr(scanner, "halt", None) or threading.Event(), self._delay(adapter))
+                gone = getattr(scanner, "halt", None) or threading.Event()
+                if hasattr(scanner, "handover"):
+                    scanner.handover = self._handing(scanner, gone)
+                self.running[name] = (scanner, gone, self._delay(adapter))
                 if name not in self._workers:
                     thread = threading.Thread(target=self._worker, args=(name,), daemon=True, name="wifi-" + name)
                     self._workers[name] = thread
                     thread.start()
             self._began = True
+
+    def _handing(self, scanner, gone):
+        """Where a scanner hands on what a long sweep has heard so far: the sink, while the adapter is still here."""
+        def hand_over(networks):
+            if gone.is_set():
+                return
+            try:
+                self.sink(networks, scanner.adapter)
+            except Exception:
+                faults.note("Wi-Fi scan on %s" % scanner.interface)
+        return hand_over
 
     @staticmethod
     def _radio_id(adapter):

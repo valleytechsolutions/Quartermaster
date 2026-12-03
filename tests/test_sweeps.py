@@ -29,7 +29,7 @@ class Radio:
         self.sweep, self.hears, self.delay = sweep, hears, delay
         self.sweeps, self.asked, self.dumps, self.lost = [], [], [], 0
         self.parks, self.parked = False, 0
-        self.deaf = self.silent = False
+        self.deaf = self.silent = self.stamps = False
         self.listening = True
         self.linked = self.forgot = None
 
@@ -70,8 +70,9 @@ class Radio:
 
     def dump(self):
         self.dumps.append(self.now[0])
-        blocks = ["BSS aa:bb:cc:dd:ee:%s(on %s)\n\tlast seen: %d ms ago\n\tfreq: 2437\n\tsignal: -61.00 dBm\n"
-                  "\tSSID: net%s\n" % (name, IFACE, round((self.now[0] - at) * 1000), name)
+        blocks = ["BSS aa:bb:cc:dd:ee:%s(on %s)\n%s\tlast seen: %d ms ago\n\tfreq: 2437\n\tsignal: -61.00 dBm\n"
+                  "\tSSID: net%s\n" % (name, IFACE, "\tlast seen: %.3fs [boottime]\n" % at if self.stamps else "",
+                                       round((self.now[0] - at) * 1000), name)
                   for name, at in sorted(self.heard().items())]
         if self.linked:
             blocks.append("BSS aa:bb:cc:dd:ee:%s(on %s) -- associated\n\tlast seen: 12 ms ago\n\tfreq: 2412\n"
@@ -322,6 +323,64 @@ def test_stopping_ends_the_wait_before_a_request_at_once(radio):
     held.scan()
     held.halt.set()
     assert held.scan() == [] and radio.asked == [100.0] and len(radio.dumps) == 1
+
+
+def handing(radio, held):
+    handed = []
+    held.handover = lambda found: handed.append((round(radio.now[0], 1), names(found)))
+    return handed
+
+
+@pytest.mark.parametrize("stamps, expected", [
+    (True, [(102.0, ["01"]), (104.0, ["02"])]),
+    (False, [(102.0, ["01"]), (104.0, ["01", "02"]), (106.0, ["02"])])])
+def test_a_long_sweep_hands_on_what_it_heard_every_two_seconds_and_is_still_one_sweep(radio, stamps, expected):
+    """Without the stamps, which an older iw may not print, what was heard in the second and a half before a read
+    comes again in the next one, as it always did."""
+    radio.sweep, radio.hears, radio.stamps = 10.0, ((0.5, "01"), (3.0, "02"), (9.9, "03")), stamps
+    held = scanner(radio)
+    handed = handing(radio, held)
+    assert names(held.scan()) == ["03"] and wifi.HANDOVER == 2.0
+    assert handed == expected
+    assert [round(at, 1) for at in radio.dumps] == [102.0, 104.0, 106.0, 108.0, 110.0, 110.2]
+    assert held.sweeps == 1 and held.last_sweep_seconds == pytest.approx(10.2, abs=0.11)
+    assert radio.asked == [100.0] and radio.lost == 0
+
+
+def test_a_sweep_shorter_than_two_seconds_is_read_once_at_its_end(radio):
+    radio.sweep, radio.hears = 1.5, ((0.5, "01"), (1.2, "03"))
+    held = scanner(radio)
+    handed = handing(radio, held)
+    assert names(held.scan()) == ["01", "03"] and handed == [] and len(radio.dumps) == 1
+
+
+def test_nothing_is_read_while_a_request_has_started_no_sweep(radio):
+    radio.deaf = True
+    held = scanner(radio)
+    handed = handing(radio, held)
+    held.scan()
+    assert handed == [] and len(radio.dumps) == 1
+
+
+def test_a_sweep_that_was_under_way_is_read_every_two_seconds_too(radio):
+    radio.stamps = True
+    radio.begin(97.0, lasts=8.0)
+    held = scanner(radio)
+    handed = handing(radio, held)
+    assert held.scan() == [] and handed == [(102.0, ["03"])] and radio.asked == []
+
+
+def test_what_is_read_in_the_middle_of_a_sweep_is_not_handed_on_once_the_scanner_is_stopped(radio):
+    radio.sweep, radio.hears = 10.0, ((0.5, "01"), (3.0, "02"))
+    held = scanner(radio)
+    handed = handing(radio, held)
+    real = held._dump
+
+    def dump():
+        held.halt.set()
+        return real()
+    held._dump = dump
+    assert held.scan() == [] and handed == []
 
 
 def test_a_dump_that_fails_says_so_as_before(radio):
@@ -629,6 +688,34 @@ def test_a_child_that_will_not_end_is_killed():
 def test_no_test_listens_to_the_kernel_of_the_machine_it_runs_on():
     events = wifi.ScanEvents()
     assert not events.start() and not events.alive() and not readers()
+
+
+def test_a_fleet_takes_what_a_long_sweep_hands_on_until_the_adapter_is_gone(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    noted, sunk, ready = [], [], threading.Event()
+    monkeypatch.setattr(wifi.faults, "note", noted.append)
+
+    class Scanner(wifi.AdapterScanner):
+        def __init__(self, adapter):
+            super().__init__(adapter, runner=lambda args, **more: Result(0, b""))
+
+        def scan(self):
+            self.handover([{"bssid": "02:00:00:00:00:01"}])
+            self.handover([{"bssid": "02:00:00:00:00:02"}])
+            ready.set()
+            self.halt.wait(5)
+            self.handover([{"bssid": "02:00:00:00:00:03"}])
+            return []
+
+    def sink(found, adapter):
+        sunk.append((found[0]["bssid"][-2:], adapter["interface"]))
+        if len(sunk) == 1:
+            raise ValueError("a sink that fails once")
+    fleet = wifi.WifiFleet([{"interface": "wlan1"}], sink, scanner=Scanner)
+    fleet.start()
+    assert ready.wait(5)
+    fleet.stop()
+    assert sunk == [("01", "wlan1"), ("02", "wlan1")] and noted == ["Wi-Fi scan on wlan1"]
 
 
 def test_a_fleet_hands_its_events_to_each_scanner_and_stops_them_with_itself(monkeypatch):

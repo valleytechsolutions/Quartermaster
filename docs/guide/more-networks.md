@@ -27,6 +27,7 @@ For 6 GHz you need a Wi-Fi 6E adapter (MT7921AU or MT7925U). See [Wi-Fi adapters
 A sweep is one pass of an adapter over every channel it has. How long a sweep takes is up to the adapter and its bands, and no setting makes a radio sweep faster. What Quartermaster does is lose no time between sweeps:
 
 - **The next sweep starts at once.** Linux tells Quartermaster the moment an adapter has finished a sweep. Quartermaster reads the results right then and asks for the next sweep. NetworkManager takes that request only from 1.5 seconds after the last sweep began, and asked any sooner it can hold the request back for seconds. So after a very short sweep, like the 0.7 seconds of the built-in Wi-Fi on 2.4 GHz, Quartermaster asks 1.6 seconds after the last sweep began.
+- **Long sweeps are read as they go.** A sweep over three bands can take several seconds. Every 2 seconds Quartermaster reads what the adapter has heard so far, so a network reaches the screen and the alerts within about 2 seconds of being heard.
 - **Nothing heard in between is lost.** Everything an adapter heard since its results were last read goes into the log, up to 25 seconds back, each network at the place where it was heard.
 - **It falls back by itself.** Where Quartermaster cannot hear from Linux when a sweep ends, it reads the results once a second until no new ones arrive, as older versions always did.
 
