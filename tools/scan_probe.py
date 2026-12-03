@@ -39,10 +39,11 @@ FREQ = re.compile(rb"\n\tfreq: ([0-9]{4,5})")
 NM, NM_PATH = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"
 WPAS, WPAS_PATH = "fi.w1.wpa_supplicant1", "/fi/w1/wpa_supplicant1"
 POLL, LIMIT = 1.0, 12.0
-TROUBLE = re.compile(r"under-?voltage|usb disconnect|descriptor read|vendor request failed|reset \S+ usb device", re.I)
+TROUBLE = re.compile(r"under-?voltage|usb disconnect|descriptor read|vendor request\b[^\n]*?\bfailed|"
+                     r"reset \S+ usb device", re.I)
 RADIO = re.compile(r"message [0-9a-f]+ \(seq \d+\) timeout|timed out waiting for pending tx|chip reset failed|"
-                   r"brcmf_\w+: (?:scan error|scan abort failed|scanning (?:already|being aborted|suppressed)|timer expired)",
-                   re.I)
+                   r"driver own failed|hardware init failed|brcmf_\w+: (?:scan error|scan abort failed|"
+                   r"scanning (?:already|being aborted|suppressed)|timer expired)", re.I)
 
 
 def run(args, timeout=20, text=True):
