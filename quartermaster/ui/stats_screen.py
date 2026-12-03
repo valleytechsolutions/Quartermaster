@@ -426,9 +426,14 @@ class StatsPages(Screen):
         elif any(app.stats.busy(service) for service in linked):
             words = "Already reading"
         else:
-            wait = min(app.stats.wait(service, saved) for service in linked)
-            words = "Try again in %d min" % ((wait + 59) // 60) if wait > 90 else "Just asked. Try again in %s" % (
-                "a minute" if wait > stats.OFFLINE_GAP else "a moment")
+            wait, service = min((app.stats.wait(service, saved), service) for service in linked)
+            when = "a minute" if wait > stats.OFFLINE_GAP else "a moment"
+            if wait > 90:
+                words = "Try again in %d min" % ((wait + 59) // 60)
+            elif app.stats.lately(service):
+                words = "Just asked. Try again in %s" % when
+            else:
+                words = "Try again in %s" % when
         app.toast(words, AMBER)
 
     def handle(self, key, app):
@@ -671,8 +676,8 @@ class StatsPages(Screen):
         badge(c, app, service, 4, y, side)
         x, top = 4 + side + (8 if ui.large else 5), y + side + (6 if ui.large else 4)
         action = self.action(app, view)
-        foot = "↔ site" + (" · OK %s" % action[0].lower() if action else " · K3 actions" if self.more(app, view)
-                           else "")
+        foot = "↔ site" + (" · OK %s" % action[0].lower() if action else "") + (
+            " · K3 actions" if self.more(app, view) else "")
         visible = max(1, (ui.bottom - top) // step)
         if not n:
             title, words, tint = plain(view, app)
@@ -684,7 +689,7 @@ class StatsPages(Screen):
             ui.paragraph(c, words, top, tint, face=ui.small, offset=self.top)
             if self.bar(c, size - 1, top, visible * step, self.top, visible, count):
                 foot = foot.replace("↔ site", "↔ site · ↕", 1)
-            return foot
+            return self.snug_foot(c, ui, foot)
         value, room = n.get(stats.HEADLINE[service]), size - x - 4
         shown = fmt(value)
         face = next((font("display", height) for height in ((30, 26, 22) if ui.large else (17, 15))
@@ -743,4 +748,13 @@ class StatsPages(Screen):
                 c.text((5, top), name, ui.small, MUTED)
                 c.text_right(size - 6, top, text, ui.small, tint)
             top += step
-        return foot
+        return self.snug_foot(c, ui, foot)
+
+    @staticmethod
+    def snug_foot(c, ui, foot):
+        """The footer of a page, without the word site, and then without the word actions, when it is too long."""
+        bare = foot.replace("↔ site", "↔", 1)
+        for short in (foot, bare, bare.replace(" actions", "")):
+            if c.text_width(short, ui.small) <= ui.size - 6:
+                return short
+        return short
