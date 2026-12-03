@@ -365,7 +365,7 @@ class StatsPages(Screen):
         if view["ready"]:
             hints.append(("R", "Refresh"))
         if self.service == "wardrift" and app.stats.kept():
-            hints.append(("D", "Sign out" if app.stats.signed_in() else "Erase"))
+            hints.append(("D", "Sign out") if app.stats.signed_in() else ("D", "Erase"))
         return hints + [("Esc", "Back")]
 
     def open_keys(self, app, service):
