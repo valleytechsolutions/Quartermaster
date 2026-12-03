@@ -683,3 +683,24 @@ def test_a_long_scan_never_holds_up_other_requests(radios, monkeypatch):
     finally:
         client.close()
     thread.join(timeout=5)
+
+
+def test_a_helper_whose_file_was_replaced_ends_as_soon_as_no_app_is_connected(radios, tmp_path):
+    own = tmp_path / "radiod.py"
+    own.write_text("old")
+    helper = radiod.Helper(radios.system())
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+    listener.bind(str(tmp_path / "radio.sock"))
+    listener.listen(2)
+    thread = threading.Thread(target=helper.serve, args=(listener,), kwargs={"own": str(own)}, daemon=True)
+    try:
+        thread.start()
+        time.sleep(1.5)
+        assert thread.is_alive()
+        fresh = tmp_path / "radiod.py.dpkg-new"
+        fresh.write_text("new copy")
+        os.replace(fresh, own)
+        thread.join(5)
+        assert not thread.is_alive()
+    finally:
+        listener.close()

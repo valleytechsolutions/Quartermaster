@@ -1887,12 +1887,14 @@ class Helper:
             self.close_session(session)
             conn.close()
 
-    def serve(self, listener):
+    def serve(self, listener, own=__file__):
         listener.settimeout(1.0)
         threads = []
+        installed = _stamp(own)
         while True:
             threads = [t for t in threads if t.is_alive()]
-            if not threads and time.monotonic() - self.last_client > IDLE_EXIT and not self.resetting():
+            if not threads and not self.resetting() and (time.monotonic() - self.last_client > IDLE_EXIT or
+                                                          _stamp(own) != installed):
                 return
             try:
                 conn, _ = listener.accept()
@@ -1902,6 +1904,14 @@ class Helper:
             thread = threading.Thread(target=self.serve_connection, args=(conn,), daemon=True)
             thread.start()
             threads.append(thread)
+
+
+def _stamp(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_size
 
 
 def _quiet_send(conn, data):
