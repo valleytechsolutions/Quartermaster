@@ -207,7 +207,7 @@ class SquareUI:
         y += self.row + 4
         if self.mode != "type":
             self.paragraph(c, screen.hint or "Use K3 to enter text.", y, MUTED, face=self.small)
-            return "OK save · K3 keyboard"
+            return "OK %s · K3 keyboard" % screen.ok.lower()
         chars = self.characters()
         first = self.cell // 32 * 32
         step = max(12, (self.bottom - y) // 4)

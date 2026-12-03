@@ -582,6 +582,21 @@ def test_with_no_internet_a_site_is_asked_again_after_a_minute_and_the_saved_num
     assert held.logos.wanted == 3, "a logo is looked for only after a site has answered"
 
 
+def test_a_site_whose_key_is_removed_while_it_is_asked_says_no_key_and_not_that_it_is_busy():
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    sites.open.clear()
+    assert held.refresh(KEYS) == list(stats.SERVICES)
+    assert held.view("wigle", KEYS)["busy"]
+    without = {name: value for name, value in KEYS.items() if name not in accounts.SERVICES["wigle"]}
+    view = held.view("wigle", without)
+    assert (view["ready"], view["state"], view["busy"]) == (False, stats.NO_KEY, False)
+    assert held.view("wdgwars", without)["busy"] and held.view("wardrift", without)["busy"]
+    sites.open.set()
+    settle(held)
+    assert held.view("wigle", without)["state"] == stats.NO_KEY and not held.view("wigle", without)["numbers"]
+
+
 def test_refresh_by_hand_asks_again_a_moment_after_a_try_that_never_left_the_device():
     clock, sites = Clock(), Answers()
     held = make(clock, sites)

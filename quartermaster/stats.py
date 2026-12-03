@@ -739,7 +739,7 @@ class Stats:
             state = SIGN_IN if service == "wardrift" else NO_KEY
         numbers = entry.get("numbers") if same and entry.get("owner", "") == whose and state != AUTH else None
         return {"service": service, "name": NAMES[service], "ready": ready, "state": state,
-                "busy": self.busy(service) or (service == "wardrift" and self.signing()),
+                "busy": (ready and self.busy(service)) or (service == "wardrift" and self.signing()),
                 "detail": entry.get("detail", "") if same or ended else "", "numbers": numbers or {},
                 "time": entry.get("time", 0) if numbers else 0,
                 "growth": growth(points, self.clock()) if numbers else None,

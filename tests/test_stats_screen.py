@@ -1067,15 +1067,21 @@ def test_the_real_app_keeps_its_stats_beside_the_keys(tmp_path):
     assert looked == [] and not (tmp_path / "logos").exists(), "no logo is looked for before a site has sent stats"
 
 
-def test_each_box_of_the_wardrift_sign_in_says_what_ok_does(tmp_path):
+def test_each_box_of_the_wardrift_sign_in_says_what_ok_does(device, tmp_path, drawn):
     app = linked(tmp_path, signed_in=False)
     opened(app, 3)
     press(app, "ENTER")
     assert app.screen.title == "Wardrift username" and app.screen.hints(app)[0] == ("OK", "Next")
+    lines = said(app, drawn)
+    assert device == "cardputer" or ("OK next · K3 keyboard" in lines and "OK save · K3 keyboard" not in lines)
     app.screen.value = "blackbeard"
     app.screen.handle(Key("ENTER"), app)
     assert app.screen.title == "Wardrift password" and app.screen.hints(app)[0] == ("OK", "Sign in")
+    lines = said(app, drawn)
+    assert device == "cardputer" or ("OK sign in · K3 keyboard" in lines and "OK save · K3 keyboard" not in lines)
     assert screens.TextInput("Node name", None).hints(app)[0] == ("OK", "Save"), "every other box saves"
+    app.push(screens.TextInput("Node name", None))
+    assert device == "cardputer" or "OK save · K3 keyboard" in said(app, drawn)
 
 
 def test_refresh_during_a_sign_in_says_that_it_is_signing_in(tmp_path, monkeypatch):
