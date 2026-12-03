@@ -759,6 +759,15 @@ def wait_gone(*pids, seconds=5):
     return all(gone(pid) for pid in pids)
 
 
+def clear(*pids):
+    for pid in pids:
+        if not gone(pid):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
 @pytest.mark.parametrize("name", ["rtl_adsb", "readsb"])
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
 def test_quartermaster_closing_without_a_stop_ends_the_decoder_and_all_it_started(tmp_path, name):
@@ -767,9 +776,7 @@ def test_quartermaster_closing_without_a_stop_ends_the_decoder_and_all_it_starte
         assert app.wait(15) == 0
         assert wait_gone(pid, child)
     finally:
-        for left in (pid, child):
-            if not gone(left):
-                os.kill(left, signal.SIGKILL)
+        clear(pid, child)
 
 
 @pytest.mark.parametrize("name", ["rtl_adsb", "readsb"])
@@ -783,9 +790,7 @@ def test_quartermaster_killed_outright_still_ends_the_decoder(tmp_path, name):
         assert wait_gone(pid)
     finally:
         app.kill()
-        for left in (pid, child):
-            if not gone(left):
-                os.kill(left, signal.SIGKILL)
+        clear(pid, child)
 
 
 class Mono:
