@@ -39,10 +39,13 @@ FREQ = re.compile(rb"\n\tfreq: ([0-9]{4,5})")
 NM, NM_PATH = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"
 WPAS, WPAS_PATH = "fi.w1.wpa_supplicant1", "/fi/w1/wpa_supplicant1"
 POLL, LIMIT = 1.0, 12.0
-TROUBLE = re.compile(r"under-?voltage|usb disconnect|descriptor read|vendor request failed|reset \S+ usb device", re.I)
+TROUBLE = re.compile(r"under-?voltage|over-current|usb disconnect|descriptor read|vendor request\b[^\n]*?\bfailed|"
+                     r"reset \S+ usb device|not accepting address|unable to enumerate|cannot enable|"
+                     r"hub_ext_port_status failed|(?:error|err|status|ret|failed)[ =:,]*-71\b", re.I)
 RADIO = re.compile(r"message [0-9a-f]+ \(seq \d+\) timeout|timed out waiting for pending tx|chip reset failed|"
-                   r"brcmf_\w+: (?:scan error|scan abort failed|scanning (?:already|being aborted|suppressed)|timer expired)",
-                   re.I)
+                   r"driver own failed|hardware init failed|brcmf_\w+: (?:scan error|scan abort failed|"
+                   r"scanning (?:already|being aborted|suppressed)|timer expired)", re.I)
+STAMP = re.compile(r"\[\s*(\d+\.\d+)\]")
 
 
 def run(args, timeout=20, text=True):
@@ -165,13 +168,16 @@ def dump(iface):
 
 def interfaces():
     """The Wi-Fi interfaces that scan as a station, with what NetworkManager says of each."""
-    found = []
+    found, current = [], None
     for line in run(["iw", "dev"])[1].splitlines():
         words = line.split()
         if words[:1] == ["Interface"] and len(words) > 1:
-            found.append({"name": words[1], "type": ""})
-        elif words[:1] == ["type"] and found and len(words) > 1:
-            found[-1]["type"] = words[1]
+            current = {"name": words[1], "type": ""}
+            found.append(current)
+        elif line[:1] not in ("\t", " ") or words[:1] == ["Unnamed/non-netdev"]:
+            current = None
+        elif words[:1] == ["type"] and current is not None and len(words) > 1:
+            current["type"] = words[1]
     states = {}
     for line in run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"])[1].splitlines():
         parts = line.split(":")
@@ -380,14 +386,28 @@ def facts(say):
         say("settings: not read (%s)" % type(exc).__name__)
 
 
-def power():
-    """Signs of trouble so far: the under-voltage flags of a Pi, how many kernel lines tell of trouble on USB, and
-    how many tell of a radio that did not answer a command or a scan. Each is None when it cannot be read here."""
+def power(since=None):
+    """Signs of trouble: the under-voltage flags of a Pi, how many kernel lines tell of trouble on USB, how many tell
+    of a radio that did not answer a command or a scan, and the time of the last kernel line. With `since`, only the
+    lines written after that time count, so that old lines that drop out of a full kernel log hide nothing new. Each
+    is None when it cannot be read here."""
     flags = run(["vcgencmd", "get_throttled"], timeout=5)
     kernel = run(["dmesg"], timeout=10)
-    read = kernel[0] == 0
-    return (flags[1].strip().rpartition("=")[2] if flags[0] == 0 else None,
-            len(TROUBLE.findall(kernel[1])) if read else None, len(RADIO.findall(kernel[1])) if read else None)
+    told = flags[1].strip().rpartition("=")[2] if flags[0] == 0 else None
+    if kernel[0] != 0:
+        return told, None, None, None
+    usb = radio = 0
+    last = since
+    for line in kernel[1].splitlines():
+        stamp = STAMP.match(line)
+        when = float(stamp.group(1)) if stamp else None
+        if when is not None:
+            last = when if last is None else max(last, when)
+        if since is not None and when is not None and when <= since:
+            continue
+        usb += bool(TROUBLE.search(line))
+        radio += bool(RADIO.search(line))
+    return told, usb, radio, last
 
 
 def costs(iface, state, say):
@@ -474,18 +494,28 @@ def app_scanner():
     return wifi, ""
 
 
-def trial(wifi, names, events, seconds, say):
-    """The app's own scanner on every adapter at once, as in a wardrive: polling, then with the kernel's events."""
+def trial(wifi, names, events, seconds, say, usb=()):
+    """The app's own scanner on every adapter at once, as in a wardrive: polling, then with the kernel's events. The
+    first sweeps of the USB adapters start 1.5 s apart, as Power guard starts them. A network handed on again within
+    half a second of the moment it was last heard is the same sighting again, and is counted apart."""
     for label, listen in (("polling", False), ("events", True)):
         for name in names:
             events.settle(name)
         heard = {name: {} for name in names}
+        again, late = {name: 0 for name in names}, {name: [] for name in names}
 
-        def sink(networks, adapter, heard=heard):
-            seen = heard[adapter["interface"]]
+        def sink(networks, adapter, heard=heard, again=again, late=late):
+            name, now = adapter["interface"], time.monotonic()
             for net in networks:
-                seen[net["bssid"]] = seen.get(net["bssid"], 0) + 1
-        fleet = wifi.WifiFleet([{"interface": name} for name in names], sink)
+                lag = net.get("lag") or 0.0
+                times = heard[name].setdefault(net["bssid"], [])
+                if times and abs(times[-1] - (now - lag)) < 0.5:
+                    again[name] += 1
+                    continue
+                times.append(now - lag)
+                late[name].append(round(lag, 1))
+        fleet = wifi.WifiFleet([{"interface": name, "external": name in usb} for name in names], sink)
+        fleet.stagger = 1.5
         if not listen:
             fleet.events.closed = True
         first, before = time.time(), os.times()
@@ -497,12 +527,14 @@ def trial(wifi, names, events, seconds, say):
         last = time.time()
         for name in names:
             real, row = events.sweeps(name, first, last), rows.get(name, {})
+            counts = [len(times) for times in heard[name].values()]
             say("  %-7s %s: %d reads in %.0f s by %s, the kernel made %d sweeps (each %s s, idle between them %s s), "
-                "networks %d, sightings %d, fewest for one network %d%s%s" % (
+                "networks %d, sightings %d, fewest for one network %d, the same sighting again %d, handed on %s s "
+                "after it was heard%s%s" % (
                     label, name, row.get("sweeps", 0), last - first, row.get("method"), len(real),
                     spread([round(b - a, 2) for a, b, _ in real]),
-                    spread([round(c - b, 2) for (_, b, _), (c, _, _) in zip(real, real[1:])]), len(heard[name]),
-                    sum(heard[name].values()), min(heard[name].values(), default=0),
+                    spread([round(c - b, 2) for (_, b, _), (c, _, _) in zip(real, real[1:])]), len(counts),
+                    sum(counts), min(counts, default=0), again[name], spread(late[name]),
                     ", went back to polling" if blind.get(name, 0) >= 2 else "",
                     ", error: %s" % row["error"][:60] if row.get("error") else ""))
         say("  %-7s CPU %s s" % (label, cpu(before, os.times())))
@@ -528,7 +560,7 @@ def main():
                 out.write("\n".join(lines) + "\n")
         except OSError:
             pass
-    say("QM-SCAN-PROBE 3, %s" % time.strftime("%Y-%m-%d %H:%M:%S %Z"))
+    say("QM-SCAN-PROBE 4, %s" % time.strftime("%Y-%m-%d %H:%M:%S %Z"))
     facts(say)
     before = power()
     events = Events()
@@ -536,16 +568,22 @@ def main():
     found = interfaces()
     for item in found:
         say("interface %(name)s: driver %(driver)s, usb %(usb)s, NetworkManager says %(state)s" % item)
-    quiet = args.watch or 20
+    quiet = args.watch or 34
     say("Listening for %d s:" % quiet)
     seen = watch(events, quiet, say)
     if events.error or (events.child is not None and events.child.poll() is not None):
         say("  iw event did not run: %s" % (events.error or "it ended"))
-    busy = [name for name, count in seen.items() if count * 20 >= 2 * quiet]
+    busy = [name for name, count in seen.items() if count >= 2]
     if busy and not args.watch:
-        say("Sweeps are already running on %s: a wardrive seems to be on. Listening for 100 s more instead of "
-            "testing." % ", ".join(busy))
-        watch(events, 100, say)
+        say("Sweeps are already running on %s: a wardrive may be on. Listening for 100 s more to be sure."
+            % ", ".join(busy))
+        watch(events, 50, say)
+        later = watch(events, 50, say)
+        busy = [name for name in busy if later.get(name, 0) >= 3]
+        if busy:
+            say("A wardrive is on: stop it, then run this tool again.")
+        else:
+            say("Too few sweeps for a wardrive in the last 50 s: testing now.")
     if not args.watch and not busy:
         for item in sorted(found, key=lambda item: (not item["usb"], item["name"])):
             name = item["name"]
@@ -589,14 +627,14 @@ def main():
             if wifi is None:
                 say("  not tried: %s" % why)
             else:
-                trial(wifi, names, events, args.trial, say)
+                trial(wifi, names, events, args.trial, say, [item["name"] for item in found if item["usb"]])
     events.stop()
-    after = power()
+    after = power(before[3])
     said = ["not read" if value is None else value for value in before + after]
-    say("USB power: under-voltage flags %s before and %s after, kernel lines about USB trouble %s before and %s after"
-        % (said[0], said[3], said[1], said[4]))
-    say("Radios: kernel lines about a command or a scan that a radio did not answer, %s before and %s after"
-        % (said[2], said[5]))
+    say("USB power: under-voltage flags %s before and %s after, kernel lines about USB trouble %s before and %s during"
+        % (said[0], said[4], said[1], said[5]))
+    say("Radios: kernel lines about a command or a scan that a radio did not answer, %s before and %s during"
+        % (said[2], said[6]))
     say("DONE")
 
 

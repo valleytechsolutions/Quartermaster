@@ -23,11 +23,11 @@ ROTATE_BYTES = 8 * 1024 * 1024
 EXTREME_IDLE_SECONDS = 120
 # A wireless node is somewhere within radio range of the hub, not at the hub.
 AIR_RANGE_M = 50.0
-# Fixes are kept this long, to place what was heard a while before it is read: at most four a second, so that a
-# receiver that tells its place ten times a second leaves as many seconds as one that tells it once.
+# Fixes are kept this long, to place what was heard a while before it is read: every fix of a receiver that tells
+# its place up to ten times a second, so that it leaves as many seconds as one that tells it once.
 FIX_SECONDS = 40
-FIX_APART = 0.25
-FIX_HISTORY = 160
+FIX_APART = 0.09
+FIX_HISTORY = 440
 UPKEEP_SECONDS = 4.0
 # On a low battery everything heard is put on disk this often, on top of the rows that go there every few seconds.
 # A save that takes long is made less often, so that saving takes no more than 1/LOW_BATTERY_SHARE of the time.

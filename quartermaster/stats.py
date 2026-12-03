@@ -568,6 +568,12 @@ class Stats:
         site = entry.get("wait_until", 0) - now
         return max(gap, site if 0 < site <= LONGEST_WAIT else 0, quiet - mono)
 
+    def lately(self, service):
+        """Whether this site was asked less than a minute ago."""
+        with self._lock:
+            asked = self._asked.get(service)
+        return asked is not None and self.mono() - asked < MIN_GAP
+
     def opened(self):
         """A Stats screen is showing. Only from here on, until close(), is anything read by itself."""
         if not self.open:
@@ -575,8 +581,8 @@ class Stats:
             self._logos()
 
     def _logos(self):
-        """Read the logo of each site that has sent stats in this run. A site that was never asked, is busy or
-        refused the key is never read."""
+        """Read the logo of each site whose last answer in this run sent stats. A site that was never asked, is busy
+        or refused the key is never read."""
         with self._lock:
             reached = set(self._reached)
         if reached:
@@ -656,6 +662,8 @@ class Stats:
                 self.data["wardrift_session"] = {"username": self.data["wardrift_session"].get("username", "")}
             if answer.state == OK:
                 self._reached.add(service)
+            else:
+                self._reached.discard(service)
             self._save()
         if answer.state == OK and self.open:
             self._logos()

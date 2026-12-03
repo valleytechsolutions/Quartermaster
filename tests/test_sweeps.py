@@ -299,13 +299,29 @@ def test_a_sweep_that_starts_by_itself_while_the_request_waits_is_read_and_not_a
     assert radio.now[0] == pytest.approx(102.2, abs=0.11) and radio.lost == 0
 
 
-def test_a_sweep_that_starts_and_ends_by_itself_while_the_request_waits_makes_it_wait_again(radio):
+def test_a_sweep_that_starts_and_ends_by_itself_while_the_request_waits_is_read_at_its_end(radio):
     radio.sweep, radio.hears, radio.parks = 0.68, ((0.3, "01"), (0.6, "03")), True
     held = scanner(radio)
     held.scan()
     radio.begin(101.0, lasts=0.5)
+    assert "01" in names(held.scan()) and radio.asked == [100.0]
+    assert radio.now[0] == pytest.approx(101.6, abs=0.11), "read at its end, not after a sweep of our own"
     held.scan()
     assert radio.asked[1] == pytest.approx(102.6, abs=0.11) and radio.parked == 0 and radio.lost == 0
+
+
+def test_events_that_stop_during_the_wait_before_a_request_send_the_sweep_back_to_polling(radio):
+    radio.sweep, radio.hears = 0.68, ((0.3, "01"), (0.6, "03"))
+    held = scanner(radio)
+    held.scan()
+
+    def sleep(seconds):
+        radio.listening = False
+        radio.sleep(seconds)
+    held.sleep = sleep
+    held.scan()
+    assert len(radio.asked) == 2 and radio.asked[1] == pytest.approx(101.0, abs=0.11)
+    assert held.method == "nm+iw" and held.blind == 0
 
 
 def test_the_wait_before_a_request_ends_at_the_limit_of_a_sweep(radio):
@@ -718,6 +734,25 @@ def test_a_fleet_takes_what_a_long_sweep_hands_on_until_the_adapter_is_gone(monk
     assert sunk == [("01", "wlan1"), ("02", "wlan1")] and noted == ["Wi-Fi scan on wlan1"]
 
 
+def test_an_adapter_plugged_in_again_is_not_held_by_a_sweep_its_old_self_never_ended(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+
+    class Scanner(wifi.AdapterScanner):
+        def scan(self):
+            self.halt.wait(5)
+            return []
+    fleet = wifi.WifiFleet([{"interface": "wlan1"}], lambda found, adapter: None, scanner=Scanner)
+    fleet.start()
+    fleet.events.note("wlan1", "started")
+    fleet.refresh([{"interface": "wlan1"}])
+    assert fleet.events.look("wlan1") == (1, 0, True), "an adapter that stays keeps its sweep"
+    fleet.refresh([])
+    assert not wifi._EVENT("wdev 0x2 (phy #3): scan aborted\n"), "how iw may end it once the interface is gone"
+    fleet.refresh([{"interface": "wlan1"}])
+    assert fleet.events.look("wlan1") == (1, 0, False)
+    fleet.stop()
+
+
 def test_a_fleet_hands_its_events_to_each_scanner_and_stops_them_with_itself(monkeypatch):
     monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
     made = []
@@ -748,3 +783,90 @@ def test_a_fleet_hands_its_events_to_each_scanner_and_stops_them_with_itself(mon
     plain.start()
     assert not hasattr(plain.scanners[0], "events")
     plain.stop()
+
+
+class Told(wifi.ScanEvents):
+    """The real bookkeeping of the kernel's events, told by the pretend radio as its sweeps start and end."""
+
+    def __init__(self, radio):
+        super().__init__(popen=lambda *args, **more: None, clock=radio.clock)
+        self.radio, self.told = radio, 0
+
+    def start(self):
+        return self.radio.listening
+
+    def alive(self):
+        return self.radio.listening
+
+    def look(self, interface):
+        moments = sorted([(start, 0, "started") for start, _, _ in self.radio.sweeps] +
+                         [(end, 1, "aborted" if aborted else "finished") for _, end, aborted in self.radio.sweeps])
+        for _, _, kind in [moment for moment in moments if moment[0] <= self.radio.now[0]][self.told:]:
+            self.note(IFACE, kind)
+            self.told += 1
+        return super().look(interface)
+
+
+def test_with_the_kernels_own_bookkeeping_each_sweep_follows_the_last_and_none_waits_for_the_limit(radio):
+    held = scanner(radio)
+    held.events = Told(radio)
+    for _ in range(10):
+        assert names(held.scan()) == ["01", "03"]
+    assert len(radio.sweeps) == 10 and radio.lost == 0 and held.blind == 0
+    assert radio.now[0] == pytest.approx(100 + 10 * 5.2, abs=1.1), "about 5.2 s a sweep, never the 12 s limit"
+    assert held.events.look(IFACE) == (10, 10, False)
+
+
+def test_with_the_kernels_own_bookkeeping_a_short_sweep_is_asked_for_when_network_manager_takes_it(radio):
+    radio.sweep, radio.hears, radio.parks = 0.68, ((0.3, "01"), (0.6, "03")), True
+    held = scanner(radio)
+    held.events = Told(radio)
+    for _ in range(5):
+        held.scan()
+    assert radio.parked == 0 and radio.lost == 0 and len(radio.sweeps) == 5
+    assert all(later - earlier == pytest.approx(1.8, abs=0.21) for earlier, later in zip(radio.asked, radio.asked[1:]))
+
+
+def test_a_listener_that_was_stopped_never_starts_again():
+    now = [10.0]
+    events, children, _ = listening(lambda: now[0])
+    assert events.start()
+    events.stop()
+    now[0] = 10.0 + wifi.EVENTS_RETRY + 60
+    assert not events.start() and len(children) == 1
+    until(lambda: not readers())
+
+
+def test_a_sweep_we_asked_for_that_outlasts_the_limit_is_not_taken_for_one_the_events_missed(radio):
+    radio.sweep, radio.hears = 18.0, ((0.5, "01"), (9.0, "02"), (17.5, "03"))
+    held = scanner(radio)
+    assert names(held.scan()) == ["01", "02"] and held.blind == 0
+
+
+def test_a_network_heard_just_after_the_request_by_a_sweep_that_began_before_it_is_no_sign_of_a_missed_sweep(radio):
+    radio.hears = ((1.4, "05"),)
+    radio.begin(99.0, lasts=1.5)
+    radio.silent = radio.deaf = True
+    held = scanner(radio)
+    assert names(held.scan()) == ["05"] and held.blind == 0
+
+
+def test_only_the_blocks_heard_within_the_window_are_read_and_the_networks_are_the_same():
+    dump = (block("01", 100) + block("02", 26000) + "BSS garbage\n\tlast seen: 5 ms ago\n" + block("03", 2900)
+            + block("04", 3100).replace("\tSSID: n", "\tSSID: 5 ms ago") + block("05", 40000)
+            + block("06", 9000).replace("\tlast seen: 9000 ms ago", "\tlast seen: 9000 ms ago\n\tlast seen: 20 ms ago")
+            + block("07", 8000).replace("\tlast seen: 8000 ms ago", "  last seen: 8000 ms ago")
+            + block("08", 7000).replace("\tlast seen: 7000 ms ago",
+                                        "\tlast seen: 7000 ms ago\n\tlast seen: 1.5s [boottime]")
+            + block("09", 0).replace("\tlast seen: 0 ms ago\n", ""))
+    text = wifi.AdapterScanner._text(dump.encode())
+    for limit in (0, 2900, 3000, 7000, 30000):
+        whole = [n for n in wifi.parse_iw_scan(text) if n["last_seen_ms"] is None or n["last_seen_ms"] <= limit]
+        part = [n for n in wifi.parse_iw_scan(wifi.recent(text, limit))
+                if n["last_seen_ms"] is None or n["last_seen_ms"] <= limit]
+        assert part == whole, limit
+    kept = wifi.recent(text, 3000)
+    assert "ee:02(" not in kept and "ee:05(" not in kept and "ee:08(" not in kept and "ee:01(" in kept
+    assert all("ee:%s(" % name in kept for name in ("04", "06", "07", "09")), "a block the parser might read otherwise"
+    assert wifi.recent(text, 10 ** 9) == text
+    assert wifi.recent(block("02", 26000) + block("01", 100), 3000) == "\n" + block("01", 100), "the first one too"

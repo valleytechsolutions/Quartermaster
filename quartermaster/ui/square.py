@@ -665,7 +665,7 @@ class SquareUI:
                 message, color = app.toast_text, app.toast_color
                 at_top = False
             if message:
-                lines = c.wrap(message, self.size - 10, self.small)[:3]
+                lines = c.wrap(message.replace(" > ", "\u00a0>\u00a0"), self.size - 10, self.small)[:3]
                 h = len(lines) * (self.small.size + 3) + 3
                 y = self.top + 1 if at_top else self.bottom - h
                 c.rect((1, y - 1, self.size - 2, y + h), fill=SURFACE, outline=color, radius=3)

@@ -30,7 +30,7 @@ Each site gives you a key on its own website. Uploads never need your password. 
 
 Two screens have a shortcut. **K** opens Keys from the summary of a wardrive and from the Uploads screen.
 
-In versions before 1.4.16, Keys is a tile on the menu, with the key **K**. Its place on the menu now belongs to [Stats](stats.md).
+In versions before 1.4.17, Keys is a tile on the menu, with the key **K**. Its place on the menu now belongs to [Stats](stats.md).
 
 ## Entering keys from your phone or computer (easiest)
 

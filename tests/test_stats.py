@@ -962,6 +962,40 @@ def test_the_logo_of_a_site_is_looked_for_only_once_that_site_has_sent_stats():
     assert (held.logos.wanted, held.logos.sites) == (3, ["wigle", "wardrift"])
 
 
+def test_a_site_that_is_busy_now_is_not_asked_for_its_logo_though_it_sent_stats_before(tmp_path):
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        raise OSError("the site did not answer")
+    clock, sites = Clock(), Answers()
+    homes = {service: "https://%s.example/" % service for service in stats.SERVICES}
+    held = stats.Stats(None, clock=clock.time, mono=clock.mono, fetch=sites.fetch(),
+                       logos=sitelogos.Logos(tmp_path / "logos", homes=homes, get=get, clock=clock.time,
+                                             mono=clock.mono))
+    held.data["wardrift_session"] = dict(SESSION)
+    held.opened()
+    assert held.refresh(KEYS, services=("wigle",)) == ["wigle"]
+    settle(held)
+    logos()
+    assert asked, "WiGLE sent stats, so its logo was looked for, and that read did not work"
+    del asked[:]
+    clock.move(3 * 3600)
+    sites.reply["wigle"] = stats.Answer(stats.BUSY, "WiGLE asks to wait a while", wait=15 * 60)
+    assert held.refresh(KEYS, services=("wigle",)) == ["wigle"]
+    settle(held)
+    held.close()
+    held.opened()
+    logos()
+    assert asked == [], "WiGLE asked to be left alone"
+    sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"]))
+    clock.move(15 * 60)
+    assert held.refresh(KEYS, services=("wigle",)) == ["wigle"]
+    settle(held)
+    logos()
+    assert asked, "it sent stats again, so its logo is looked for again"
+
+
 def test_a_site_that_is_not_set_up_is_never_asked_for_its_logo(tmp_path):
     asked = []
 

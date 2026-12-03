@@ -728,7 +728,7 @@ def test_the_node_mode_toasts_are_whole_on_every_screen(device, tmp_path, monkey
         app.home()
         start()
         assert not app.wardriving and not app.recon_running and app.toast_text == on
-        assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)) == on
+        assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)).replace("\u00a0", " ") == on
     app.biscuit = Link()
     for start, stop, words in ((app.start_wardrive, app.stop_wardrive, "the wardrive"),
                                (app.start_recon, app.stop_recon, "Recon")):

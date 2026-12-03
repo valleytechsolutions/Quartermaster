@@ -2,7 +2,7 @@
 
 [Back to the guide](README.md)
 
-**Stats** shows your own numbers and ranks on WiGLE, WDGWars and Wardrift, on the Cardputer itself. It is new in 1.4.16, and its tile is on the menu where **Keys** was. **Keys** is now in **Settings**, the line above **About**. See [Uploads](uploads.md#where-keys-is).
+**Stats** shows your own numbers and ranks on WiGLE, WDGWars and Wardrift, on the Cardputer itself. It is new in 1.4.17, and its tile is on the menu where **Keys** was. **Keys** is now in **Settings**, the line above **About**. See [Uploads](uploads.md#where-keys-is).
 
 Press **T** on the menu. The line under the tile says how many of the three sites are linked, such as "2 of 3 linked".
 

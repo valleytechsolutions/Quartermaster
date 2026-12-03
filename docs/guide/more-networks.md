@@ -24,9 +24,9 @@ For 6 GHz you need a Wi-Fi 6E adapter (MT7921AU or MT7925U). See [Wi-Fi adapters
 
 ## How fast an adapter scans
 
-A sweep is one pass of an adapter over every channel it has. How long a sweep takes is up to the adapter and its bands, and no setting makes a radio sweep faster. What Quartermaster does is lose no time between sweeps:
+A sweep is one pass of an adapter over every channel it has. How long a sweep takes is up to the adapter and its bands, and no setting makes a radio sweep faster. On a CardputerZero, the built-in Wi-Fi sweeps 2.4 GHz in about 0.7 seconds. An MT7921AU adapter sweeps all three bands in about 5 seconds: 0.8 for 2.4 GHz, 1.8 for 5 GHz and 2.6 for 6 GHz. What Quartermaster does is add no wait of its own between sweeps:
 
-- **The next sweep starts at once.** Linux tells Quartermaster the moment an adapter has finished a sweep. Quartermaster reads the results right then and asks for the next sweep. NetworkManager takes that request only from 1.5 seconds after the last sweep began, and asked any sooner it can hold the request back for seconds. So after a very short sweep, like the 0.7 seconds of the built-in Wi-Fi on 2.4 GHz, Quartermaster asks 1.6 seconds after the last sweep began.
+- **The next sweep is asked for right away.** Linux tells Quartermaster the moment an adapter has finished a sweep. Quartermaster reads the results right then and asks for the next sweep. NetworkManager takes that request only from 1.5 seconds after the last sweep began, and asked any sooner it can hold the request back for seconds. So after a very short sweep, like the 0.7 seconds of the built-in Wi-Fi on 2.4 GHz, Quartermaster asks 1.6 seconds after the last sweep began.
 - **Long sweeps are read as they go.** A sweep over three bands can take several seconds. Every 2 seconds Quartermaster reads what the adapter has heard so far, so a network reaches the screen and the alerts within about 2 seconds of being heard.
 - **Nothing heard in between is lost.** Everything an adapter heard since its results were last read goes into the log, up to 25 seconds back, each network at the place where it was heard.
 - **It falls back by itself.** Where Quartermaster cannot hear from Linux when a sweep ends, it reads the results once a second until no new ones arrive, as older versions always did.
@@ -41,7 +41,7 @@ To see how fast the adapters of your own device sweep, the repository has a tool
 python3 tools/scan_probe.py
 ```
 
-With two USB adapters it takes about a quarter of an hour. It prints numbers only, never a network name or an address, and it changes no setting.
+With two USB adapters it takes about a quarter of an hour. It prints numbers only, never a network name or an address, and it changes no setting. The report is also saved in `/tmp/qm-scan-probe.txt`. It says how often each adapter sweeps, how many networks the old and the new way of scanning hear, how soon a network is handed on after it was heard, and whether USB power ran short or a radio stopped answering during the run.
 
 ## Options that can help
 

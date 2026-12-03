@@ -389,7 +389,8 @@ def test_a_key_the_site_refuses_shows_no_numbers_and_ok_opens_keys(device, tmp_p
         assert screen.hints(app) == [("Z/C", "Page"), ("OK", "Keys"), ("R", "Refresh"), ("Esc", "Back")]
     else:
         assert "Key refused" in lines and "WiGLE did not accept the name and token." in text
-        assert "↔ site · OK keys" in lines
+        assert ("↔ site · OK keys · K3 actions" if device == "st7789-240" else "↔ · OK keys · K3 actions") in lines, \
+            "K3 still offers Refresh"
     press(app, "ENTER")
     assert isinstance(app.screen, screens.Keys) and app.screen.index == 1
     press(app, "ESC", "LEFT")
@@ -730,6 +731,21 @@ def test_refresh_asks_again_but_not_twice_in_a_minute_and_says_why_not(device, t
     app.clock.move(5 * 60)
     act(app, "Refresh")
     assert app.toast_text == "Try again in 9 min" and app.sites.asked == []
+
+
+def test_r_says_just_asked_only_within_the_minute_after_a_question(device, tmp_path):
+    app = linked(tmp_path)
+    app.sites.reply["wigle"] = stats.Answer(stats.BUSY, "WiGLE is busy (503)", wait=5 * 60)
+    opened(app, 1)
+    said, at = [], 0
+    for when in (30, 61, 150, 211, 260, 296):
+        app.clock.move(when - at)
+        at = when
+        act(app, "Refresh")
+        said.append((when, app.toast_text))
+    assert said == [(30, "Try again in 5 min"), (61, "Try again in 4 min"), (150, "Try again in 3 min"),
+                    (211, "Try again in a minute"), (260, "Try again in a minute"),
+                    (296, "Try again in a moment")], "from 61 seconds on, WiGLE was not just asked"
 
 
 def test_refresh_with_nothing_linked_says_what_to_do_first(device, tmp_path):
@@ -1327,10 +1343,23 @@ def test_on_a_hat_a_path_through_the_menus_is_not_broken_at_its_arrow(device, tm
         assert not [line for line in lines if line.startswith(">") or line.endswith(">")]
 
 
-def test_on_a_hat_a_page_starts_at_its_top_again_when_numbers_turn_into_words_or_words_into_numbers(
-        device, tmp_path, drawn):
+def test_on_a_hat_a_notice_keeps_a_path_through_the_menus_whole(device, tmp_path, drawn):
     if device == "cardputer":
         return
+    app = linked(tmp_path, keys=None, signed_in=False)
+    opened(app)
+    for words in ("Add a key under Settings > Keys first", "Add your upload keys under Settings > Keys"):
+        app.toast(words, gfx.AMBER)
+        lines = said(app, drawn)
+        assert any("Settings\u00a0>\u00a0Keys" in line for line in lines), lines
+        assert not [line for line in lines if line.startswith(">") or line.endswith(">")], lines
+
+
+def test_on_a_hat_a_page_starts_at_its_top_again_when_numbers_turn_into_words_or_words_into_numbers(
+        device, tmp_path, drawn, monkeypatch):
+    if device == "cardputer":
+        return
+    monkeypatch.setattr(stats_screen, "LINK_SQUARE", " ".join([stats_screen.LINK_SQUARE] * 3))
     app = linked(tmp_path / "out")
     screen = opened(app, 3)
     press(app, *["DOWN"] * 60)
@@ -1340,6 +1369,7 @@ def test_on_a_hat_a_page_starts_at_its_top_again_when_numbers_turn_into_words_or
     press(app, "RIGHT", "ENTER")
     lines = said(app, drawn)
     assert screen.top == 0 and any(line.startswith("Sign in with your") for line in lines), lines
+    assert "↔ site · ↕ · OK sign in" in lines, "words that scroll, so the page could have stayed down"
     app = linked(tmp_path / "in")
     app.sites.reply["wigle"] = stats.Answer(stats.ERROR, "WiGLE said a great many words about what went wrong " * 3)
     screen = opened(app, 1)
@@ -1372,6 +1402,31 @@ def test_the_first_page_of_a_hat_says_why_a_site_gave_no_answer_once_and_in_ambe
         assert colors["Wardrift is busy (503)"] == gfx.MUTED and colors["no answer"] == gfx.AMBER
     else:
         assert texts.count("No answer") == 2 and "no answer" not in texts and colors["No answer"] == gfx.AMBER
+    app = linked(tmp_path / "other")
+    app.sites.reply["wigle"] = stats.Answer(stats.OFFLINE, "No internet connection", reached=False)
+    app.sites.reply["wdgwars"] = stats.Answer(stats.ERROR, "WDGWars answered 404")
+    opened(app)
+    texts = [words for words, _, _, _ in inked(app, monkeypatch)]
+    assert "No internet" in texts and "Site error" in texts, "only a second No answer gives way to the reason"
+    assert "No internet connection" not in texts and "WDGWars answered 404" not in texts
+
+
+def test_a_reason_too_long_for_its_row_on_the_first_page_is_said_short_and_whole(tmp_path, drawn):
+    app = linked(tmp_path)
+    app.sites.reply["wigle"] = stats.Answer(stats.BUSY, "Connection problem: the answer could not be read",
+                                            reached=False)
+    app.sites.reply["wdgwars"] = stats.Answer(stats.ERROR, stats.UNREADABLE % "WDGWars")
+    app.sites.reply["wardrift"] = stats.Answer(stats.ERROR, "Wardrift answered 418: " + "a reason " * 20)
+    opened(app)
+    lines = said(app, drawn)
+    for words in ("Connection problem", "Site error", "Wardrift answered 418"):
+        assert words in lines, (words, lines)
+    assert not [line for line in lines if "…" in line], lines
+    app.sites.reply["wigle"] = stats.Answer(stats.BUSY, "WiGLE is busy (503)", wait=5 * 60)
+    app.clock.move(61)
+    act(app, "Refresh")
+    answered(app)
+    assert "WiGLE is busy (503)" in said(app, drawn), "a reason that fits is said whole"
 
 
 def test_the_footer_of_a_hat_names_k3_only_when_k3_has_something_to_offer(device, tmp_path, drawn, monkeypatch):
@@ -1399,6 +1454,14 @@ def test_the_footer_of_a_hat_names_k3_only_when_k3_has_something_to_offer(device
     assert any(line.endswith("K3 actions") for line in said(app, drawn))
     screen.page = 0
     assert "↔ · OK open · K3 actions" in said(app, drawn)
+    screen.page = 3
+    app.clock.move(3600)
+    app.sites.reply["wardrift"] = stats.Answer(stats.SIGN_IN, stats.ENDED)
+    act(app, "Refresh")
+    answered(app)
+    lines = said(app, drawn)
+    assert [label for label, _ in app.square.options(app)] == ["Erase", "Pan details"]
+    assert ("↔ site · OK sign in · K3 actions" if device == "st7789-240" else "↔ · OK sign in · K3 actions") in lines
 
 
 def test_the_marks_of_the_pages_are_round_on_the_large_hat_and_square_on_the_small_one(device, tmp_path, monkeypatch):
