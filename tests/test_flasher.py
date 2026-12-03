@@ -119,6 +119,34 @@ def test_an_update_is_refused_on_a_board_set_up_another_way(tmp_path):
     assert 0x10 not in rom.commands and 0x02 not in rom.commands
 
 
+def test_a_board_whose_flash_fails_after_it_reached_its_loader_is_reset_to_its_old_firmware(tmp_path):
+    merged, rom = firmware(), Rom()
+    rom.flash[:len(merged)] = merged
+    rom.flash[TABLE] ^= 1
+    with pytest.raises(FlashError, match="Use a first install"):
+        with flasher_for(rom) as board:
+            board.connect(True)
+            board.install(manifest(tmp_path, merged), "update")
+    assert rom.booted and not rom.is_open
+    rom = Rom(chip_id=5, revision=(0, 4))
+    rom.regs[0x600080F4] = 1
+    with pytest.raises(FlashError, match="no node firmware for the ESP32-C3"):
+        with flasher_for(rom) as board:
+            board.connect(True)
+            board.install(manifest(tmp_path, merged), "first")
+    assert rom.booted and not rom.is_open and rom.regs[0x600080F4] == 0
+    rom = Rom(revision=(2, 0))
+    with pytest.raises(FlashError, match="newer revision"):
+        with flasher_for(rom) as board:
+            board.connect(True)
+    assert rom.booted and not rom.is_open
+    rom = Rom(enters=())
+    with pytest.raises(FlashError):
+        with flasher_for(rom) as board:
+            board.connect(True)
+    assert not board.loader and not rom.is_open
+
+
 def test_damaged_firmware_is_never_written(tmp_path):
     merged, rom = firmware(), Rom()
     path = manifest(tmp_path, merged)

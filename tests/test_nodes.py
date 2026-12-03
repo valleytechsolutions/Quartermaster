@@ -278,10 +278,10 @@ AUTH = {0: "[ESS]", 1: "[WEP][ESS]", 2: "[WPA-PSK-TKIP][ESS]", 3: "[WPA2-PSK-CCM
         7: "[WPA2-PSK-CCMP][RSN-SAE-CCMP][ESS]", 8: "[WEP][ESS]", 9: "[RSN-OWE-CCMP][ESS]",
         10: "[WPA2-EAP-GCMP-256][ESS]", 11: "[RSN-SAE-GCMP-256][ESS]", 12: "[RSN-SAE-CCMP][ESS]",
         13: "[RSN-DPP-CCMP][ESS]", 14: "[WPA2-EAP-CCMP][ESS]", 15: "[WPA2-EAP-CCMP][ESS]", 16: "[WPA-EAP-TKIP][ESS]",
-        17: "[ESS]"}
+        17: "[RSN-CCMP][ESS]"}
 CIPHER = {2: 3, 4: 5, 10: 9, 11: 9, 16: 3}
 LABEL = {0: "OPEN", 1: "WEP", 2: "WPA", 3: "WPA2", 4: "WPA2", 5: "EAP", 6: "WPA3", 7: "WPA2/3", 8: "WEP", 9: "OWE",
-         10: "EAP", 11: "WPA3", 12: "WPA3", 13: "WPA2", 14: "EAP", 15: "EAP", 16: "EAP", 17: "OPEN"}
+         10: "EAP", 11: "WPA3", 12: "WPA3", 13: "WPA2", 14: "EAP", 15: "EAP", 16: "EAP", 17: "WPA2"}
 
 
 def line(node):

@@ -68,7 +68,7 @@ The [flasher web page](https://valleytechsolutions.github.io/Quartermaster/flash
 If you use the ESP32 tools yourself, write the merged image of the board's chip at offset 0, for example on an ESP32-C5:
 
 ```sh
-esptool.py --chip esp32c5 write_flash 0x0 quartermaster-node-1.2.0-esp32c5.bin
+esptool.py --chip esp32c5 write_flash 0x0 quartermaster-node-1.2.1-esp32c5.bin
 ```
 
 For an ESP32-C3, C6 or S3, use `esp32c3`, `esp32c6` or `esp32s3` and that chip's image. The images are in [docs/flasher](../flasher/): use the file without `-app` in its name. More details are in [firmware/README.md](../../firmware/README.md).
@@ -149,11 +149,11 @@ Good to know:
 - Removing a wireless node makes the hub forget it. Hold BOOT on it for 2 seconds to add it again.
 - Moving the hub to another node means adding every wireless node again. Quartermaster asks first.
 - A wireless node that cannot reach the hub reaches it through other wireless nodes, up to 3 hops. It picks the path with the fewest hops and the strongest weakest link, and goes back to the hub as soon as the hub answers it again. Its screen says which node it is heard through. It gets a slightly smaller share of the channels, as it has further to send.
-- Relaying, and 17 wireless nodes on one hub, need node firmware 1.2.0. A node with 1.1.x keeps working, and a hub with 1.1.x takes 8 wireless nodes. Update them with **Flash a node**.
+- Relaying, and 17 wireless nodes on one hub, need node firmware 1.2.0 or newer. A node with 1.1.x keeps working, and a hub with 1.1.x takes 8 wireless nodes. Update them with **Flash a node**.
 
 ### Dual Band Wardriver and Piglet nodes
 
-The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in node mode with encryption off, and Hamspiced's [Piglet](https://github.com/Hamspiced/piglet) mesh nodes. They show up while pairing is open, named **C5 Wardriver** or **Piglet**, and are added like any wireless node. Quartermaster gives each one a range of channels to scan, as a Dual Band Wardriver core does for its own nodes. They keep their own lights and settings, they do not relay, and they count towards the 17 wireless nodes. The hub needs node firmware 1.2.0 for them. Like every wireless node, they talk to the hub on 2.4 GHz channel 6. To make Quartermaster a 6 GHz node of a Dual Band Wardriver instead, see [JCMK node](jcmk.md).
+The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in node mode with encryption off, and Hamspiced's [Piglet](https://github.com/Hamspiced/piglet) mesh nodes. They show up while pairing is open, named **C5 Wardriver** or **Piglet**, and are added like any wireless node. Quartermaster gives each one a range of channels to scan, as a Dual Band Wardriver core does for its own nodes. They keep their own lights and settings, they do not relay, and they count towards the 17 wireless nodes. The hub needs node firmware 1.2.0 or newer for them. Like every wireless node, they talk to the hub on 2.4 GHz channel 6. To make Quartermaster a 6 GHz node of a Dual Band Wardriver instead, see [JCMK node](jcmk.md).
 
 ## Node messages
 

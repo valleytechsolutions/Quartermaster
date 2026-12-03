@@ -78,7 +78,7 @@ class HatInput:
 
     def __init__(self):
         try:
-            from gpiozero import Button
+            from gpiozero import Button, DigitalInputDevice
 
             with ExitStack() as opened:
                 self.keyboard = EvdevInput()
@@ -89,12 +89,13 @@ class HatInput:
                 self._read.setblocking(False)
                 self._write.setblocking(False)
                 for pin in BUTTONS:
-                    held = dict(hold_time=0.4, hold_repeat=True) if pin in STICK else {}
-                    button = Button(pin, pull_up=True, bounce_time=0.04, **held)
-                    opened.callback(button.close)
-                    button.when_pressed = partial(self._pressed, pin)
-                    if held:
+                    if pin in STICK:
+                        button = Button(pin, pull_up=True, bounce_time=0.04, hold_time=0.4, hold_repeat=True)
                         button.when_held = partial(self._pressed, pin | HELD)
+                    else:
+                        button = DigitalInputDevice(pin, pull_up=True, bounce_time=0.04)
+                    opened.callback(button.close)
+                    button.when_activated = partial(self._pressed, pin)
                 self._resources = opened.pop_all()
         except Exception as exc:
             raise OSError("Cannot open the Waveshare joystick and buttons: %s" % exc) from exc

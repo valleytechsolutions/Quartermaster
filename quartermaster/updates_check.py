@@ -2,8 +2,6 @@
 
 import json
 import re
-import urllib.error
-import urllib.request
 
 from . import __version__
 
@@ -73,6 +71,7 @@ def github_version(data):
 
 
 def fetch(url, current=__version__, timeout=TIMEOUT):
+    import urllib.request
     request = urllib.request.Request(url, headers={"User-Agent": "Quartermaster/%s" % current,
                                                    "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -81,6 +80,7 @@ def fetch(url, current=__version__, timeout=TIMEOUT):
 
 def _ask(opener, url, current, read):
     """(reached, version): reached is False when the request never got an answer."""
+    import urllib.error
     try:
         body = opener(url, current)
     except urllib.error.HTTPError:

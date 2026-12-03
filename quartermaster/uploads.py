@@ -7,14 +7,12 @@ later. Aircraft and mesh files go to WDGWars and Wardrift only.
 """
 
 import fnmatch
-import http.client
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import socket
-import ssl
 import threading
 import time
 import urllib.parse
@@ -61,6 +59,8 @@ class Outcome:
 
 def _request(method, url, headers, parts=(), timeout=60, agent=USER_AGENT):
     """Send bytes and files in order as one body. Returns (status, first 64 KiB of the reply)."""
+    import http.client
+    import ssl
     target = urllib.parse.urlsplit(url)
     length = sum(len(part) if isinstance(part, bytes) else os.path.getsize(part) for part in parts)
     if target.scheme == "https":
@@ -136,6 +136,8 @@ def _refused(site, status, data):
 
 
 def _guarded(call):
+    import http.client
+    import ssl
     try:
         return call()
     except ssl.SSLCertVerificationError as exc:
@@ -440,6 +442,7 @@ class Ledger:
         except (OSError, ValueError):
             data = {}
         self.data = data if isinstance(data, dict) else {}
+        self.unsaved = False
 
     def entry(self, name, service):
         with self.lock:
@@ -480,6 +483,13 @@ class Ledger:
             if self.data.pop(name, None) is not None:
                 self._save()
 
+    def save(self):
+        """Try again to save a list that could not be saved. True once it is on disk."""
+        with self.lock:
+            if self.unsaved:
+                self._save()
+            return not self.unsaved
+
     def _save(self):
         tmp = self.path.with_name("." + self.path.name)
         try:
@@ -487,8 +497,14 @@ class Ledger:
             with os.fdopen(fd, "w", encoding="utf-8") as out:
                 out.write(json.dumps(self.data, indent=1, sort_keys=True))
             os.replace(tmp, self.path)
+            self.unsaved = False
         except OSError:
-            pass
+            self.unsaved = True
+            faults.note("Saving the upload list")
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 class Uploader:
@@ -599,6 +615,8 @@ class Uploader:
                     waiting = [s for s in services if s in sites(path.name) and not self.ledger.settled(path.name, s)]
                     if not waiting:
                         continue
+                    if not self.ledger.save():
+                        return True
                     for service in waiting:
                         if self._stop.is_set():
                             return retry

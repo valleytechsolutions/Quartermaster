@@ -357,7 +357,7 @@ import importlib.util
 from spidev import SpiDev
 from luma.core.interface.serial import spi
 from luma.lcd.device import st7735, st7789
-from gpiozero import Button
+from gpiozero import Button, DigitalInputDevice
 print("ok" if importlib.util.find_spec("RPi.GPIO") else "RPi.GPIO is missing")' 2>&1 | tail -n 1)" ok
 check "$service_user uid and group" "$(in_chroot id -u "$service_user"):$(in_chroot id -gn "$service_user")" \
     "$service_id:$service_user"

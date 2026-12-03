@@ -108,14 +108,18 @@ def test_a_frame_the_panel_shows_already_is_not_sent_again(panel_drivers, profil
 
 
 def test_hat_buttons_share_input_with_a_usb_keyboard(monkeypatch):
-    pins, held = {}, {}
+    pins, held, plain = {}, {}, set()
 
     def button(pin, pull_up, bounce_time, **hold):
         assert pull_up and bounce_time > 0
-        pins[pin], held[pin] = Mock(), hold
+        pins[pin], held[pin] = Mock(spec=["close", "when_activated", "when_held"]), hold
         return pins[pin]
 
-    monkeypatch.setitem(sys.modules, "gpiozero", SimpleNamespace(Button=button))
+    def device(pin, pull_up, bounce_time):
+        plain.add(pin)
+        return button(pin, pull_up, bounce_time)
+
+    monkeypatch.setitem(sys.modules, "gpiozero", SimpleNamespace(Button=button, DigitalInputDevice=device))
     keyboard = Mock()
     monkeypatch.setattr(hat, "EvdevInput", lambda: keyboard)
     read, write = socket.socketpair()
@@ -125,22 +129,23 @@ def test_hat_buttons_share_input_with_a_usb_keyboard(monkeypatch):
         inputs = hat.HatInput()
         try:
             for pin in (6, 19, 5, 26, 13, 21, 20, 16):
-                pins[pin].when_pressed()
+                pins[pin].when_activated()
             write.sendall(b"A")
             assert inputs.poll(0) == ["UP", "DOWN", "LEFT", "RIGHT", "ENTER", "ENTER", "ESC", "TAB", "A"]
             stick = {6: "UP", 19: "DOWN", 5: "LEFT", 26: "RIGHT"}
             assert {pin for pin, hold in held.items() if hold} == set(stick)
             assert all(held[pin] == {"hold_time": 0.4, "hold_repeat": True} for pin in stick)
-            for pin in (13, 21, 20, 16):
+            assert plain == {13, 21, 20, 16}
+            for pin in plain:
                 assert not isinstance(pins[pin].when_held, partial)
             for pin in stick:
-                pins[pin].when_pressed()
+                pins[pin].when_activated()
                 pins[pin].when_held()
                 pins[pin].when_held()
             keys = inputs.poll(0)
             assert [(key.name, key.repeat) for key in keys] == [
                 (name, repeat) for name in stick.values() for repeat in (False, True, True)]
-            pins[13].when_pressed()
+            pins[13].when_activated()
             inputs.flush()
             keyboard.flush.assert_called_once()
             assert inputs.poll(0) == []

@@ -159,6 +159,7 @@ def test_settings_saved_by_earlier_versions_take_the_new_kinds(tmp_path):
     config.save(cfg, path)
     assert config.load(path) == cfg
     for broken in ([], "x", {"drive_alert_types": "tracker", "drive_alert_sounds": ["dd_fox"]}):
+        path.with_name(path.name + ".bak").unlink(missing_ok=True)
         path.write_text(json.dumps(broken))
         assert config.load(path)["drive_alert_types"] == drive_watch.DEFAULT_TYPES
     fresh = config.load(tmp_path / "none.json")

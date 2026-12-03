@@ -7,6 +7,8 @@ import sys
 import threading
 import types
 
+import pytest
+
 from quartermaster import ble, gnss, hardware, wigle
 from quartermaster.gnss import GPS, nmea_fix
 from quartermaster.power import Rails
@@ -272,6 +274,26 @@ def gga(hms, alt="12.5", lat="2504.68300"):
     return nmea_fix(nmea("GNGGA,%s.00,%s,N,07720.58720,W,1,12,0.79,%s,M,-28.1,M,," % (hms, lat, alt)))
 
 
+def test_a_gga_after_the_rmc_keeps_the_speed_of_that_same_second_only():
+    gps = GPS()
+    gps.update(rmc("210000"), now=100.1)
+    gps.update(gga("210000"), now=100.2)
+    assert round(gps.snapshot(now=100.3)["speed"], 1) == 20.0
+    gps.update(gga("210001"), now=101.2)
+    assert "speed" not in gps.snapshot(now=101.3)
+    gps.update(rmc("210005"), now=105.1)
+    gps.update(gga("210005"), now=107.0)
+    assert "speed" not in gps.snapshot(now=107.1)
+
+
+def test_a_beidou_only_receiver_gives_a_fix():
+    for talker in ("BD", "GB", "GN", "GP"):
+        report = nmea_fix(nmea("%sRMC,210000.00,A,2504.683,N,07720.5872,W,1.0,0.0,291126,,,A" % talker))
+        assert report and report["mode"] == 2 and round(report["lat"], 2) == 25.08
+    assert nmea_fix(nmea("BDGSV,1,1,00")) is None
+    assert nmea_fix(nmea("XXRMC,210000.00,A,2504.683,N,07720.5872,W,1.0,0.0,291126,,,A")) is None
+
+
 NO_RMC_FIX = nmea_fix(nmea("GNRMC,205959.00,V,,,,,,,,,,N"))
 
 
@@ -282,7 +304,7 @@ def test_a_fix_split_over_rmc_and_gga_keeps_the_gps_time_and_height_in_either_or
     snap = gps.snapshot(now=100.5)
     assert (snap["utc"], snap["altMSL"], snap["hdop"], snap["satellites"]) == ("2026-11-29T21:00:00+00:00", 12.5, 0.79,
                                                                               12)
-    assert "speed" not in snap
+    assert round(snap["speed"], 1) == 20.0
     gps.update(gga("210001", alt="13.5"), now=101.1)
     assert gps.snapshot(now=101.2)["utc"] == "2026-11-29T21:00:01+00:00"
     gps.update(rmc("210001"), now=101.8)
@@ -898,7 +920,8 @@ def test_advertisement_bytes_are_asked_for_as_byte_arrays_and_read_the_same():
     class Manager:
         def GetManagedObjects(self, **kwargs):
             asked.append(kwargs)
-            return {"/org/bluez/hci0/dev_C0_11_22_33_44_55": {"org.bluez.Device1": device}}
+            return {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": True, "Discovering": True}},
+                    "/org/bluez/hci0/dev_C0_11_22_33_44_55": {"org.bluez.Device1": device}}
 
     scanner = ble.BleScanner()
     scanner.started, scanner.manager, scanner.adapter_path = True, Manager(), "/org/bluez/hci0"
@@ -908,3 +931,67 @@ def test_advertisement_bytes_are_asked_for_as_byte_arrays_and_read_the_same():
     as_lists = dict(device, ManufacturerData={76: [2, 21, 1]}, ServiceData={"0000fef3-0000-1000-8000-00805f9b34fb": [9]})
     assert found == [ble.BleScanner._record(as_lists)]
     assert found[0]["manufacturer"] == {76: b"\x02\x15\x01"}
+
+
+def test_bluetooth_discovery_that_blue_z_dropped_is_started_again_without_spinning(monkeypatch):
+    state = {"adapter": True, "discovering": True, "starts": 0}
+
+    class DBusException(Exception):
+        def get_dbus_name(self):
+            return "org.bluez.Error.Failed"
+
+    class Iface:
+        def __init__(self, obj, name):
+            pass
+
+        def GetManagedObjects(self, byte_arrays=False):
+            dev = {"Address": "AA:BB:CC:DD:EE:01", "AddressType": "random"}
+            if state["discovering"]:
+                dev["RSSI"] = -60
+            adapter = {"Powered": True, "Discovering": state["discovering"]}
+            objects = {"/org/bluez/hci0/dev_AA": {"org.bluez.Device1": dev}}
+            if state["adapter"]:
+                objects["/org/bluez/hci0"] = {"org.bluez.Adapter1": adapter}
+            return objects
+
+        def Get(self, *args):
+            return True
+
+        def Set(self, *args):
+            pass
+
+        def SetDiscoveryFilter(self, value):
+            pass
+
+        def StartDiscovery(self):
+            state["starts"] += 1
+            state["discovering"] = state["adapter"] and state.get("works", True)
+
+        def StopDiscovery(self):
+            state["discovering"] = False
+
+    fake = types.ModuleType("dbus")
+    fake.SystemBus = lambda: types.SimpleNamespace(get_object=lambda *args: object())
+    fake.Interface, fake.Boolean, fake.String = Iface, bool, str
+    fake.exceptions = types.SimpleNamespace(DBusException=DBusException)
+    monkeypatch.setitem(sys.modules, "dbus", fake)
+    clock = [1000.0]
+    monkeypatch.setattr(ble.time, "monotonic", lambda: clock[0])
+    scanner = ble.BleScanner()
+    assert len(scanner.scan()) == 1 and state["starts"] == 1
+    state["discovering"] = False
+    scanner.scan()
+    assert state["starts"] == 2 and len(scanner.scan()) == 1
+    state.update(discovering=False, works=False)
+    for _ in range(10):
+        clock[0] += 0.5
+        assert scanner.scan() == []
+    assert state["starts"] == 3
+    state.update(adapter=False, works=True)
+    clock[0] += 5
+    with pytest.raises(ble.ScanUnavailable):
+        scanner.scan()
+    with pytest.raises(ble.ScanUnavailable):
+        scanner.scan()
+    state["adapter"] = True
+    assert len(scanner.scan()) == 1 and scanner.started

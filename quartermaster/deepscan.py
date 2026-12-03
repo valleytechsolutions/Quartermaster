@@ -12,7 +12,6 @@ The listen pattern follows flock-you (11, 6 and 1 at 250 ms, downwards, as Flock
 and SquachWatch (the other 2.4 GHz channels by how busy they are, and a slice of the busy 5 GHz channels).
 """
 
-import multiprocessing
 import os
 import queue
 import threading
@@ -611,6 +610,7 @@ class DeepScan:
             self._inbox, self._outbox, self._worker = self._process(self.vif, self.cfg.get("rssi_step", 4))
             return
         from . import monitor
+        import multiprocessing
         context = multiprocessing.get_context("spawn")
         reader, self._inbox = context.Pipe(duplex=False)
         self._outbox, writer = context.Pipe(duplex=False)

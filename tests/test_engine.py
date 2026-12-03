@@ -378,6 +378,26 @@ def test_header_only_logs_are_pruned(tmp_path):
     assert wigle.prune_empty(tmp_path) == [empty] and full.exists() and not empty.exists()
 
 
+def test_a_track_log_cut_by_a_power_loss_loses_only_its_half_row_at_the_next_start(tmp_path):
+    path = tmp_path / "quartermaster_20260101-000002.wigle.csv"
+    w = wigle.WigleWriter(path)
+    for n in range(3):
+        w.write("WIFI", {"mac": "AA:BB:CC:DD:EE:%02X" % n, "name": "net %d" % n}, -60, FIX, NOW + n)
+    w.close()
+    whole = path.read_bytes()
+    path.write_bytes(whole[:-30])
+    half = tmp_path / "quartermaster_20260101-000003.wigle.csv"
+    w = wigle.WigleWriter(half)
+    w.write("WIFI", {"mac": "AA:BB:CC:DD:EE:09"}, -60, FIX, NOW)
+    w.close()
+    half.write_bytes(half.read_bytes()[:-10])
+    assert wigle.prune_empty(tmp_path) == [half]
+    kept = path.read_bytes()
+    assert kept.endswith(b"\n") and whole.startswith(kept) and wigle.data_rows(path) == 2
+    assert all(wigle._fields(line + "\n") for line in path.read_text().splitlines()[2:])
+    assert wigle.prune_empty(tmp_path) == [] and path.read_bytes() == kept
+
+
 def test_fleet_adds_and_drops_adapters_live():
     import threading
     from quartermaster.wifi import WifiFleet

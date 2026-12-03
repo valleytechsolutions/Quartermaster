@@ -1918,6 +1918,24 @@ def test_an_update_check_that_hangs_or_breaks_says_it_could_not_check(tmp_path, 
     assert updates_check.UNKNOWN_TEXT in screen_text(app, drawn)
 
 
+def test_a_slow_update_check_that_still_works_is_not_called_offline(tmp_path, drawn):
+    gate = threading.Event()
+
+    def slow():
+        gate.wait(5)
+        return updates_check.LATEST, "1.1.0", "You have the latest version (1.1.0)."
+    app = make_app(tmp_path, updates=slow)
+    open_setting(app, "check_updates")
+    for waited in (16, 2 * 2 * updates_check.TIMEOUT + 10):
+        app._update_at = time.monotonic() - waited
+        assert app.update_state()[0] == "busy" and "Checking…" in screen_text(app, drawn)
+    app._update_at = time.monotonic() - 2 * 4 * updates_check.TIMEOUT
+    assert updates_check.OFFLINE_TEXT in screen_text(app, drawn)
+    gate.set()
+    wait_for(lambda: app.update[0] != "busy")
+    assert "You have the latest version (1.1.0)." in screen_text(app, drawn)
+
+
 def test_a_check_that_answers_after_a_newer_one_is_not_shown(tmp_path, monkeypatch):
     from quartermaster.ui import app as app_module
     gate, answers = threading.Event(), []
