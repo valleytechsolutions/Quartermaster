@@ -13,7 +13,7 @@ SIDES = {"128": 256, "240": 240}
 PLANNED = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "keys",
            "phone-setup", "keyboard", "aircraft", "aircraft-detail", "aircraft-route", "recon", "about", "node-menu",
            "biscuit", "biscuit-node", "jcmk", "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed",
-           "pairing")
+           "pairing", "stats", "stats-wigle", "stats-wdgwars", "stats-wardrift")
 AGAIN = "Write the DIY pictures again: python3 tools/render_screens.py --out docs/screens --diy"
 MOST, SLIGHTLY, FEW = 64, 24, 32
 

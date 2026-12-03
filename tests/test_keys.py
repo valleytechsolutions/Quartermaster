@@ -254,9 +254,14 @@ def shifted(letter):
     return [(SHIFT, 1), (CODE[letter], 1), (CODE[letter], 0), (SHIFT, 0)]
 
 
+def to_keys():
+    """From the menu to Keys: Settings, up twice to the row above About, OK."""
+    return [tap(CODE["s"]), tap(103), tap(103), tap(ENTER)]
+
+
 def test_a_key_with_dashes_and_underscores_is_typed_on_the_built_in_keyboard(device, tmp_path, drawn):
     app = device
-    app.send(tap(CODE["k"]), *[tap(CODE["x"])] * 4, tap(ENTER))
+    app.send(*to_keys(), *[tap(CODE["x"])] * 4, tap(ENTER))
     assert isinstance(app.screen, screens.TextInput) and app.screen.title == "Wardrift API key"
     strokes = [tap(CODE[ch]) if ch in CODE else sym(ch) for ch in "wdk_live-8f3c"]
     app.send(*strokes, shifted("z"), sym("."), sym("%"), tap(CODE["x"]), tap(BACKSPACE))
@@ -275,7 +280,7 @@ def hold(code, repeats=3):
 def test_a_held_key_repeats_only_where_repeating_helps(device, tmp_path):
     app = device
     app.keyboard.devices = dict.fromkeys(app.keyboard.devices, False)
-    app.send(hold(CODE["k"]), *[tap(108)] * 4, hold(ENTER))
+    app.send(hold(CODE["s"]), tap(103), tap(103), hold(ENTER), *[tap(108)] * 4, hold(ENTER))
     assert isinstance(app.screen, screens.TextInput) and app.screen.title == "Wardrift API key"
     app.send(hold(CODE["w"], 2), tap(TAB), hold(ENTER))
     assert app.screen.value == "www-" and app.screen.text_mode
@@ -287,7 +292,9 @@ def test_a_held_key_repeats_only_where_repeating_helps(device, tmp_path):
     assert isinstance(app.screen, screens.Keys) and accounts.load(tmp_path / "accounts.json")["wardrift_key"] == ""
     app.send(hold(103, 2), hold(ENTER))
     assert isinstance(app.screen, screens.TextInput) and app.screen.title != "Wardrift API key"
-    app.send(hold(ESC), hold(ESC), hold(CODE["w"]))
+    app.send(hold(ESC), hold(ESC))
+    assert isinstance(app.screen, screens.Settings) and app.screen.items[app.screen.index][0] == "keys"
+    app.send(hold(ESC), hold(CODE["w"]))
     assert app.wardriving and isinstance(app.screen, screens.Wardrive)
     app.send(hold(57), hold(ENTER))
     assert isinstance(app.screen, screens.Confirm) and app.wardriving
@@ -334,11 +341,11 @@ def test_a_held_key_stays_with_the_screen_it_was_pressed_on(device):
 def test_a_held_key_moves_by_exactly_as_many_rows_as_it_repeats(device):
     app = device
     app.keyboard.devices = dict.fromkeys(app.keyboard.devices, False)
-    app.send(tap(CODE["k"]), hold(108, 2))
+    app.send(*to_keys(), hold(108, 2))
     assert isinstance(app.screen, screens.Keys) and app.screen.index == 3
     app.send(hold(103, 1), hold(CODE["x"], 1))
     assert app.screen.index == 3
-    app.send(tap(ESC), tap(CODE["s"]), tap(103), tap(ENTER), tap(CODE["t"]))
+    app.send(tap(ESC), tap(ESC), tap(CODE["s"]), tap(103), tap(ENTER), tap(CODE["t"]))
     app.send(hold(109, 2))
     assert isinstance(app.screen, screens.Tips) and app.screen.top == 3 * app.screen.VISIBLE
     app.send(hold(104, 1))
@@ -354,7 +361,7 @@ def test_only_the_key_pressed_last_repeats(device):
     assert isinstance(app.screen, screens.Home) and app.screen.index == 0
     app.send(hold(106, 2), hold(105, 1))
     assert app.screen.index == 1
-    app.send(tap(CODE["k"]), [(108, 1)], tap(103), [(108, 2)] * 3)
+    app.send(*to_keys(), [(108, 1)], tap(103), [(108, 2)] * 3)
     assert isinstance(app.screen, screens.Keys) and app.screen.index == 0
     app.send([(108, 0)], hold(108, 2))
     assert app.screen.index == 3
@@ -373,15 +380,17 @@ def test_an_early_driver_sent_the_right_shift_code_for_a_symbol(tmp_path):
 
 def test_keys_pressed_faster_than_the_screen_is_read_keep_their_meaning(device, tmp_path):
     app = device
-    app.send(tap(CODE["k"]), *[tap(CODE["x"])] * 4, tap(ENTER), tap(CODE["f"]), tap(CODE["x"]), sym("_"),
-             tap(TAB), tap(CODE["c"]), tap(ENTER), tap(CODE["c"]), tap(ENTER))
+    app.send(tap(CODE["s"]), tap(CODE["f"]), tap(CODE["f"]), tap(ENTER), *[tap(CODE["x"])] * 4, tap(ENTER),
+             tap(CODE["f"]), tap(CODE["x"]), sym("_"), tap(TAB), tap(CODE["c"]), tap(ENTER), tap(CODE["c"]),
+             tap(ENTER))
     assert accounts.load(tmp_path / "accounts.json")["wardrift_key"] == "fx__c"
     assert isinstance(app.screen, screens.Keys)
 
 
 def test_every_symbol_can_be_picked_from_a_list(tmp_path, drawn):
     app = make_app(tmp_path)
-    press(app, "K", "DOWN", "DOWN", "DOWN", "DOWN", "ENTER")
+    app.open("Keys")
+    press(app, "DOWN", "DOWN", "DOWN", "DOWN", "ENTER")
     box = app.screen
     assert sorted(box.SYMBOLS) == sorted(string.punctuation) and len(box.SYMBOLS) == 2 * box.COLUMNS
     assert box.text_mode and ("Tab", "Symbols") in box.hints(app)

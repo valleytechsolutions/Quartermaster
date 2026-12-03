@@ -46,7 +46,7 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 Quartermaster comes in two versions, made from the same code. The CardputerZero version runs on the M5Stack CardputerZero. The DIY version runs on a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. The two versions are installed in different ways, so find the column for your device and follow only that one.
 
-The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.14. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
+The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.15. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
 <table>
   <tr>
@@ -83,13 +83,13 @@ The two versions have their own releases, so their version numbers can differ. T
   <tr><th colspan="3">What to download</th></tr>
   <tr>
     <td>Nothing with the AppStore. The one command fetches <code>quartermaster.deb</code> by itself.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.14-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.14-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.15-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.15-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
   </tr>
   <tr><th colspan="3">Where it comes from</th></tr>
   <tr>
     <td>The AppStore, or <a href="https://github.com/valleytechsolutions/Quartermaster/releases/latest">the GitHub release with the <b>Latest</b> badge</a>. Its tag starts with <code>v</code>. The package is <code>quartermaster</code>.</td>
-    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.14">Raspberry Pi release pi-v1.4.14</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
+    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.15">Raspberry Pi release pi-v1.4.15</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
   </tr>
   <tr><th colspan="3">How to update</th></tr>
   <tr>
@@ -134,7 +134,7 @@ New to Quartermaster? The [user guide](docs/guide/README.md) explains everything
 
 - [Install and update](docs/guide/install.md) · [First start and the GPS](docs/guide/first-start.md) · [The wardrive screen and keys](docs/guide/wardrive.md) · [Settings](docs/guide/settings.md)
 - [Wi-Fi adapters](docs/guide/wifi-adapters.md) · [Power and USB hubs](docs/guide/power.md) · [Getting the most networks](docs/guide/more-networks.md) · [Deep scan](docs/guide/deep-scan.md)
-- [Drive Alerts and Recon](docs/guide/alerts.md) · [Nodes](docs/guide/nodes.md) · [Biscuit node](docs/guide/biscuit.md) · [JCMK node](docs/guide/jcmk.md) · [Aircraft and LoRa mesh](docs/guide/aircraft-and-lora.md) · [Uploads](docs/guide/uploads.md)
+- [Drive Alerts and Recon](docs/guide/alerts.md) · [Nodes](docs/guide/nodes.md) · [Biscuit node](docs/guide/biscuit.md) · [JCMK node](docs/guide/jcmk.md) · [Aircraft and LoRa mesh](docs/guide/aircraft-and-lora.md) · [Uploads](docs/guide/uploads.md) · [Stats](docs/guide/stats.md)
 - [Files and logs](docs/guide/files.md) · [Troubleshooting](docs/guide/troubleshooting.md) · [License and credits](docs/guide/license.md)
 
 The user guide is written for the CardputerZero. Where the DIY version works differently, a page ends with a part called **On a DIY Raspberry Pi**. To build and install the DIY version, follow the [DIY guide](docs/diy.md).
@@ -177,17 +177,17 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. It only asks the AppStore and GitHub, and never downloads anything.
 
-The AppStore and the one command can give you an older version than 1.4.14. Then some things on this page are not on your Cardputer yet, such as the themes, the **Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have.
+The AppStore and the one command can give you an older version than 1.4.15. Then some things on this page are not on your Cardputer yet, such as the **Stats** tile, the themes, the **Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have.
 
 ### On a DIY Raspberry Pi
 
-The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.4.14 for the Pi is in the release called [Quartermaster 1.4.14 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.14). A new Pi release is marked **Pre-release** until it has been tested.
+The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.4.15 for the Pi is in the release called [Quartermaster 1.4.15 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.15). A new Pi release is marked **Pre-release** until it has been tested.
 
 It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. The easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
 
 1. Install the newest [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer.
-2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.4.14/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
-3. Choose your Pi model, then **Quartermaster 1.4.14**, then the image for your HAT: **Quartermaster 1.4.14 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.4.14 for the Waveshare 1.3inch LCD HAT (240×240)**.
+2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.4.15/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
+3. Choose your Pi model, then **Quartermaster 1.4.15**, then the image for your HAT: **Quartermaster 1.4.15 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.4.15 for the Waveshare 1.3inch LCD HAT (240×240)**.
 4. Choose your microSD card, 8 GB or more. Go through Imager's set-up pages. Give it your Wi-Fi network, and choose your capital city on **Localisation**. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network. Then write the card.
 5. With the Pi off, put the HAT on the 40-pin header and plug in the GPS. On a Zero, plug the GPS into the port marked **USB** and the power into **PWR IN**.
 6. Put the card in the Pi and switch it on. The first start takes a few minutes, and the Pi may restart once. Then the Quartermaster menu shows on the HAT.
@@ -200,8 +200,8 @@ The [DIY guide](docs/diy.md#easiest-way-flash-a-ready-image) has every step in m
 
 | Your HAT | Its image file |
 | --- | --- |
-| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.4.14-waveshare-1.44inch-lcd-hat.img.xz` |
-| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.4.14-waveshare-1.3inch-lcd-hat.img.xz` |
+| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.4.15-waveshare-1.44inch-lcd-hat.img.xz` |
+| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.4.15-waveshare-1.3inch-lcd-hat.img.xz` |
 
 A card written from one of these files has no Wi-Fi network and no Wi-Fi country, because Imager shows no set-up pages for a file you choose yourself. **Flashing an image file yourself** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows how to add them.
 
@@ -237,6 +237,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 - **Logs WiGLE accepts.** WigleWifi-1.6 CSV, written only with a fresh GPS fix and a real clock, split into files every upload site takes.
 - **Uploads by themselves.** Wi-Fi and Bluetooth go to WiGLE, WDGWars and Wardrift. Aircraft and mesh nodes go to WDGWars and Wardrift. Every log shows what each site did with it.
 - **Keys from your phone.** Scan a QR code, enter the PIN, paste your keys. Or type them on the keyboard, and test each one from the device.
+- **Your stats.** The **Stats** tile shows your own numbers and ranks on WiGLE, WDGWars and Wardrift, with a full page for each site. See [Stats](#stats).
 
 **And more**
 
@@ -368,6 +369,16 @@ If the fix is lost later in the drive, logging pauses and the screen says so, bu
     <td align="center">JCMK Node, scanning 6 GHz</td>
     <td align="center">The Theme setting</td>
   </tr>
+  <tr>
+    <td><img src="docs/screens/stats.png" width="270" alt="Stats, the first page: WiGLE, WDGWars and Wardrift, each with its main number and how much it grew this week"></td>
+    <td><img src="docs/screens/stats-wigle.png" width="270" alt="Stats, the WiGLE page: 48,211 Wi-Fi networks, the world and month ranks, this month against last month and six more numbers"></td>
+    <td><img src="docs/screens/stats-wardrift.png" width="270" alt="Stats, the Wardrift page: 41,077 networks, level 17, 640 exp to go to level 18 and six more numbers"></td>
+  </tr>
+  <tr>
+    <td align="center">Stats, all three sites</td>
+    <td align="center">Stats, the WiGLE page</td>
+    <td align="center">Stats, the Wardrift page</td>
+  </tr>
 </table>
 
 ### DIY Raspberry Pi
@@ -429,11 +440,29 @@ The DIY version has its own layout for the small square screens. In each pair be
     <td align="center">The aircraft viewer</td>
     <td align="center">Recon in the CardputerZero layout. <b>Pan details</b> shows the rest.</td>
   </tr>
+  <tr>
+    <th>1.44inch<br>HAT</th>
+    <td><img src="docs/screens/diy/128/stats.png" width="210" alt="Stats on the 1.44inch HAT, the first page: WiGLE, WDGWars and Wardrift with their main numbers"></td>
+    <td><img src="docs/screens/diy/128/stats-wigle.png" width="210" alt="Stats on the 1.44inch HAT, the WiGLE page: 48,211 Wi-Fi networks, then the ranks in a list to scroll"></td>
+    <td><img src="docs/screens/diy/128/stats-wardrift.png" width="210" alt="Stats on the 1.44inch HAT, the Wardrift page: 41,077 networks, then the class, the faction and the next level"></td>
+  </tr>
+  <tr>
+    <th>1.3inch<br>HAT</th>
+    <td><img src="docs/screens/diy/240/stats.png" width="210" alt="Stats on the 1.3inch HAT, the first page: the three sites with their main numbers and how much each grew this week"></td>
+    <td><img src="docs/screens/diy/240/stats-wigle.png" width="210" alt="Stats on the 1.3inch HAT, the WiGLE page: 48,211 Wi-Fi networks, the ranks, this month against last month and more numbers"></td>
+    <td><img src="docs/screens/diy/240/stats-wardrift.png" width="210" alt="Stats on the 1.3inch HAT, the Wardrift page: 41,077 networks, the class, the faction, the next level and more numbers"></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td align="center">Stats, all three sites</td>
+    <td align="center">Stats, the WiGLE page</td>
+    <td align="center">Stats, the Wardrift page</td>
+  </tr>
 </table>
 
 ## Upload keys
 
-Each site gives you a key on its own website. Quartermaster never asks for your password.
+Each site gives you a key on its own website. Uploads never need your password. Only [Stats](#stats) asks for one, once: the sign-in to your Wardrift account, which is never saved.
 
 | Site | Where to find the key |
 | --- | --- |
@@ -441,13 +470,40 @@ Each site gives you a key on its own website. Quartermaster never asks for your 
 | [WDGWars](https://wdgwars.pl) | Profile, then **Generate API key**. |
 | [Wardrift](https://wardrift.net) | Dashboard, then **API Keys**. |
 
-**From your phone or PC (easiest).** From the menu, press **K**, then **OK** on the first row. On a DIY Pi, open **Keys** and press **OK** on **Phone / PC setup**. Scan the QR code, or open the address on the screen in a browser, and enter the PIN. On a DIY Pi, the screen shows the QR code and the PIN. To see the address, press **K3** and choose **Address and PIN**. Paste your keys and press **Save keys**. The page also lets you download logs and paste a list of networks to leave out. It only exists while that screen is open, on your own network, and it never shows a saved key in full, only its last four characters.
+**Where the keys are.** **Keys** is in **Settings**, the line above **About**. From the menu, press **S**, move up twice and press **OK**. On a DIY Pi, open **Settings**, move the joystick up twice and press **OK**. In versions before 1.4.15, Keys is a tile on the menu, with the key **K**.
 
-**On the Cardputer.** From the menu, press **K**, pick a key, press **OK** and type it. Press **T** to test it. A symbol is typed with **Sym** and the key it is printed on, or picked from the list that **Tab** opens.
+**From your phone or PC (easiest).** Open **Settings > Keys** and press **OK** on the first row. On a DIY Pi, that row is **Phone / PC setup**. Scan the QR code, or open the address on the screen in a browser, and enter the PIN. On a DIY Pi, the screen shows the QR code and the PIN. To see the address, press **K3** and choose **Address and PIN**. Paste your keys and press **Save keys**. The page also lets you download logs and paste a list of networks to leave out. It only exists while that screen is open, on your own network, and it never shows a saved key in full, only its last four characters.
 
-**On a DIY Pi.** Open **Keys**, move to a key and press **OK**. Press **K3** for the keyboard on the screen, or type on a USB keyboard. In the list of keys, **K3** on a key also offers **Test** and **Remove**.
+**On the Cardputer.** Open **Settings > Keys**, pick a key, press **OK** and type it. Press **T** to test it. A symbol is typed with **Sym** and the key it is printed on, or picked from the list that **Tab** opens.
+
+**On a DIY Pi.** Open **Settings > Keys**, move to a key and press **OK**. Press **K3** for the keyboard on the screen, or type on a USB keyboard. In the list of keys, **K3** on a key also offers **Test** and **Remove**.
 
 Use any one site, or all three. Keys are stored on the device in a file that only the account running Quartermaster can read.
+
+## Stats
+
+The **Stats** tile, **T** on the menu, shows your own numbers and ranks on WiGLE, WDGWars and Wardrift. It has four pages. The first has all three sites, each with its main number and how much it grew this week. **Z** and **C**, or the left and right arrows, go through one full page per site: its logo, who you are there, the main number, your ranks, the bar that matters most on that site and six more numbers.
+
+<table>
+  <tr>
+    <td><img src="docs/screens/stats.png" width="270" alt="Stats, the first page: WiGLE with 48,211 Wi-Fi networks, WDGWars with 39,174 found and Wardrift with 41,077 networks"></td>
+    <td><img src="docs/screens/stats-wdgwars.png" width="270" alt="Stats, the WDGWars page: 39,174 found, the gang, the badges, the new access points of today and six more numbers"></td>
+    <td><img src="docs/screens/stats-sign-in.png" width="270" alt="Stats, the Wardrift page before you sign in, with the button Press OK to sign in"></td>
+  </tr>
+  <tr>
+    <td align="center">All three sites</td>
+    <td align="center">The WDGWars page</td>
+    <td align="center">Wardrift asks you to sign in once</td>
+  </tr>
+</table>
+
+- **WiGLE and WDGWars** answer with the keys you already use for uploads. There is nothing more to set up.
+- **Wardrift** asks you to sign in once with your Wardrift account, because its upload key cannot read stats. Press **OK** on the Wardrift page. Your password goes to Wardrift only and is never saved. **D** on that page signs out and erases the sign-in.
+- **R** asks the sites again. The sites are asked only while Stats is open: WiGLE at most every 3 hours, the other two every 30 minutes, and **R** at most once a minute for each site.
+- **Without internet,** the last numbers stay on the screen, with how old they are.
+- **The logos.** The Wardrift logo comes with Quartermaster. The WiGLE and WDGWars logos are read from the two sites the first time your stats arrive, and are then kept on the device. Until then, a badge with the first two letters of the site stands in, as in these pictures.
+
+On a DIY Pi, choose **Stats** in the menu. The joystick goes left and right through the pages, and up and down through the numbers of a site. **K3** offers **Refresh** and, on the Wardrift page, **Sign out**. [Stats](docs/guide/stats.md) in the user guide explains every number.
 
 ## Hardware
 
@@ -783,7 +839,7 @@ What is not there yet: Quartermaster listens on one uplink channel and one data 
 | **OK** (Enter) | Open or confirm |
 | **Esc** | Back |
 | **Space** | Start or stop a wardrive from the menu |
-| **W R L U H S K N** | From the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Keys, Node |
+| **W R L U H S T N** | From the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Stats, Node |
 | **Tab** | On the wardrive screen: show Wi-Fi, Bluetooth or both. In a text box: list every symbol |
 | **A** | On the wardrive screen: the alerts of this wardrive |
 | **N** | On an alert's details (OK on an alert in that list, then N): no more alerts for that device |
@@ -865,7 +921,8 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Live list shows | Wi-Fi + BLE, Wi-Fi, Bluetooth | Wi-Fi + BLE |
 | | Start wardrive on launch | No, Yes | No |
 | | Boot animation | On, Off | On |
-| About | Check for updates | Asks the AppStore and GitHub. A DIY Pi asks GitHub only | |
+| Keys and About | Check for updates | Asks the AppStore and GitHub. A DIY Pi asks GitHub only | |
+| | Keys | Your WiGLE, WDGWars and Wardrift keys, and the setup page for a phone or PC. See [Upload keys](#upload-keys) | |
 | | About | The version, who made Quartermaster, its license, the thanks and the tips | |
 
 ### Themes
@@ -915,7 +972,7 @@ On a very long drive, Quartermaster keeps at most 25,000 devices in memory, or 3
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.4.14,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.4.15,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
@@ -1049,6 +1106,7 @@ Recon and Drive Alerts build on this work and research:
 - The device list of [buttplug.io](https://github.com/buttplugio/buttplug), Copyright (c) 2016-2023 Nonpolynomial Labs, LLC, BSD-3-Clause: the Bluetooth names and the Lovense-type service of the 18+ kind.
 - The [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) for the Hak5 Pager by GSHD and [CodeHedge](https://github.com/CodeHedge): what a Pager node says to a Biscuit, which Biscuit node mode follows. The Biscuit Shop logo on the Node tile belongs to [BiscuitShop](https://biscuitshop.us).
 - The [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver) by [justcallmekoko](https://github.com/justcallmekoko), MIT, and the Pager node in his [Hak5 Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads): what an external 6 GHz node says to a Dual Band Wardriver core, which JCMK node mode follows, and how a core shares channels out between its nodes, which Quartermaster's own nodes do too. The JCMK logo on the Node tile belongs to justcallmekoko.
+- The Wardrift logo on the Stats pages belongs to [Wardrift](https://wardrift.net). The WiGLE and WDGWars logos, which the Stats pages read from the two sites, belong to [WiGLE](https://wigle.net) and [WDGWars](https://wdgwars.pl).
 - The IEEE registration authority (address prefixes), the Bluetooth SIG assigned numbers, the Google Find Hub specification and OpenDroneID (ASTM F3411).
 
 ### Thanks

@@ -15,7 +15,7 @@ from quartermaster import (accounts, config, drive_watch, flasher, hardware, nod
 from quartermaster.engine import Wardrive
 from quartermaster.nodes import NOT_PLUGGED, UNPLUGGED
 from quartermaster.recon_engine import Recon
-from quartermaster.ui import gfx, node_screen, recon_screens, screens, sky_screens
+from quartermaster.ui import gfx, node_screen, recon_screens, screens, sky_screens, stats_screen
 from quartermaster.ui.app import App, serial_ports
 from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, NO_FIX, Boards, Display, FakeAir, FakeFlasher, FakeHub, FakeNode, Fleet, Gps,
@@ -107,17 +107,23 @@ def settle(app):
 def test_menu_opens_every_screen_and_quits(tmp_path, drawn):
     app = make_app(tmp_path)
     text = screen_text(app, drawn)
-    assert "QUARTERMASTER" in text and "3 radios" in text and "0 of 3 set" in text and "GPS 14" in text
+    assert "QUARTERMASTER" in text and "3 radios" in text and "0 of 3 linked" in text and "GPS 14" in text
+    assert "Stats" in text.split("\n") and "Keys" not in text.split("\n")
     for letter, kind in (("L", screens.Logs), ("U", screens.Uploads), ("H", screens.Hardware),
-                         ("S", screens.Settings), ("K", screens.Keys), ("N", node_screen.NodeMenu),
+                         ("S", screens.Settings), ("T", stats_screen.StatsPages), ("N", node_screen.NodeMenu),
                          ("R", recon_screens.Recon)):
         press(app, letter)
         assert isinstance(app.screen, kind) and len(app.stack) == 2
         press(app, "ESC")
         assert isinstance(app.screen, screens.Home)
-    press(app, "A")
-    assert isinstance(app.screen, screens.Home) and len(app.stack) == 1
-    press(app, "S", "UP", "ENTER")
+    for letter in "AK":
+        press(app, letter)
+        assert isinstance(app.screen, screens.Home) and len(app.stack) == 1
+    press(app, "S", "UP", "UP", "ENTER")
+    assert isinstance(app.screen, screens.Keys) and app.stack[1].items[-2][0] == "keys"
+    press(app, "ESC")
+    assert isinstance(app.screen, screens.Settings) and app.screen.items[app.screen.index][0] == "keys"
+    press(app, "ESC", "S", "UP", "ENTER")
     assert isinstance(app.screen, screens.About) and app.stack[1].items[-1][0] == "about"
     press(app, "T")
     assert isinstance(app.screen, screens.Tips)
@@ -354,7 +360,7 @@ def test_upload_again_without_a_key_still_asks_for_one(tmp_path):
     for index in range(2):
         app.screen.index = index
         press(app, "ENTER", "U")
-        assert app.toast_text == "Add a key first: press K on the menu" and isinstance(app.screen, screens.LogDetail)
+        assert app.toast_text == "Add a key first under Settings > Keys" and isinstance(app.screen, screens.LogDetail)
         press(app, "ESC")
     assert sorted(entry["active"] for entry in app.log_files()) == [False, True]
 
@@ -673,7 +679,9 @@ def test_wardrive_without_gps_says_why_nothing_is_logged(tmp_path, drawn):
 
 def test_keys_are_typed_tested_and_removed_on_the_device(tmp_path, drawn):
     app = make_app(tmp_path)
-    press(app, "K")
+    press(app, "S", "UP", "UP")
+    assert "0 of 3 set" in screen_text(app, drawn)
+    press(app, "ENTER")
     assert "Set up from a phone or PC" in screen_text(app, drawn)
     press(app, "DOWN", "DOWN", "DOWN", "ENTER")
     assert isinstance(app.screen, screens.TextInput)
@@ -691,16 +699,19 @@ def test_keys_are_typed_tested_and_removed_on_the_device(tmp_path, drawn):
     typed(app, "0123456789abcdef")
     press(app, "ENTER")
     assert "add the WiGLE API name" in app.toast_text and accounts.ready(app.accounts()) == ["wdgwars"]
-    press(app, "DOWN", "D", "Y")
+    press(app, "ESC")
+    assert isinstance(app.screen, screens.Settings) and "1 of 3 set" in screen_text(app, drawn)
+    press(app, "ENTER", "DOWN", "DOWN", "DOWN", "D", "Y")
     assert accounts.load(tmp_path / "accounts.json")["wdgwars_key"] == "" and "wdgwars" not in app.tests
-    press(app, "ESC", "U")
+    press(app, "ESC", "ESC", "U")
     text = screen_text(app, drawn)
     assert "Add a key to start uploading" in text and text.count("NO KEY") == 3
 
 
 def test_keys_offer_remove_only_for_a_key_that_is_set(tmp_path, drawn):
     app = make_app(tmp_path)
-    press(app, "K", "DOWN")
+    app.open("Keys")
+    press(app, "DOWN")
     assert ("D", "Remove") not in app.screen.hints(app) and ("T", "Test") in app.screen.hints(app)
     app.save_key("wigle_name", "Pearl")
     assert ("D", "Remove") in app.screen.hints(app)
@@ -812,7 +823,7 @@ def test_every_list_stops_at_its_ends_for_a_page_and_goes_round_for_a_row(tmp_pa
         press(app, "DOWN")
         seen.append(settings.index)
     assert seen == rows
-    press(app, "ESC", "K", "PAGEUP")
+    press(app, "UP", "ENTER", "PAGEUP")
     last = len(accounts.FIELDS)
     assert isinstance(app.screen, screens.Keys) and app.screen.index == 0
     press(app, "PAGEDOWN")
@@ -823,7 +834,7 @@ def test_every_list_stops_at_its_ends_for_a_page_and_goes_round_for_a_row(tmp_pa
     assert app.screen.index == 0
     press(app, "UP")
     assert app.screen.index == last
-    press(app, "ESC")
+    press(app, "ESC", "ESC")
     for _ in range(9):
         press(app, "W", "ESC", "SPACE", "ENTER", "ESC")
     press(app, "L")
@@ -950,7 +961,8 @@ def test_a_big_bluetooth_count_never_runs_into_the_recon_clock(tmp_path, drawn, 
 
 def test_phone_setup_shows_the_page_only_while_its_screen_is_open(tmp_path, drawn):
     app = make_app(tmp_path)
-    press(app, "K", "ENTER")
+    app.open("Keys")
+    press(app, "ENTER")
     setup = app.screen
     assert isinstance(setup, screens.PhoneSetup) and setup.server is not None
     text = screen_text(app, drawn)
@@ -983,7 +995,8 @@ def test_phone_setup_shows_the_page_only_while_its_screen_is_open(tmp_path, draw
     with pytest.raises(OSError):
         fetch("GET", "/")
     offline = make_app(tmp_path, hw=Hardware(addresses=()))
-    press(offline, "K", "ENTER")
+    offline.open("Keys")
+    press(offline, "ENTER")
     assert offline.screen.server is None and "Not on a network" in screen_text(offline, drawn)
 
 
@@ -993,7 +1006,7 @@ def test_boot_animation_then_menu_and_auto_start(tmp_path, drawn):
     app.step(0)
     assert screen_text(app, drawn) == "" and isinstance(app.screen, screens.Splash)
     press(app, "ENTER")
-    assert isinstance(app.screen, screens.Home) and "Press K to add your upload keys" in app.toast_text
+    assert isinstance(app.screen, screens.Home) and app.toast_text == "Add your upload keys under Settings > Keys"
     auto = make_app(tmp_path, keys=KEYS, auto_start=True)
     auto.step(0)
     assert auto.wardriving and isinstance(auto.screen, screens.Wardrive)

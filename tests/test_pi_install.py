@@ -111,6 +111,8 @@ def test_pi_installer_contains_both_profiles_and_an_unprivileged_launcher(tmp_pa
     assert (stage / "etc/quartermaster/display").read_text().strip() == "st7735-128"
     assert (stage / "DEBIAN/conffiles").read_text().strip() == "/etc/quartermaster/display"
     assert (stage / "usr/lib/quartermaster/app/quartermaster/ui/hat.py").is_file()
+    for name in ("stats.py", "sitelogos.py", "ui/stats_screen.py", "assets/logos/wardrift.png"):
+        assert (stage / "usr/lib/quartermaster/app/quartermaster" / name).is_file(), name
     assert not any(stage.rglob("__pycache__"))
     unit = (stage / "usr/lib/systemd/system/quartermaster@.service").read_text()
     assert "User=%i\n" in unit and "%I" not in unit and "ExecStart=/usr/bin/quartermaster\n" in unit

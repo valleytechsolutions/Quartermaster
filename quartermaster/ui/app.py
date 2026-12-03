@@ -17,8 +17,10 @@ from ..engine import DEFAULT_ROOT, Wardrive
 from ..nodes import NodeManager
 from ..recon_engine import AlertSound, Recon
 from ..setup_server import SetupServer
+from ..stats import Stats, path_for
 from . import icons, recon_screens, screens
 from .node_screen import NodeMenu
+from .stats_screen import StatsPages
 from .gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE, TEXT, W, Canvas,
                   clock, dim, font, set_theme)
 from .keys import navigation
@@ -234,7 +236,7 @@ class App:
     def __init__(self, display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=True, wardrive=None, recon=None,
                  uploader=None, hw=None, accounts_path=None, config_path=None, tester=uploads.test,
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
-                 viewer=None, intro=None):
+                 viewer=None, intro=None, stats=None):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
         self._restored = cfg.pop("config_restored", None)
         set_theme(cfg.get("theme"))
@@ -272,6 +274,8 @@ class App:
         self.hw = hw or HardwareWatch()
         self.hw.hub_power = lambda: bool(self.cfg.get("hub_power"))
         self.tester = tester
+        self.stats = stats if stats is not None else Stats(path_for(accounts_path))
+        self.stats.on_change = lambda: self.call_soon(lambda: None)
         self.setup_class = setup
         self.drive = None
         self.tests = {}
@@ -370,7 +374,7 @@ class App:
             return self.start_wardrive()
         factory = {"Recon": recon_screens.Recon, "Logs": screens.Logs, "Uploads": screens.Uploads,
                    "Hardware": screens.Hardware, "Settings": lambda: screens.Settings(diy=bool(self.square)),
-                   "Keys": screens.Keys, "Node": NodeMenu}
+                   "Keys": screens.Keys, "Node": NodeMenu, "Stats": StatsPages}
         self.home()
         self.push(factory[name]())
 
@@ -916,8 +920,7 @@ class App:
 
     def upload_now(self, name=None):
         if not accounts.ready(self.accounts()):
-            return self.toast("Open Keys to add an upload key" if self.square else "Add a key first: press K on the menu",
-                              AMBER, 4)
+            return self.toast("Add a key first under Settings > Keys", AMBER, 4)
         if not self.upload_status()["files"]:
             return self.toast("There are no finished logs to send yet", AMBER)
         self.uploader.send_again(name)
@@ -1215,7 +1218,7 @@ class App:
         if self.cfg.get("auto_start"):
             self.start_wardrive(ask=False)
         elif not accounts.ready(self.accounts()):
-            self.toast("Open Keys to add upload keys" if self.square else "Press K to add your upload keys", GOLD, 5)
+            self.toast("Add your upload keys under Settings > Keys", GOLD, 5)
         if self._restored:
             self.toast("Settings were damaged. The backup was loaded." if self._restored == "backup" else
                        "Settings were damaged and are back to defaults.", AMBER, 6)

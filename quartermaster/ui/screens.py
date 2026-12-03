@@ -332,7 +332,7 @@ class Splash(Screen):
 class Home(Screen):
     title = "QUARTERMASTER"
     TILES = [("W", "Wardrive", "wifi"), ("R", "Recon", "eye"), ("L", "Logs", "folder"), ("U", "Uploads", "cloud"),
-             ("H", "Hardware", "chip"), ("S", "Settings", "sliders"), ("K", "Keys", "key"),
+             ("H", "Hardware", "chip"), ("S", "Settings", "sliders"), ("T", "Stats", "podium"),
              ("N", "Node", "node")]
     COLUMNS = 4
     ICON, LOGO = 18, 26
@@ -379,8 +379,9 @@ class Home(Screen):
             return ("No GPS", AMBER) if fix.get("source", "none") == "none" else ("GPS searching", AMBER)
         if label == "Settings":
             return "Scan and log", MUTED
-        if label == "Keys":
-            return "%d of 3 set" % len(accounts.ready(app.accounts())), MUTED
+        if label == "Stats":
+            from .stats_screen import tile
+            return tile(app)
         if label == "Node":
             from .node_screen import tile
             return tile(app)
@@ -686,7 +687,7 @@ class Summary(Screen):
         elif not saved:
             text, color = "A GPS fix is needed before rows can be logged.", MUTED
         elif not sites:
-            text, color = ("Open Keys on the menu to add your upload keys." if app.square
+            text, color = ("Add your upload keys under Settings > Keys." if app.square
                            else "Press K to add your upload keys."), AMBER
         elif not status["auto"]:
             text, color = ("Automatic uploads are off. Open Uploads to send it." if app.square
@@ -1258,7 +1259,7 @@ class LogDetail(Details):
         elif heard:
             rows.append(("", "Mesh nodes go to WDGWars and Wardrift only.", FAINT))
         else:
-            rows.append(("", "Download it from the phone setup page, under Keys.", FAINT))
+            rows.append(("", "Download it from Settings > Keys > Phone setup.", FAINT))
         return rows
 
     def handle(self, key, app):
@@ -1345,7 +1346,7 @@ class Uploads(Screen):
             if line is None:
                 line = (info["last"], MUTED) if info["last"] else \
                     (("Ready", FAINT) if info["configured"] else
-                     ("Open Keys to add your key" if app.square else "Press K to add your key", FAINT))
+                     ("Press K3 and choose Keys" if app.square else "Press K to add your key", FAINT))
             c.text_right(W - 10, y + 18, c.fit(line[0], W - 30 - x, font("ui", 8)), font("ui", 8), line[1])
 
     def handle(self, key, app):
@@ -1354,7 +1355,7 @@ class Uploads(Screen):
         elif key == "T":
             ready = accounts.ready(app.accounts())
             if not ready:
-                app.toast("Open Keys to add an upload key" if app.square else "Add a key first: press K", AMBER)
+                app.toast("Add a key first: K3, then Keys" if app.square else "Add a key first: press K", AMBER)
             for service in ready:
                 app.test_key(service)
         elif key == "K":
@@ -1553,6 +1554,8 @@ class Settings(Screen, ListMixin):
                 self.items.append((key, label, choices, self.PI_HELP.get(key, help_line)))
 
     def hints(self, app):
+        if self.items[self.index][2] is None:
+            return [("OK", "Open"), ("F/X", "Move"), ("Esc", "Back")]
         return [("OK", "Change"), ("Z/C", "Step"), ("F/X", "Move"), ("Esc", "Back")]
 
     @staticmethod
@@ -1574,6 +1577,8 @@ class Settings(Screen, ListMixin):
             return "%d %s" % (count, "entry" if count == 1 else "entries")
         if key == "check_updates":
             return "v" + __version__
+        if key == "keys":
+            return "%d of 3 set" % len(accounts.ready(app.accounts()))
         if key == "about":
             return ""
         return config.shown(key, app.cfg.get(key))
@@ -1655,6 +1660,8 @@ class Settings(Screen, ListMixin):
         elif name == "check_updates":
             app.push(Updates())
             app.check_updates()
+        elif name == "keys":
+            app.push(Keys())
         elif name == "about":
             app.push(About())
         elif name == "deep_scan_adapter" and not self.locked(app, name):
@@ -2569,8 +2576,11 @@ class Tips(Details):
                  "the closest and the farthest point you heard it from.", MUTED),
             ("", battery_help, MUTED),
             ("", "Uploads", GOLD),
-            ("", "Add your keys once under Keys. Finished logs are then sent to WiGLE, WDGWars and Wardrift "
-                 "whenever the device is online.", MUTED),
+            ("", "Add your keys once under Settings > Keys. Finished logs are then sent to WiGLE, WDGWars and "
+                 "Wardrift whenever the device is online.", MUTED),
+            ("", "Stats", GOLD),
+            ("", "Your own numbers and ranks on WiGLE, WDGWars and Wardrift, one page each. WiGLE and WDGWars "
+                 "answer with your upload keys. Wardrift asks you to sign in once.", MUTED),
             ("", "Recon", GOLD),
             ("", "Watches for cameras, trackers and other surveillance gear. It never runs together with a "
                  "wardrive.", MUTED),
@@ -2683,12 +2693,17 @@ class TextInput(Modal):
     SYMBOLS = "-_.@:/!#$%&*+=?~()[]{}<>'\"`^|\\,;"
     COLUMNS = 16
 
-    def __init__(self, title, on_submit, initial="", hint="", limit=64, secret=False):
+    PEEK = 1.5
+
+    def __init__(self, title, on_submit, initial="", hint="", limit=64, secret=False, strip=True, peek=False):
+        """secret hides what is typed. peek then shows the newest character for a moment, as a phone does, so a
+        password can be typed on small keys. strip False keeps the spaces at both ends of what is saved."""
         self.title, self.on_submit, self.hint, self.limit = title, on_submit, hint, limit
-        self.secret = secret
+        self.secret, self.strip, self.peek = secret, strip, peek
         self.value = initial
         self.picking = False
         self.cell = 0
+        self.typed = None
 
     @property
     def text_mode(self):
@@ -2722,9 +2737,14 @@ class TextInput(Modal):
     def insert(self, text):
         if len(self.value) < self.limit:
             self.value += text
+            self.typed = time.monotonic()
 
     def display_value(self):
-        return "•" * len(self.value) if self.secret else self.value
+        if not self.secret:
+            return self.value
+        if self.peek and self.value and self.typed is not None and time.monotonic() - self.typed < self.PEEK:
+            return "•" * (len(self.value) - 1) + self.value[-1]
+        return "•" * len(self.value)
 
     def handle(self, key, app):
         if self.picking:
@@ -2732,13 +2752,13 @@ class TextInput(Modal):
         if key == "ENTER":
             app.pop()
             if self.value.strip():
-                self.on_submit(self.value.strip())
+                self.on_submit(self.value.strip() if self.strip else self.value)
         elif key == "ESC":
             app.pop()
         elif key == "TAB":
             self.picking = True
         elif key.name in ("BACKSPACE", "DELETE"):
-            self.value = self.value[:-1]
+            self.value, self.typed = self.value[:-1], None
         elif key.char and key.char.isprintable():
             self.insert(key.char)
         else:
@@ -2755,7 +2775,7 @@ class TextInput(Modal):
         elif key in ("TAB", "ESC"):
             self.picking = False
         elif key.name in ("BACKSPACE", "DELETE"):
-            self.value = self.value[:-1]
+            self.value, self.typed = self.value[:-1], None
         else:
             return False
         return True

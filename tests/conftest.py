@@ -3,7 +3,8 @@ import time
 
 import pytest
 
-from quartermaster import drive_watch, engine, faults, hardware, lora, power, powerguard, radios, tones
+from quartermaster import (drive_watch, engine, faults, hardware, lora, power, powerguard, radios, sitelogos, stats,
+                           tones)
 from quartermaster.names import one_line
 from quartermaster.ui import gfx, keys
 
@@ -17,6 +18,14 @@ def no_real_power_readings(tmp_path_factory, monkeypatch):
     for name in ("SYS_USB", "SYS_NET", "HWMON", "SUPPLIES", "KMSG"):
         monkeypatch.setattr(powerguard, name, nowhere)
     monkeypatch.setattr(power, "SUPPLIES", nowhere)
+
+
+@pytest.fixture(autouse=True)
+def no_real_sites(monkeypatch):
+    """No test asks WiGLE, WDGWars or Wardrift for stats or for a logo: every address refuses at once."""
+    for service in stats.SERVICES:
+        monkeypatch.setitem(stats.ENDPOINTS, service, "http://127.0.0.1:9")
+        monkeypatch.setitem(sitelogos.HOMES, service, "http://127.0.0.1:9/")
 
 
 @pytest.fixture(autouse=True)

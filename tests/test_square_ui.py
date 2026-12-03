@@ -174,7 +174,8 @@ def test_hat_text_entry_without_an_external_keyboard(app):
 
 
 def test_hat_masks_keys_while_typing(app, drawn):
-    press(app, "K", "DOWN", "DOWN", "ENTER")
+    app.open("Keys")
+    press(app, "DOWN", "DOWN", "ENTER")
     assert isinstance(app.screen, screens.TextInput) and app.screen.secret
     typed(app, "secret-token")
     rendered = screen_text(app, drawn)

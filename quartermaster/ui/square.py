@@ -10,6 +10,7 @@ from . import icons, recon_screens, screens, sky_screens, splash
 from .biscuit_screen import BiscuitNode
 from .jcmk_screen import JcmkNode
 from .node_screen import NodeMenu
+from .stats_screen import StatsPages
 from .gfx import (AMBER, BG, CYAN, FOOTER_H, GOLD, GOLD_INK, GREEN, H, LINE, MUTED, RED, STATUS_H,
                   SURFACE, SURFACE_2, TEXT, W, Canvas, clock, font)
 from .gfx import ago as gfx_ago
@@ -606,7 +607,7 @@ class SquareUI:
             foot = "K2 back · K3 actions"
         elif isinstance(screen, screens.Settings):
             self.settings(c, app, screen)
-            foot = "↕ setting · OK change"
+            foot = "↕ setting · OK %s" % ("open" if screen.items[screen.index][2] is None else "change")
         elif isinstance(screen, screens.Hardware):
             self.hardware(c, app, screen)
             foot = "↕ device · K3 actions"
@@ -638,7 +639,7 @@ class SquareUI:
         elif isinstance(screen, sky_screens.Captures):
             self.captures(c, app, screen)
             foot = "K2 back · K3 actions"
-        elif isinstance(screen, (BiscuitNode, JcmkNode, NodeMenu, screens.Nodes, screens.NodeDetail,
+        elif isinstance(screen, (BiscuitNode, JcmkNode, NodeMenu, StatsPages, screens.Nodes, screens.NodeDetail,
                                  screens.FlashTargets, screens.Flashing, screens.Pairing)):
             foot = screen.square(self, c, app)
         elif isinstance(screen, screens.About):

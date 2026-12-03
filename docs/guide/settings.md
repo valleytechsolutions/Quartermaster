@@ -6,7 +6,7 @@ Press **S** on the menu. Move with **F** and **X**. The line at the bottom expla
 
 - **Z** and **C** step through the choices.
 - **OK** opens a list of choices when there are more than two, or switches between the two.
-- Settings marked with a list (such as **Ignored networks**) open their own screen.
+- Some lines open their own screen, such as **Ignored networks**, **Keys** and **About**. On those, the bottom of the screen says **OK** Open.
 
 Settings are saved at once. The settings in **Scanning**, **Deep scan**, **Logging** and **GPS** cannot be changed while a wardrive runs (except **Ignored networks**). Stop the wardrive first. While Recon runs, the **Deep scan** settings cannot be changed: stop Recon first.
 
@@ -115,11 +115,12 @@ See [Drive Alerts and Recon](alerts.md).
 | Start wardrive on launch | **No**, Yes | Skip the menu and start scanning. |
 | Boot animation | **On**, Off | Show the ship at launch. |
 
-## About
+## Keys and About
 
 | Setting | What it does |
 | --- | --- |
 | Check for updates | Asks the AppStore and GitHub for a newer version. Nothing is downloaded. See [Install and update](install.md). |
+| Keys | Your WiGLE, WDGWars and Wardrift keys, and the setup page for a phone or PC. The line shows how many of the 3 sites have a key. The keys send your logs and read your [stats](stats.md). See [Uploads](uploads.md). Before 1.4.15, Keys was a tile on the menu. |
 | About | The last line of Settings. It shows the version, who made Quartermaster, its license and the thanks. **T** on that screen opens the tips. Before 1.4.0, About was a tile on the menu. |
 
 ## Themes
@@ -158,7 +159,7 @@ See [Drive Alerts and Recon](alerts.md).
 
 ## Where settings are kept
 
-Settings are in `~/.config/quartermaster/config.json`, your upload keys in `~/.config/quartermaster/accounts.json`. Only your user can read them. See [Files and logs](files.md).
+Settings are in `~/.config/quartermaster/config.json`, your upload keys in `~/.config/quartermaster/accounts.json`. Only your user can read them. What [Stats](stats.md) read last is in `stats.json` in the same folder. See [Files and logs](files.md).
 
 ## On a DIY Raspberry Pi
 
@@ -175,6 +176,7 @@ What is different on a Pi:
 - **Country** sets the Wi-Fi channels that nodes use and that [Deep scan](deep-scan.md) listens on. There is no LoRa band to set. It does not change the Pi's own Wi-Fi country. See [First start](first-start.md#on-a-diy-raspberry-pi).
 - **Send logs** on **Automatic** sends finished logs whenever the Pi is online.
 - **Check for updates** asks GitHub for a newer Pi release. It does not ask the AppStore. See [Install and update](install.md#checking-for-updates-on-a-pi).
+- **Keys** is the setting before **About**. **OK** opens the Keys screen. See [Uploads](uploads.md#on-a-diy-raspberry-pi).
 - **About** is the last setting. **OK** opens it. On that screen, **K3** offers **Tips**.
 - **Theme** changes the colors of the square screens too.
 - The lists, such as **Ignored networks**, **My alerts** and **Alert me about**, show the CardputerZero layout. Their letter keys are in the **K3** list, such as **Add** and **Remove**. See [Drive Alerts](alerts.md#on-a-diy-raspberry-pi) for **Alert me about**.

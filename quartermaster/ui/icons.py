@@ -113,8 +113,14 @@ def bolt(d, s):
                (s * 0.84, s * 0.40), (s * 0.54, s * 0.40)], fill=INK)
 
 
+def podium(d, s):
+    for left, top in ((0.06, 0.52), (0.37, 0.10), (0.68, 0.34)):
+        d.rounded_rectangle((s * left, s * top, s * (left + 0.26), s * 0.94), radius=s * 0.05, fill=INK)
+
+
 ICONS = {"wifi": wifi, "eye": eye, "folder": folder, "cloud": cloud, "chip": chip, "sliders": sliders, "key": key,
-         "anchor": anchor, "pin": pin, "alert": alert, "record": record, "phone": phone, "bolt": bolt}
+         "anchor": anchor, "pin": pin, "alert": alert, "record": record, "phone": phone, "bolt": bolt,
+         "podium": podium}
 
 
 @lru_cache(maxsize=None)

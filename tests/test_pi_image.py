@@ -1506,7 +1506,8 @@ def test_after_address_and_pin_the_first_k2_goes_back_to_the_code_as_the_diy_gui
     monkeypatch.setattr(Display, "width", 240, raising=False)
     monkeypatch.setattr(Display, "height", 240, raising=False)
     app = make_app(tmp_path)
-    press(app, "K", "ENTER")
+    app.open("Keys")
+    press(app, "ENTER")
     setup = app.screen
     assert isinstance(setup, screens.PhoneSetup) and setup.server is not None
     press(app, "TAB")

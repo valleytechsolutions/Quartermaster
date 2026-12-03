@@ -800,7 +800,7 @@ def test_the_logo_is_whole_on_the_menu_and_the_biscuit_alone_where_it_is_small()
 
 
 def test_about_is_the_last_setting_and_opens_from_there(device, tmp_path, drawn):
-    assert config.SECTIONS[-1][0] == "ABOUT" and config.SECTIONS[-1][1][-1][:2] == ("about", "About")
+    assert config.SECTIONS[-1][0] == "KEYS AND ABOUT" and config.SECTIONS[-1][1][-1][:2] == ("about", "About")
     app = make_app(tmp_path)
     app.open("Settings")
     press(app, "UP")

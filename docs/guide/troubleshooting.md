@@ -126,6 +126,26 @@ See the message tables in [Aircraft and LoRa mesh](aircraft-and-lora.md).
 | Cannot write the log: ... | Storage is full or broken. Free some space. |
 | Some files of this wardrive could not be removed | A wardrive was thrown away, but storage kept some of its files. They can come back as a log at the next start. Delete it on the Logs screen. |
 
+## Stats messages
+
+| Message | What it means |
+| --- | --- |
+| No internet connection | The Cardputer is offline. Join Wi-Fi in the CardputerZero settings, then press **R**. The page keeps the numbers it read last. |
+| No answer in time | The site was too slow. Quartermaster asks again after a minute. |
+| The clock is not set yet | The Cardputer's clock is not set yet. Quartermaster asks again after a minute. |
+| WiGLE did not accept the name and token | Check your WiGLE API name and token under **Settings > Keys**. |
+| WDGWars did not accept the key | Check your WDGWars API key under **Settings > Keys**. |
+| WiGLE asks to wait a while | WiGLE allows each account only a few questions a day. Quartermaster asks again in 15 minutes. |
+| WiGLE is busy (503) | The site has a problem of its own. Quartermaster asks again in 5 minutes. WDGWars and Wardrift can say the same. |
+| Wardrift did not accept that username and password | Check both, then press **OK** on the Wardrift page and sign in again. |
+| Wardrift ended the sign-in. Sign in again | Press **OK** on the Wardrift page and sign in again. |
+| Wardrift turned the question away | Wardrift did not answer the question this time. Quartermaster asks again in 5 minutes. |
+| WiGLE sent an answer this version cannot read | The site changed what it sends. Look for a newer version with **Settings > Check for updates**. WDGWars and Wardrift can say the same. |
+| Just read. Try again in a minute | **R** asks each site at most once a minute. |
+| Add a key under Settings > Keys first | No site is linked yet. See [Stats](stats.md#link-your-sites). |
+
+A site's logo that stays a lettered badge is not a fault. The WiGLE and WDGWars logos are read the first time your stats arrive, and tried again after an hour when that did not work. See [Stats](stats.md#the-logos).
+
 ## Common problems
 
 **The wardrive will not start.**
@@ -180,13 +200,15 @@ See also [Troubleshooting](../diy.md#troubleshooting) in the DIY guide.
 | USB power: about X of Y mA. Estimate. Within what the Pi's USB ports give. | All fits. |
 | Connect the Pi and phone to the same network. | The phone setup screen says this while the Pi is not on a network. See [Uploads](uploads.md#on-a-diy-raspberry-pi). |
 
+**Stats messages** are the same on a Pi. To join a network, [log in to the Pi](../diy.md#log-in) and run `sudo nmtui`. To ask a site again, press **K3** and choose **Refresh**.
+
 **Messages that ask you to restart, update or reinstall.** On a Pi, do this:
 
 | Where a message says | What to do on a Pi |
 | --- | --- |
 | Restart the Pi once | Restart the Pi with `sudo reboot`. |
 | Update Quartermaster | Install the newest Pi package, as **Updating** under [Good to know](../diy.md#good-to-know) in the DIY guide shows. Run only step 3 of the manual install, then restart the Pi. |
-| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.14_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
+| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.15_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
 | Radio helper not found. Reinstall the Pi package from GitHub. | Switch the radio helper on with `sudo systemctl enable --now quartermaster-radio.socket`. If the message stays, reinstall the Pi package as the line above shows. |
 
 **Quartermaster closed.** After **Quit** on the menu, Quartermaster stays closed until the Pi starts again. Restart the Pi to open it. If Quartermaster stops because of an error, it opens again by itself after a few seconds.

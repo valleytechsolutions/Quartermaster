@@ -12,7 +12,7 @@ Quartermaster can send your logs to three sites by itself: **WiGLE**, **WDGWars*
 
 ## Getting your keys
 
-Each site gives you a key on its own website. Quartermaster never asks for your password.
+Each site gives you a key on its own website. Uploads never need your password. Only [Stats](stats.md) asks for one, once: the sign-in to your Wardrift account, which is never saved.
 
 | Site | Where to find the key |
 | --- | --- |
@@ -20,10 +20,22 @@ Each site gives you a key on its own website. Quartermaster never asks for your 
 | [WDGWars](https://wdgwars.pl) | Profile, then **Generate API key**. |
 | [Wardrift](https://wardrift.net) | Dashboard, then **API Keys**. Create a key for a wardriving device. |
 
+## Where Keys is
+
+**Keys** is in **Settings**, the line above **About**. From the menu, press **S**, then move up twice with **F**. The list goes round to its end, so the second step lands on **Keys**. Press **OK**. The line shows how many of the 3 sites have a key, such as "2 of 3 set".
+
+<p align="center">
+  <img src="../screens/settings-keys.png" width="320" alt="The end of Settings: Check for updates, then Keys with 2 of 3 set, then About">
+</p>
+
+Two screens have a shortcut. **K** opens Keys from the summary of a wardrive and from the Uploads screen.
+
+In versions before 1.4.15, Keys is a tile on the menu, with the key **K**. Its place on the menu now belongs to [Stats](stats.md).
+
 ## Entering keys from your phone or computer (easiest)
 
 1. Join the Cardputer to Wi-Fi in the CardputerZero settings. Your phone or computer must be on the **same** Wi-Fi.
-2. On the menu, press **K**, then **OK** on the first row, "Set up from a phone or PC".
+2. Open **Settings > Keys**, then press **OK** on the first row, "Set up from a phone or PC".
 3. Scan the QR code with your phone. The link in the code already holds the PIN, so the page fills it in by itself.
 4. Or type the address on the screen into a browser. Then enter the 6-digit PIN shown on the Cardputer.
 5. Paste your keys and press **Save keys**. The Cardputer says "Keys saved from the setup page".
@@ -39,7 +51,7 @@ The page uses plain HTTP on your local network, protected by the PIN. Only open 
 
 ## Entering keys on the Cardputer
 
-On the menu press **K**, pick a key and press **OK**, then type it. In a text box, **Sym** and a key type the symbol printed on that key, and **Tab** opens a list of every symbol.
+Open **Settings > Keys**, pick a key and press **OK**, then type it. In a text box, **Sym** and a key type the symbol printed on that key, and **Tab** opens a list of every symbol.
 
 | Key on the Keys screen | What it does |
 | --- | --- |
@@ -90,7 +102,9 @@ Open a log on the Logs screen to see what each site did with it, and press **U**
 
 **Wi-Fi.** The Pi uses the Wi-Fi network you entered in Raspberry Pi Imager. To join another network, [log in to the Pi](../diy.md#log-in) and run `sudo nmtui`. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network.
 
-**Entering keys from your phone or computer.** Open **Keys** and press **OK** on **Phone / PC setup**. The screen shows the QR code with the PIN under it. To see the address to type into a browser, press **K3** and choose **Address and PIN**. While the Pi is not on a network, the screen says "Connect the Pi and phone to the same network." **K2** closes the screen, and the page closes with it. While the address and PIN show, the first **K2** goes back to the QR code, so press **K2** twice.
+**Where Keys is.** Open **Settings**, move the joystick up twice to **Keys** and press **OK**. On the Uploads screen, **K3** offers **Keys** too.
+
+**Entering keys from your phone or computer.** Open **Settings > Keys** and press **OK** on **Phone / PC setup**. The screen shows the QR code with the PIN under it. To see the address to type into a browser, press **K3** and choose **Address and PIN**. While the Pi is not on a network, the screen says "Connect the Pi and phone to the same network." **K2** closes the screen, and the page closes with it. While the address and PIN show, the first **K2** goes back to the QR code, so press **K2** twice.
 
 **Entering keys on the Pi.** Move to a key and press **OK**. Then press **K3** for the keyboard on the screen, or type on a USB keyboard. What you type shows as dots. See [Typing in a text box on a Pi](wardrive.md#typing-in-a-text-box-on-a-pi). On a key, **K3** offers **Test** and **Remove**. Under the list you see whether that key is saved, and what its last test said.
 
