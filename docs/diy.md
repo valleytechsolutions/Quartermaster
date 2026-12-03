@@ -150,7 +150,7 @@ Both HATs have the same controls: a joystick on one side of the screen and three
 
 **The K3 list.** **K3** opens a list of the actions of the screen you are on. On the CardputerZero, each of these actions has its own key. Move to one and press **OK**. **K2** or **K3** closes the list. While an alert shows, the list also has **Dismiss alert**, and for an alert during a wardrive **Quiet 10 min**. On every screen except the menu and a text box, the list ends with **Pan details**.
 
-**Pan details.** The screens you use most have their own layout for the small square screen. The others, such as the summary after a wardrive, Uploads, Recon and the details of a log, show the CardputerZero screen at its real size, so only a part of it fits. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done. On a screen with its own small layout, **Pan details** shows the CardputerZero version of it, which has more details.
+**Pan details.** The screens you use most have their own layout for the small square screen. The others, such as Uploads, Recon and the alert list, show the CardputerZero screen at its real size, so only a part of it fits. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done. On a screen with its own small layout, **Pan details** shows the CardputerZero version of it, which has more details.
 
 **Typing.** In a text box, press **K3** to open a keyboard on the screen. Move to a character and press **OK** to type it. **⌫** deletes the last character, **✓** saves, and **␣** is a space. The keyboard shows 32 characters at a time. Move down past the bottom row for more, such as capital letters, numbers and symbols. **K3** or **K2** closes the keyboard. With the keyboard closed, **OK** saves and **K2** cancels. An upload key shows as dots while you type it.
 
@@ -306,7 +306,7 @@ A ready image opens Quartermaster by itself each time the Pi starts. So does a m
 
 ### The menu
 
-The menu is a list of eight items: **Wardrive**, **Recon**, **Logs**, **Uploads**, **Hardware**, **Settings**, **Keys** and **Node**. Move the joystick up or down to choose one, and press **OK** to open it. **About**, which was the last item before 1.4.0, is now the last setting in **Settings**. **Node**, which was **Biscuit Node** from 1.4.0 until 1.4.10, has your nodes, the node flasher and both node modes.
+The menu is a list of eight items: **Wardrive**, **Recon**, **Logs**, **Uploads**, **Hardware**, **Settings**, **Keys** and **Node**. Move the joystick up or down to choose one, and press **OK** to open it. **About**, which was the last item before 1.4.0, is now the last setting in **Settings**. **Node**, which was **Biscuit Node** from 1.4.0 to 1.4.8, has your nodes, the node flasher and both node modes.
 
 The line under the list tells you about the item you are on. On **Wardrive**, it says how many radios will scan, or **BLE only** (Bluetooth only) when there is no Wi-Fi adapter or node. During a wardrive, it says **No fix yet** until the GPS has a fix, and then **REC** and the time. On **Hardware**, it says **GPS fix**, **GPS searching** or **No GPS**, or **Check adapter** when an adapter does not start. The small screens have no GPS mark at the top, so this is the quickest way to check the GPS.
 
@@ -335,7 +335,7 @@ Press **OK** on the wardrive screen. The question "Stop the wardrive?" shows one
 
 When the text is too long for the screen, move the joystick up or down to read all of it.
 
-After **Stop + save**, a summary shows what the wardrive found. It shows the left part of the CardputerZero screen, so the numbers are cut off. Press **K3** and choose **Pan details**, then move the joystick right to read them. The **K3** list also offers **Logs**, **Uploads** and **New wardrive**. **OK** or **K2** goes back to the menu.
+After **Stop + save**, a summary shows every number of the wardrive and where its log went. Move the joystick up or down when it does not all fit. The **K3** list also offers **Logs**, **Uploads** and **New wardrive**. **OK** or **K2** goes back to the menu.
 
 ### Alerts while you drive
 
@@ -348,7 +348,7 @@ On the wardrive screen, **Alerts** in the **K3** list shows every alert of this 
 
 ### Logs
 
-**Logs** lists your saved wardrives by date and time, newest first. The line under the list shows the size of the one you are on, with **REC** for the log of a wardrive that runs now. **K3** offers **Upload now**. The marks that show which sites have each log are only on the CardputerZero layout: press **K3** and choose **Pan details**.
+**Logs** lists your saved wardrives by date and time, newest first. The line under the list shows the size of the one you are on, with **REC** for the log of a wardrive that runs now, **AIR** or **MESH** for aircraft and mesh files, and **refused** or **waiting** when a site refused the log or has not got it yet. **K3** offers **Upload now**. The mark for each site is only on the CardputerZero layout: press **K3** and choose **Pan details**.
 
 **OK** opens a log, with its file name, its size, its number of rows and what each upload site did with it. There, **K3** offers **Upload again** and **Delete**. To copy logs to your computer, use the phone setup page, which lists your 60 newest logs to download, or copy them over SSH as [Log in](#log-in) shows.
 
@@ -360,7 +360,7 @@ Quartermaster sends finished logs to WiGLE, WDGWars and Wardrift once it has you
 - While the Pi is not on a network, the screen says "Connect the Pi and phone to the same network." After five wrong PINs, it says "Locked. Reopen setup." Close the screen with **K2** and open it again for a new PIN.
 - To type a key on the Pi, move to it and press **OK**. Press **K3** for the keyboard on the screen, or type on a USB keyboard. What you type shows as dots. On a key, **K3** offers **Test** and **Remove**.
 
-The Keys list does not show which keys are saved. The menu line under **Keys** says how many of the 3 sites have one, such as **1 of 3 set**. To see more, press **K3** and choose **Pan details**.
+Under the list, the Keys screen shows whether the key you are on is saved (its last characters, or **Not set**) and what its last test said. The menu line under **Keys** says how many of the 3 sites have one, such as **1 of 3 set**.
 
 ### Uploads
 

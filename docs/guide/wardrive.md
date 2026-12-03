@@ -131,7 +131,7 @@ A USB keyboard works on the Pi too, with the same keys as on the CardputerZero. 
 
 ### What fits on the small screen
 
-The screens you use most have their own layout for the small square screen: the menu, the wardrive screen, the stop question, Hardware, Settings, Logs, Keys, the phone setup, text boxes and the aircraft viewer, among others. Other screens, such as the summary, Uploads, Recon and the alert list, show the CardputerZero screen at its real size, so only a part of it fits. On those screens the joystick moves through the list as usual. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done.
+The screens you use most have their own layout for the small square screen: the menu, the wardrive screen, the stop question, Hardware, Settings, Logs, Keys, the phone setup, text boxes and the aircraft viewer, among others. Other screens, such as Uploads, Recon and the alert list, show the CardputerZero screen at its real size, so only a part of it fits. On those screens the joystick moves through the list as usual. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done.
 
 ### The menu on a Pi
 
@@ -180,9 +180,9 @@ Press **K3** to open a keyboard on the screen. Move to a character with the joys
 
 ### The summary and the Logs screen on a Pi
 
-The summary shows the CardputerZero layout. **K3** offers **Logs**, **Uploads** and **New wardrive**. **OK** or **K2** goes back to the menu. When no upload keys are saved, the summary says "Open Keys on the menu to add your upload keys." When **Settings > Send logs** is on **Only when asked**, it says "Automatic uploads are off. Open Uploads to send it." To send the log, press **K3**, choose **Uploads** and press **OK** on the Uploads screen.
+The summary shows every number and where the log went. Move the joystick up or down to scroll. **K3** offers **Logs**, **Uploads** and **New wardrive**. **OK** or **K2** goes back to the menu. When no upload keys are saved, the summary says "Open Keys on the menu to add your upload keys." When **Settings > Send logs** is on **Only when asked**, it says "Automatic uploads are off. Open Uploads to send it." To send the log, press **K3**, choose **Uploads** and press **OK** on the Uploads screen.
 
-The Logs screen lists your logs by date. The line under the list shows the size of the log you are on, with **REC** for the log being written now. **K3** offers **Upload now**. The upload dots are only on the CardputerZero layout: press **K3** and choose **Pan details**. **OK** opens a log, and there **K3** offers **Upload again** and **Delete**.
+The Logs screen lists your logs by date. The line under the list shows the size of the log you are on, with **REC** for the log being written now, **AIR** or **MESH** for aircraft and mesh files, and **refused** or **waiting** when a site refused it or has not got it yet. **K3** offers **Upload now**. The dot for each site is only on the CardputerZero layout: press **K3** and choose **Pan details**. **OK** opens a log, and there **K3** offers **Upload again** and **Delete**.
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
