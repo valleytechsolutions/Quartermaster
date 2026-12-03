@@ -850,3 +850,23 @@ def test_a_network_heard_just_after_the_request_by_a_sweep_that_began_before_it_
     held = scanner(radio)
     assert names(held.scan()) == ["05"] and held.blind == 0
 
+
+def test_only_the_blocks_heard_within_the_window_are_read_and_the_networks_are_the_same():
+    dump = (block("01", 100) + block("02", 26000) + "BSS garbage\n\tlast seen: 5 ms ago\n" + block("03", 2900)
+            + block("04", 3100).replace("\tSSID: n", "\tSSID: 5 ms ago") + block("05", 40000)
+            + block("06", 9000).replace("\tlast seen: 9000 ms ago", "\tlast seen: 9000 ms ago\n\tlast seen: 20 ms ago")
+            + block("07", 8000).replace("\tlast seen: 8000 ms ago", "  last seen: 8000 ms ago")
+            + block("08", 7000).replace("\tlast seen: 7000 ms ago",
+                                        "\tlast seen: 7000 ms ago\n\tlast seen: 1.5s [boottime]")
+            + block("09", 0).replace("\tlast seen: 0 ms ago\n", ""))
+    text = wifi.AdapterScanner._text(dump.encode())
+    for limit in (0, 2900, 3000, 7000, 30000):
+        whole = [n for n in wifi.parse_iw_scan(text) if n["last_seen_ms"] is None or n["last_seen_ms"] <= limit]
+        part = [n for n in wifi.parse_iw_scan(wifi.recent(text, limit))
+                if n["last_seen_ms"] is None or n["last_seen_ms"] <= limit]
+        assert part == whole, limit
+    kept = wifi.recent(text, 3000)
+    assert "ee:02(" not in kept and "ee:05(" not in kept and "ee:08(" not in kept and "ee:01(" in kept
+    assert all("ee:%s(" % name in kept for name in ("04", "06", "07", "09")), "a block the parser might read otherwise"
+    assert wifi.recent(text, 10 ** 9) == text
+    assert wifi.recent(block("02", 26000) + block("01", 100), 3000) == "\n" + block("01", 100), "the first one too"

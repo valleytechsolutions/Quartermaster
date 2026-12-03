@@ -255,6 +255,20 @@ def security_label(net):
     return "OPEN"
 
 
+def recent(text, limit):
+    """The blocks of a dump heard within limit ms, and those whose time parse_iw_scan might read another way. A
+    crowded place lists hundreds of networks heard up to half a minute before, and reading them all costs the most."""
+    blocks = text.split("\nBSS ")
+    kept = [block for block in blocks[:1] if _heard_within(block, limit)]
+    kept += ["\nBSS " + block for block in blocks[1:] if _heard_within(block, limit)]
+    return "".join(kept)
+
+
+def _heard_within(block, limit):
+    seen = _SEEN.findall(block)
+    return not seen or block.count("ms ago") != len(seen) or int(seen[-1]) <= limit
+
+
 def parse_iw_scan(text):
     """Networks from `iw dev <if> scan` or `scan dump`, with everything WiGLE wants."""
     networks, current, block = [], None, None
@@ -399,7 +413,7 @@ class AdapterScanner:
         limit = int(kept * 1000) + 1500
         handed, self._handed = self._handed, {}
         networks = []
-        for net in parse_iw_scan(text):
+        for net in parse_iw_scan(recent(text, limit)):
             stamp = net.pop("stamp")
             if net["rssi"] is None or (net["last_seen_ms"] is not None and net["last_seen_ms"] > limit):
                 continue

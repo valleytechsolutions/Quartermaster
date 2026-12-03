@@ -478,7 +478,8 @@ def test_a_sweep_reads_the_whole_dump_once_and_counts_fresh_networks_by_their_la
     scanner = wifi.AdapterScanner({"interface": "wlan1"}, runner=runner, clock=lambda: now[0])
     scanner.sleep = lambda s: now.__setitem__(0, now[0] + s)
     found = scanner.scan()
-    assert [n["bssid"][-2:] for n in found] == ["01", "03"] and len(dumps) == 3 and parsed == [SCAN]
+    assert [n["bssid"][-2:] for n in found] == ["01", "03"] and len(dumps) == 3 and len(parsed) == 1
+    assert "ee:01(" in parsed[0] and "ee:03(" in parsed[0] and "ee:02(" not in parsed[0], "an old one is left unread"
 
 
 def test_stopping_the_fleet_ends_the_sweep_in_progress_and_keeps_the_sweeps_already_heard(monkeypatch):
