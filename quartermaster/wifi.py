@@ -577,6 +577,8 @@ class WifiFleet:
                 scanner = self.scanner_class(adapter)
                 if hasattr(scanner, "events"):
                     scanner.events = self.events
+                    # Once a radio is gone, iw may end its sweep on a line that no longer names the interface.
+                    self.events.forget(name)
                 gone = getattr(scanner, "halt", None) or threading.Event()
                 if hasattr(scanner, "handover"):
                     scanner.handover = self._handing(scanner, gone)

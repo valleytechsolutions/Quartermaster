@@ -718,6 +718,25 @@ def test_a_fleet_takes_what_a_long_sweep_hands_on_until_the_adapter_is_gone(monk
     assert sunk == [("01", "wlan1"), ("02", "wlan1")] and noted == ["Wi-Fi scan on wlan1"]
 
 
+def test_an_adapter_plugged_in_again_is_not_held_by_a_sweep_its_old_self_never_ended(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+
+    class Scanner(wifi.AdapterScanner):
+        def scan(self):
+            self.halt.wait(5)
+            return []
+    fleet = wifi.WifiFleet([{"interface": "wlan1"}], lambda found, adapter: None, scanner=Scanner)
+    fleet.start()
+    fleet.events.note("wlan1", "started")
+    fleet.refresh([{"interface": "wlan1"}])
+    assert fleet.events.look("wlan1") == (1, 0, True), "an adapter that stays keeps its sweep"
+    fleet.refresh([])
+    assert not wifi._EVENT("wdev 0x2 (phy #3): scan aborted\n"), "how iw may end it once the interface is gone"
+    fleet.refresh([{"interface": "wlan1"}])
+    assert fleet.events.look("wlan1") == (1, 0, False)
+    fleet.stop()
+
+
 def test_a_fleet_hands_its_events_to_each_scanner_and_stops_them_with_itself(monkeypatch):
     monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
     made = []
