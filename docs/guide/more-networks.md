@@ -41,7 +41,7 @@ To see how fast the adapters of your own device sweep, the repository has a tool
 python3 tools/scan_probe.py
 ```
 
-With two USB adapters it takes about a quarter of an hour. It prints numbers only, never a network name or an address, and it changes no setting.
+With two USB adapters it takes about a quarter of an hour. It prints numbers only, never a network name or an address, and it changes no setting. The report is also saved in `/tmp/qm-scan-probe.txt`. It says how often each adapter sweeps, how many networks the old and the new way of scanning hear, how soon a network is handed on after it was heard, and whether USB power ran short or a radio stopped answering during the run.
 
 ## Options that can help
 

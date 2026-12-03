@@ -138,9 +138,21 @@ def test_signs_of_short_usb_power_and_of_radios_that_did_not_answer_are_counted_
               "[ 17.0] wlan0: timer expired for the link test\n[ 17.2] mt7921u 1-1.3:1.0: Message 00020009 (seq 6)\n")
     said = {"vcgencmd": (0, "throttled=0x50005\n", "", 0.0), "dmesg": (0, kernel, "", 0.0)}
     monkeypatch.setattr(scan_probe, "run", lambda args, **more: said[args[0]])
-    assert scan_probe.power() == ("0x50005", 5, 8)
+    assert scan_probe.power() == ("0x50005", 5, 8, 17.2)
+    said["dmesg"] = (0, kernel + "[ 18.0] usb 1-1.2: device not accepting address 6, error -71\n"
+                     "[ 18.2] usb 1-1.3: can't set config #1, error -71\n"
+                     "[ 18.5] usb 1-1-port2: over-current change #1\n[ 19.0] usb 1-1.3: USB disconnect, device number 7\n"
+                     "[ 19.1] usb 1-1.4: new high-speed USB device number 8 using xhci_hcd\n"
+                     "[ 19.2] usb 1-1-port4: Cannot enable. Maybe the USB cable is bad?\n"
+                     "[ 19.3] usb 1-1.4: unable to enumerate USB device\n"
+                     "[ 19.4] hub 1-1:1.0: hub_ext_port_status failed (err = -71)\n"
+                     "[ 19.5] mt7921u 1-1.3:1.0: Message 00020010 (seq 2) timeout\n"
+                     "[ 19.6] wlan1: deauthenticating from 02:00:00:00:00:01\n", "", 0.0)
+    assert scan_probe.power(17.2) == ("0x50005", 7, 1, 19.6), "only what the kernel wrote during the run"
+    said["dmesg"] = (0, "[ 900.0] usb 1-1.3: USB disconnect, device number 9\n", "", 0.0)
+    assert scan_probe.power(17.2) == ("0x50005", 1, 0, 900.0), "older lines that dropped out of the log hide nothing"
     said["vcgencmd"], said["dmesg"] = (127, "", "FileNotFoundError", 0.0), (1, "", "Operation not permitted", 0.0)
-    assert scan_probe.power() == (None, None, None)
+    assert scan_probe.power() == (None, None, None, None)
 
 
 def test_the_scanner_of_the_copy_the_tool_lies_in_is_found_and_a_lone_tool_says_why_not(tmp_path, monkeypatch):
@@ -162,18 +174,25 @@ class Fleet:
         Fleet.made.append(self)
 
     def start(self):
+        """Each read hands on one network while it polls and two while it listens. The third read while it listens
+        hands on the hearing of the second read again, five seconds later."""
         self.reads, self.state = (2 if self.events.closed else 3), "started"
         for adapter in self.adapters:
-            for _ in range(self.reads):
-                self.sink([{"bssid": "02:00:00:00:00:01"}, {"bssid": "02:00:00:00:00:02"}][:self.reads - 1], adapter)
+            for read in range(self.reads):
+                self.sink([{"bssid": "02:00:00:00:00:01", "lag": 1.0 + 5 * (read == 2)},
+                           {"bssid": "02:00:00:00:00:02", "lag": 1.0 + 5 * (read == 2)}][:self.reads - 1], adapter)
 
     def status(self):
+        if self.state == "stopped":
+            return []
         return [{"interface": adapter["interface"], "method": "nm+iw", "sweeps": self.reads,
                  "error": "" if adapter["interface"] == "wlan1" else "wlan0: Device or resource busy (-16)"}
                 for adapter in self.adapters]
 
     @property
     def scanners(self):
+        if self.state == "stopped":
+            return []
         return [types.SimpleNamespace(interface=adapter["interface"],
                                       blind=2 if adapter["interface"] == "wlan0" and self.reads == 3 else 0)
                 for adapter in self.adapters]
@@ -186,19 +205,68 @@ def test_the_scanner_of_the_app_is_tried_on_every_adapter_at_once_first_polling_
     settled, lines = [], []
     heard = types.SimpleNamespace(settle=settled.append,
                                   sweeps=lambda name, first, last: [(1.0, 6.0, []), (6.5, 11.5, [])])
-    monkeypatch.setattr(scan_probe.time, "sleep", lambda seconds: None)
+    slept, clock = [], [100.0]
+    monkeypatch.setattr(scan_probe.time, "sleep", slept.append)
+    monkeypatch.setattr(scan_probe.time, "monotonic", lambda: clock.__setitem__(0, clock[0] + 5) or clock[0])
     monkeypatch.setattr(Fleet, "made", [])
-    scan_probe.trial(types.SimpleNamespace(WifiFleet=Fleet), ["wlan1", "wlan0"], heard, 90, lines.append)
+    scan_probe.trial(types.SimpleNamespace(WifiFleet=Fleet), ["wlan1", "wlan0"], heard, 90, lines.append, ["wlan1"])
     polling, listening = Fleet.made
-    assert (polling.events.closed, listening.events.closed) == (True, False)
+    assert (polling.events.closed, listening.events.closed) == (True, False) and slept == [90, 90]
     assert polling.state == listening.state == "stopped" and settled == ["wlan1", "wlan0"] * 2
-    assert polling.adapters == [{"interface": "wlan1"}, {"interface": "wlan0"}]
+    assert polling.adapters == [{"interface": "wlan1", "external": True}, {"interface": "wlan0", "external": False}]
+    assert polling.stagger == listening.stagger == 1.5, "USB adapters start apart, as Power guard starts them"
     text = "\n".join(lines)
     kernel = "the kernel made 2 sweeps (each 5.0 (5.0 to 5.0, 2) s, idle between them 0.5 (0.5 to 0.5, 1) s)"
-    assert ("polling wlan1: 2 reads in 0 s by nm+iw, %s, networks 1, sightings 2, fewest for one network 2" % kernel
-            in text)
-    assert ("events  wlan1: 3 reads in 0 s by nm+iw, %s, networks 2, sightings 6, fewest for one network 3" % kernel
-            in text)
+    assert ("polling wlan1: 2 reads in 0 s by nm+iw, %s, networks 1, sightings 2, fewest for one network 2, the same "
+            "sighting again 0, handed on 1.0 (1.0 to 1.0, 2) s after it was heard" % kernel in text)
+    assert ("events  wlan1: 3 reads in 0 s by nm+iw, %s, networks 2, sightings 4, fewest for one network 2, the same "
+            "sighting again 2, handed on 1.0 (1.0 to 1.0, 4) s after it was heard" % kernel in text)
     assert "events  wlan0: 3 reads" in text and text.count("went back to polling") == 1
     assert text.count("error: wlan0: Device or resource busy (-16)") == 2 and text.count("CPU") == 2
     assert not re.search(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", text)
+
+
+def test_the_tool_tries_the_scanner_of_its_own_copy_even_where_another_copy_of_the_app_comes_first(tmp_path,
+                                                                                                    monkeypatch):
+    other = tmp_path / "installed" / "quartermaster"
+    other.mkdir(parents=True)
+    (other / "__init__.py").write_text("")
+    (other / "wifi.py").write_text("class AdapterScanner:\n    pass\n")
+    monkeypatch.setattr(scan_probe.sys, "path", [str(tmp_path / "installed")] + list(scan_probe.sys.path))
+    for name in ("quartermaster", "quartermaster.wifi", "quartermaster.faults"):
+        monkeypatch.delitem(scan_probe.sys.modules, name, raising=False)
+    found, why = scan_probe.app_scanner()
+    assert why == "" and found.__file__ == wifi.__file__
+
+
+def probe_main(monkeypatch, seen, *argv):
+    said, tested = [], []
+    monkeypatch.setenv("PATH", scan_probe.os.environ.get("PATH", ""))
+    monkeypatch.setattr(scan_probe.sys, "argv", ["scan_probe.py", "--out", "/nonexistent/report.txt"] + list(argv))
+    monkeypatch.setattr(scan_probe, "print", lambda text, **more: said.append(text), raising=False)
+    monkeypatch.setattr(scan_probe, "facts", lambda say: None)
+    monkeypatch.setattr(scan_probe, "power", lambda since=None: (None, None, None, None))
+    monkeypatch.setattr(scan_probe, "Events", lambda: types.SimpleNamespace(
+        start=lambda: None, stop=lambda: None, error="", child=None, between_all=lambda first, last: []))
+    monkeypatch.setattr(scan_probe, "interfaces", lambda: [{"name": "wlan1", "driver": "mt7921u", "usb": True,
+                                                            "state": "disconnected"}])
+    monkeypatch.setattr(scan_probe, "watch", lambda events, seconds, say: seen.pop(0))
+    monkeypatch.setattr(scan_probe, "nm_device", lambda name: "")
+    monkeypatch.setattr(scan_probe, "wpas_interface", lambda name: ("", "not allowed"))
+    monkeypatch.setattr(scan_probe, "costs", lambda name, state, say: None)
+    monkeypatch.setattr(scan_probe, "app_loop", lambda name, events, seconds: tested.append(name) or {"found": {}})
+    monkeypatch.setattr(scan_probe, "event_loop", lambda *args, **more: {"freqs": []})
+    monkeypatch.setattr(scan_probe, "tell", lambda *args: None)
+    scan_probe.main()
+    return said, tested
+
+
+def test_a_short_burst_of_sweeps_while_no_wardrive_runs_does_not_cancel_the_run(monkeypatch):
+    """NetworkManager sweeps an idle adapter a few times in a row by itself. A wardrive keeps sweeping."""
+    said, tested = probe_main(monkeypatch, [{"wlan1": 3}, {"wlan1": 4}, {"wlan1": 2}], "--trial", "0")
+    assert said[0].startswith("QM-SCAN-PROBE 4, ") and said[-1] == "DONE" and tested == ["wlan1"]
+    assert "Too few sweeps for a wardrive in the last 50 s: testing now." in said
+    said, tested = probe_main(monkeypatch, [{"wlan1": 3}, {"wlan1": 4}, {"wlan1": 3}], "--trial", "0")
+    assert tested == [] and "A wardrive seems to be on: nothing was tested." in said and said[-1] == "DONE"
+    said, tested = probe_main(monkeypatch, [{"wlan1": 1}], "--trial", "0")
+    assert tested == ["wlan1"] and not any("wardrive" in line for line in said)
