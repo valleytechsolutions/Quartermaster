@@ -86,11 +86,13 @@ package and images for `pi-v<version>`. The AppStore listing is updated from the
   a test can drive them.
 - **Distrust the air.** Anything heard from a radio can hold any bytes. Names go through `names.one_line` before they
   reach a log or the screen, and numbers parsed from tool output are range-checked.
-- **One mode owns the radios.** Take them with `radios.claim` before scanning and give them back with
-  `radios.release`.
+- **One mode owns the radios.** Take them with `ownership.claim` before scanning and give them back with
+  `ownership.release` (`quartermaster.system.ownership`).
 - **Colors come from the theme.** Screens draw with the named colors of `ui.gfx`, so all four themes recolor them.
 - **Words for both devices.** A message that names a key has a DIY Pi version too: the module's `PI_WORDS` table, or
   a `diy` flag fed from `app.square`. `tests/test_pi_words.py` walks every screen on both HATs to check it.
+- **Imports name their module.** Every import is absolute (`from quartermaster.radio import wifi`), and a package
+  imports only from the layers below it, as [docs/architecture.md](docs/architecture.md#code-map) shows.
 - **Docstrings say why.** Every module starts with a docstring that says what it is for. Comments are kept for what
   the code cannot say itself, such as a hardware quirk or a site's limit.
 - **American spelling**, in code and in the docs.

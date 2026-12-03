@@ -9,11 +9,13 @@ import types
 
 import pytest
 
-from quartermaster import ble, gnss, hardware, wigle
-from quartermaster.gnss import GPS, nmea_fix
-from quartermaster.power import Rails
-from quartermaster.tracker import BLE, BT, Ends, Tracker, WIFI
-from quartermaster.wifi import parse_iw_scan
+from quartermaster.logbook import gnss, wigle
+from quartermaster.logbook.gnss import GPS, nmea_fix
+from quartermaster.logbook.tracker import BLE, BT, WIFI, Ends, Tracker
+from quartermaster.radio import ble
+from quartermaster.radio.wifi import parse_iw_scan
+from quartermaster.system import hardware
+from quartermaster.system.power import Rails
 from tests.fakes import Clock
 
 SCAN = """BSS aa:bb:cc:dd:ee:01(on wlan1)
@@ -425,7 +427,7 @@ def test_gps_powers_rails_only_for_a_port_that_is_not_usb(tmp_path, monkeypatch)
 
 
 def test_managed_sweep_waits_for_results(monkeypatch):
-    from quartermaster import wifi
+    from quartermaster.radio import wifi
     monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
     now = [0.0]
     calls = []
@@ -456,7 +458,7 @@ def test_managed_sweep_waits_for_results(monkeypatch):
 
 
 def test_a_sweep_reads_the_whole_dump_once_and_counts_fresh_networks_by_their_last_seen_lines(monkeypatch):
-    from quartermaster import wifi
+    from quartermaster.radio import wifi
     monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
     now, dumps, parsed = [0.0], [], []
     stale = SCAN.replace("120 ms ago", "60000 ms ago").replace("10 ms ago", "70000 ms ago")
@@ -484,7 +486,7 @@ def test_a_sweep_reads_the_whole_dump_once_and_counts_fresh_networks_by_their_la
 
 def test_stopping_the_fleet_ends_the_sweep_in_progress_and_keeps_the_sweeps_already_heard(monkeypatch):
     import time
-    from quartermaster import wifi
+    from quartermaster.radio import wifi
     monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
     dumps, sweeping = [], threading.Event()
 
@@ -853,7 +855,9 @@ def test_a_radio_keeps_what_iw_said_last_while_iw_cannot_answer(tmp_path, monkey
 def test_a_signal_switches_the_gps_supplies_off_while_the_app_is_still_closing(tmp_path, monkeypatch):
     import signal
     import time
-    from quartermaster import __main__ as entry, config, faults, gnss, power, wigle
+    from quartermaster import __main__ as entry
+    from quartermaster.system import config, faults, power
+    from quartermaster.logbook import gnss, wigle
     from quartermaster.ui import app as app_module, display, keys
     rails = [tmp_path / "ext_5v_out", tmp_path / "grove_5v_out"]
     for path in rails:

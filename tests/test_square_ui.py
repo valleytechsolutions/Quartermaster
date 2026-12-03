@@ -1,6 +1,8 @@
 import pytest
 
-from quartermaster import accounts, drive_watch, powerguard, recon, uploads
+from quartermaster.alerts import drive_watch, recon
+from quartermaster.online import accounts, uploads
+from quartermaster.system import powerguard
 from quartermaster.ui import gfx, recon_screens, screens
 from quartermaster.ui.keys import Key
 from tests.fakes import Display, NO_FIX

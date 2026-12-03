@@ -4,7 +4,7 @@ twice, and how soon a network heard early in a long sweep is handed on."""
 
 import pytest
 
-from quartermaster import wifi
+from quartermaster.radio import wifi
 from tests.test_sweeps import IFACE, Radio, Told
 
 

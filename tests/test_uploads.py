@@ -10,7 +10,11 @@ import zlib
 
 import pytest
 
-from quartermaster import accounts, adsb, faults, mesh, uploads, wigle
+from quartermaster.aircraft import adsb
+from quartermaster.logbook import wigle
+from quartermaster.lora import mesh
+from quartermaster.online import accounts, uploads
+from quartermaster.system import faults
 from tests.test_core import FIX, NOW
 
 KEYS = {"wigle_name": "AIDabcdef0123456789", "wigle_token": "0123456789abcdef", "wdgwars_key": "f" * 64,

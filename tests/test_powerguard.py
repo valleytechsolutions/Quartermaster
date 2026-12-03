@@ -4,10 +4,13 @@ import time
 
 import pytest
 
-from quartermaster import config, deepscan, drive_watch, powerguard, wigle
-from quartermaster.engine import Wardrive
-from quartermaster.powerguard import PowerGuard
-from quartermaster.wifi import WifiFleet
+from quartermaster.alerts import drive_watch
+from quartermaster.logbook import wigle
+from quartermaster.modes.engine import Wardrive
+from quartermaster.radio import deepscan
+from quartermaster.radio.wifi import WifiFleet
+from quartermaster.system import config, powerguard
+from quartermaster.system.powerguard import PowerGuard
 from tests.test_core import FIX, NOW
 from tests.test_deepscan import FakeClient
 from tests.test_engine import FakeFleet, FakeGPS

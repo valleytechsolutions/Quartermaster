@@ -1,10 +1,11 @@
 """JCMK node, under Node in the menu: run as an external 6 GHz node of justcallmekoko's ESP32 Dual Band Wardriver,
 as his Pager node does. The first start lists the cores that answer, and the one picked is kept."""
 
-from .. import biscuit, jcmk
-from .biscuit_screen import BUSY, OTHER, summary
-from .gfx import AMBER, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, MUTED, RED, SURFACE, TEXT, W, clock, font
-from .screens import TOP, Screen
+from quartermaster.nodes import biscuit, jcmk
+from quartermaster.ui.biscuit_screen import BUSY, OTHER, summary
+from quartermaster.ui.gfx import (AMBER, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, MUTED, RED, SURFACE, TEXT, W, clock,
+                                  font)
+from quartermaster.ui.screens import TOP, Screen
 
 WORDS = {
     biscuit.STARTING: ("Starting", "Putting the 6 GHz adapter in node mode.", GOLD),

@@ -135,7 +135,7 @@ def test_the_package_passes_the_store_checks(tmp_path):
                      "usr/lib/systemd/system/quartermaster-radio.socket",
                      "usr/lib/udev/rules.d/70-quartermaster.rules"):
             assert name in files, name
-        for name in ("stats.py", "sitelogos.py", "ui/stats_screen.py", "assets/logos/wardrift.png"):
+        for name in ("online/stats.py", "online/sitelogos.py", "ui/stats_screen.py", "assets/logos/wardrift.png"):
             assert "usr/share/APPLaunch/apps/quartermaster/quartermaster/" + name in files, name
         services = [n for n in files if n.endswith(".service")]
         assert services and not any(runs_as_root(members.extractfile(files[n]).read().decode()) for n in services)
@@ -164,7 +164,8 @@ def test_the_package_passes_the_store_checks(tmp_path):
     subprocess.run(["dpkg-deb", "-x", str(deb), str(unpacked)], check=True)
     app_dir = unpacked / "usr/share/APPLaunch/apps/quartermaster"
     subprocess.run([sys.executable, "-c", "from quartermaster.ui.app import App"], cwd=app_dir, check=True)
-    subprocess.run([sys.executable, "-c", "from quartermaster import sitelogos; "
+    subprocess.run([sys.executable, "-c", "from quartermaster.online import sitelogos; "
                     "assert sitelogos.Logos().picture('wardrift').size == (96, 96)"], cwd=app_dir, check=True)
-    subprocess.run([sys.executable, "-c", "from quartermaster import dragon_link, recon; assert dragon_link.grades()["
-                    "'Axon / AB2 / AB3 / AB4 advertised name match'] == recon.LOW"], cwd=app_dir, check=True)
+    subprocess.run([sys.executable, "-c", "from quartermaster.alerts import dragon_link, recon; "
+                    "assert dragon_link.grades()['Axon / AB2 / AB3 / AB4 advertised name match'] == recon.LOW"],
+                   cwd=app_dir, check=True)

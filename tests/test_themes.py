@@ -1,12 +1,13 @@
 """Settings > Theme: Dark is the look the app has always had, and Light, BWM and WDGWars draw the same screens in
-their own colours."""
+their own colors."""
 
 import json
+import time
 
 from PIL import ImageDraw
 import pytest
 
-from quartermaster import config
+from quartermaster.system import config
 from quartermaster.ui import gfx, icons, screens, splash
 from tests.fakes import Display
 from tests.test_ui import make_app, press
@@ -17,7 +18,7 @@ PALETTE = ("BG", "SURFACE", "SURFACE_2", "LINE", "GREEN", "TEXT", "MUTED", "FAIN
            "GOLD_DIM", "GOLD_INK", "VIOLET", "PINK", "HACKER", "ROSE", "ALARM_FILL", "WATCH_FILL", "GLASS_FILL",
            "BANNER_TEXT")
 # Drawn as written in every theme: white on the red marks, the red of those marks, and the white card on About with
-# its black and grey words.
+# its black and gray words.
 SAME_IN_EVERY_THEME = {gfx.WHITE, (150, 24, 28), (0, 0, 0), (90, 90, 90)}
 
 
@@ -34,7 +35,7 @@ def contrast(one, other):
 
 
 class Seen(dict):
-    """A theme that changes no colour and notes every colour it is asked for."""
+    """A theme that changes no color and notes every color it is asked for."""
 
     def __init__(self):
         super().__init__((color, color) for color in gfx.LIGHT)
@@ -56,7 +57,7 @@ def test_the_setting_lists_four_themes_and_dark_is_the_one_a_new_install_has(tmp
     assert config.load(tmp_path / "set.json")["theme"] == "bwm"
 
 
-def test_dark_draws_every_colour_as_written_with_pillows_own_pen(tmp_path):
+def test_dark_draws_every_color_as_written_with_pillows_own_pen(tmp_path):
     app = make_app(tmp_path)
     assert app.cfg["theme"] == "dark" and gfx.THEMES["dark"] is None
     c = gfx.Canvas()
@@ -72,7 +73,7 @@ def test_dark_draws_every_colour_as_written_with_pillows_own_pen(tmp_path):
 
 
 @pytest.mark.parametrize("name", OTHERS)
-def test_a_theme_has_its_own_colour_for_every_colour_of_the_palette(name):
+def test_a_theme_has_its_own_color_for_every_color_of_the_palette(name):
     theme = gfx.THEMES[name]
     for constant in PALETTE:
         assert getattr(gfx, constant) in theme, constant
@@ -82,7 +83,7 @@ def test_a_theme_has_its_own_colour_for_every_colour_of_the_palette(name):
     assert set(theme) == set(gfx.LIGHT)
     for color in theme.values():
         assert len(color) == 3 and all(type(part) is int and 0 <= part <= 255 for part in color)
-        assert theme.get(color, color) == color, "a colour drawn twice must not change twice"
+        assert theme.get(color, color) == color, "a color drawn twice must not change twice"
     assert not SAME_IN_EVERY_THEME & set(theme)
 
 
@@ -122,7 +123,7 @@ def test_the_themes_are_what_their_names_say():
 
 
 @pytest.mark.parametrize("name", OTHERS)
-def test_a_theme_colours_the_ground_shapes_words_and_icons(name):
+def test_a_theme_colors_the_ground_shapes_words_and_icons(name):
     theme = gfx.THEMES[name]
     assert gfx.set_theme(name) == name
     c = gfx.Canvas()
@@ -149,9 +150,9 @@ def test_a_theme_colours_the_ground_shapes_words_and_icons(name):
     assert c.image.getpixel((170, 10)) == gfx.WHITE and c.image.getpixel((190, 10)) == (150, 24, 28)
 
 
-def test_every_colour_a_screen_draws_has_a_place_in_the_themes(tmp_path, monkeypatch):
-    """Every screen of the screenshots is drawn, on the Cardputer and on both HATs, and each colour it asks for is
-    one the themes know or one that is the same in all of them. A colour written straight into a screen would stay
+def test_every_color_a_screen_draws_has_a_place_in_the_themes(tmp_path, monkeypatch):
+    """Every screen of the screenshots is drawn, on the Cardputer and on both HATs, and each color it asks for is
+    one the themes know or one that is the same in all of them. A color written straight into a screen would stay
     as it is on a light ground."""
     seen = Seen()
     monkeypatch.setitem(gfx.THEMES, "seen", seen)
@@ -166,9 +167,9 @@ def test_every_colour_a_screen_draws_has_a_place_in_the_themes(tmp_path, monkeyp
         app = render_screens.build(home, render_screens.Hat(profile, size), theme="seen")
         render_screens.tour(app, home, lambda name: render_screens.steady(app))
         app.shutdown()
-    colours = {color for color in seen.asked if isinstance(color, tuple)}
-    assert len(colours) > 20 and {gfx.GOLD, gfx.TEXT, gfx.SURFACE, gfx.ALARM_FILL, gfx.BANNER_TEXT} <= colours
-    assert colours - set(gfx.LIGHT) <= SAME_IN_EVERY_THEME, sorted(colours - set(gfx.LIGHT) - SAME_IN_EVERY_THEME)
+    colors = {color for color in seen.asked if isinstance(color, tuple)}
+    assert len(colors) > 20 and {gfx.GOLD, gfx.TEXT, gfx.SURFACE, gfx.ALARM_FILL, gfx.BANNER_TEXT} <= colors
+    assert colors - set(gfx.LIGHT) <= SAME_IN_EVERY_THEME, sorted(colors - set(gfx.LIGHT) - SAME_IN_EVERY_THEME)
 
 
 def test_the_theme_changes_at_once_from_settings_and_is_there_at_the_next_start(tmp_path):
@@ -219,8 +220,8 @@ def test_the_square_screens_of_the_hats_follow_the_theme(size, tmp_path, monkeyp
     assert gfx.BWM[gfx.GOLD] in {picture.getpixel((x, y)) for x in range(size) for y in range(app.square.top)}
     press(app, "ENTER")
     assert app.wardriving
-    colours = {app.compose().getpixel((x, y)) for x in range(size) for y in range(size)}
-    assert gfx.BWM[gfx.GOLD] in colours and gfx.GOLD not in colours and gfx.BG not in colours
+    colors = {app.compose().getpixel((x, y)) for x in range(size) for y in range(size)}
+    assert gfx.BWM[gfx.GOLD] in colors and gfx.GOLD not in colors and gfx.BG not in colors
 
 
 def test_the_boot_animation_is_the_same_picture_in_every_theme(tmp_path, monkeypatch):
@@ -231,7 +232,7 @@ def test_the_boot_animation_is_the_same_picture_in_every_theme(tmp_path, monkeyp
     monkeypatch.setattr(Display, "profile", "st7789-240", raising=False)
     monkeypatch.setattr(Display, "width", 240, raising=False)
     monkeypatch.setattr(Display, "height", 240, raising=False)
-    monkeypatch.setattr(screens.time, "monotonic", lambda: 100.0)
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
     shown = []
     for name in ("dark", "light"):
         app = make_app(tmp_path / name, splash=True, theme=name)
@@ -246,7 +247,7 @@ def test_on_a_light_ground_the_pictures_are_the_ones_that_read_on_it():
     mark = c.art("biscuitshop-logo.png", (24, 24))
     white = gfx.image("biscuitshop-logo.png", (24, 24))
     assert mark.size == white.size and mark.getchannel("A").tobytes() == white.getchannel("A").tobytes()
-    assert {colour for _, colour in mark.convert("RGB").getcolors(100000)} == {gfx.LIGHT[gfx.TEXT]}
+    assert {color for _, color in mark.convert("RGB").getcolors(100000)} == {gfx.LIGHT[gfx.TEXT]}
     assert c.art("quartermaster-logo-dark.png", (22, 16)) is gfx.image("quartermaster-logo.png", (22, 16))
     assert c.art("bwm-logo.png", (28, 28)) is gfx.image("bwm-logo.png", (28, 28))
     for name in ("bwm", "wdgwars"):
@@ -257,7 +258,7 @@ def test_on_a_light_ground_the_pictures_are_the_ones_that_read_on_it():
     assert plain.image.getpixel((0, 0)) == gfx.BG
 
 
-def test_a_pillow_that_does_not_recolour_leaves_the_dark_theme_on(monkeypatch):
+def test_a_pillow_that_does_not_recolor_leaves_the_dark_theme_on(monkeypatch):
     monkeypatch.setattr(gfx, "_ThemeDraw", ImageDraw.ImageDraw)
     assert gfx.set_theme("light") == "dark"
     assert gfx.themed(gfx.GOLD) == gfx.GOLD and gfx.Canvas().plain

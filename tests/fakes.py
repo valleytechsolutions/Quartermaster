@@ -14,7 +14,7 @@ import struct
 import subprocess
 import zlib
 
-from quartermaster.wifi import band_of, channel_of
+from quartermaster.radio.wifi import band_of, channel_of
 
 FIX = {"valid": True, "latitude": 25.07805, "longitude": -77.34312, "satellites": 14, "hdop": 0.8, "age_seconds": 0.3,
        "source": "CP210x USB GPS (/dev/ttyUSB0)", "altMSL": 96.0, "status": "fix"}
@@ -763,7 +763,7 @@ class FakeFlasher:
         progress(self.size, self.size)
 
     def _fail(self, step):
-        from quartermaster.flasher import FlashError
+        from quartermaster.nodes.flasher import FlashError
         if self.at == step and self.error:
             raise FlashError(self.error)
 
@@ -1054,16 +1054,16 @@ class SkyHardware(Hardware):
 
 def adsb_frame(icao, me, df=17):
     """A DF17 (or DF18) frame with good parity."""
-    from quartermaster import modes
+    from quartermaster.aircraft import mode_s
     body = bytes([df << 3 | (5 if df == 17 else 0)]) + icao.to_bytes(3, "big") + me.to_bytes(7, "big")
-    return body + modes.syndrome(body + b"\0\0\0").to_bytes(3, "big")
+    return body + mode_s.syndrome(body + b"\0\0\0").to_bytes(3, "big")
 
 
 def reply_frame(df, icao, field):
     """A DF4/5 (short) or DF20/21 (long) reply whose parity carries the address."""
-    from quartermaster import modes
+    from quartermaster.aircraft import mode_s
     body = (df << 27 | field).to_bytes(4, "big") + (bytes(7) if df >= 20 else b"")
-    return body + (modes.syndrome(body + b"\0\0\0") ^ icao).to_bytes(3, "big")
+    return body + (mode_s.syndrome(body + b"\0\0\0") ^ icao).to_bytes(3, "big")
 
 
 def ident_me(callsign, tc=4, ca=3):
@@ -1076,11 +1076,11 @@ def ident_me(callsign, tc=4, ca=3):
 
 def cpr_encode(lat, lon, odd):
     """The 17 bit CPR latitude and longitude of a position, from the published encoding."""
-    from quartermaster import modes
+    from quartermaster.aircraft import mode_s
     dlat = 360.0 / (59 if odd else 60)
     yz = int(math.floor(131072 * ((lat % dlat) / dlat) + 0.5))
     rlat = dlat * (yz / 131072.0 + math.floor(lat / dlat))
-    dlon = 360.0 / max(modes.nl(rlat) - odd, 1)
+    dlon = 360.0 / max(mode_s.nl(rlat) - odd, 1)
     xz = int(math.floor(131072 * ((lon % dlon) / dlon) + 0.5))
     return yz % 131072, xz % 131072
 
@@ -1219,9 +1219,9 @@ class FakeRadio:
         self.profile = None
 
     def open(self, profile=None):
-        from quartermaster import lora
+        from quartermaster.lora import sx1262
         if self.error:
-            raise lora.RadioError(self.error)
+            raise sx1262.RadioError(self.error)
         self.opened.append(profile)
         self.profile = profile
         return self
@@ -1232,8 +1232,8 @@ class FakeRadio:
 
     def receive(self, timeout=0.25, wait=None):
         if self.error:
-            from quartermaster import lora
-            raise lora.RadioError(self.error)
+            from quartermaster.lora import sx1262
+            raise sx1262.RadioError(self.error)
         if self.packets:
             return self.packets.pop(0)
         (wait or (lambda seconds: None))(min(timeout, 0.002))

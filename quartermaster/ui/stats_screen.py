@@ -2,7 +2,7 @@
 
 The first page shows all three sites with their main number. Right goes through one page per site: its logo, who
 you are there, the main number and how it grew, your ranks, the bar that matters most on that site and six more
-numbers. The numbers come from quartermaster.stats, which keeps the last answer of each site for when there is no
+numbers. The numbers come from quartermaster.online.stats, which keeps the last answer of each site for when there is no
 internet. A square screen shows the same four pages, with the numbers of a site as a list to scroll.
 """
 
@@ -11,10 +11,10 @@ import re
 
 from PIL import Image, ImageDraw
 
-from .. import stats
-from .gfx import (AMBER, BG, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GOLD_DIM, GOLD_INK, GREEN, LINE, MUTED, RED, SURFACE,
-                  SURFACE_2, TEXT, VIOLET, W, font)
-from .screens import TOP, WHITE, Keys, Screen, TextInput
+from quartermaster.online import stats
+from quartermaster.ui.gfx import (AMBER, BG, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GOLD_DIM, GOLD_INK, GREEN, LINE, MUTED,
+                                  RED, SURFACE, SURFACE_2, TEXT, VIOLET, W, font)
+from quartermaster.ui.screens import TOP, WHITE, Keys, Screen, TextInput
 
 PAGES = ("all",) + stats.SERVICES
 TABS = {"all": "ALL", "wigle": "WiGLE", "wdgwars": "WDGWars", "wardrift": "Wardrift"}

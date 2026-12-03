@@ -8,11 +8,12 @@ import wave
 import numpy as np
 import pytest
 
-from quartermaster import config, dragon_link, drive_watch, recon, tones
-from quartermaster.drive_watch import DriveWatch, SsidConflicts, WatchList, ble_hint, wifi_hint
-from quartermaster.engine import Wardrive
-from quartermaster.recon_vendors import VENDOR_PREFIXES
-from quartermaster.recon_engine import AlertSound
+from quartermaster.alerts import dragon_link, drive_watch, recon, tones
+from quartermaster.alerts.drive_watch import DriveWatch, SsidConflicts, WatchList, ble_hint, wifi_hint
+from quartermaster.alerts.recon_vendors import VENDOR_PREFIXES
+from quartermaster.modes.engine import Wardrive
+from quartermaster.modes.recon_engine import AlertSound
+from quartermaster.system import config
 from tests.fakes import ADAPTERS, Ble, Clock, Fleet, Gps, networks
 from tests.test_core import FIX, NOW
 
@@ -529,7 +530,7 @@ def test_dragon_detector_lines_are_read_and_graded():
     assert dragon_link.parse("ALERT WATCH LIST HIT: car / -40 dBm / anything")["category"] == "mine"
     assert dragon_link.parse("ALERT Radio memory error: Could not allocate packet pool") is None
     assert dragon_link.parse("Commands: status, contacts") is None
-    assert dragon_link.recognised([b"Commands: status, contacts, selftest"])
+    assert dragon_link.recognized([b"Commands: status, contacts, selftest"])
 
     class Port:
         closed = False
@@ -1225,7 +1226,7 @@ def test_del_right_after_a_dialog_or_the_alert_list_covers_the_banner_goes_to_th
 
 def test_the_banner_can_sit_at_the_top_and_never_covers_the_counters_or_a_toast(tmp_path, monkeypatch, drawn):
     from tests.test_ui import placed, press
-    from quartermaster.ui import recon_screens, screens
+    from quartermaster.ui import gfx, recon_screens, screens
     assert config.DEFAULTS["alert_place"] == "bottom"
     app = flock_drive(tmp_path)
     press(app, "ESC", "S")
@@ -1244,7 +1245,7 @@ def test_the_banner_can_sit_at_the_top_and_never_covers_the_counters_or_a_toast(
     assert found["WI-FI"][0] < found["LOGGED"][0] + 30 < banner
     assert found["Saved"][0] > recon_screens.BANNER_TOP
     rows = [y for text, (y, _) in found.items() if text in ("2.4", "5", "BT") and y > 80]
-    assert rows and min(rows) > banner + recon_screens.BANNER_H and max(rows) + 11 <= screens.CONTENT_BOTTOM
+    assert rows and min(rows) > banner + recon_screens.BANNER_H and max(rows) + 11 <= gfx.CONTENT_BOTTOM
     press(app, "BACKSPACE")
     assert "Flock camera" not in placed(app, monkeypatch)
 

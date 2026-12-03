@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from quartermaster import power
+from quartermaster.system import power
 from quartermaster.ui import app as app_module, gfx, screens
 from quartermaster.ui.gfx import AMBER, GREEN, MUTED, RED, TEXT, W, Canvas, font
 from tests.fakes import ADAPTERS, FIX, NO_FIX, Hardware, networks
@@ -219,7 +219,7 @@ def bar(app):
 
 
 def fill(picture, percent_of_width):
-    """The colour inside the battery at a point along its 16 pixels of charge."""
+    """The color inside the battery at a point along its 16 pixels of charge."""
     return picture.getpixel((W - 5 - 22 + 2 + min(15, int(16 * percent_of_width / 100)), 8))
 
 
@@ -622,7 +622,7 @@ def drained(app, level, charging=False):
 
 def recovered_rows(tmp_path, app):
     """The rows a power cut right now would leave, once the next start has finished the log."""
-    from quartermaster import engine
+    from quartermaster.modes import engine
     from tests.test_engine import rows_of
     copy = tmp_path / "cut" / "logs"
     shutil.rmtree(copy, ignore_errors=True)

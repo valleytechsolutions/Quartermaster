@@ -1,7 +1,7 @@
 """Themes, fonts and drawing primitives for the 320x170 CardputerZero screen.
 
-The colours written here are the Dark theme: a near-black ground with brass-gold accents from the Quartermaster
-spyglass. Screens name these colours whatever theme is on, and a canvas draws each one as the theme shows it.
+The colors written here are the Dark theme: a near-black ground with brass-gold accents from the Quartermaster
+spyglass. Screens name these colors whatever theme is on, and a canvas draws each one as the theme shows it.
 """
 
 from functools import lru_cache
@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from ..names import one_line
+from quartermaster.system.names import one_line
 
 W, H = 320, 170
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
@@ -41,7 +41,7 @@ BANNER_TEXT = (230, 220, 210)
 
 
 def dim(color):
-    """The colour at half its light, for a mark that blinks."""
+    """The color at half its light, for a mark that blinks."""
     return tuple(part // 2 for part in color)
 
 
@@ -91,7 +91,7 @@ _inks, _light = None, False
 
 def set_theme(name):
     """Draw in this theme from the next frame on. An unknown name, or a Pillow that does not let a canvas change
-    the colours it is given, leaves the Dark theme on. Returns the theme in use."""
+    the colors it is given, leaves the Dark theme on. Returns the theme in use."""
     global _inks, _light
     _inks = THEMES.get(name)
     if _inks is not None:
@@ -104,7 +104,7 @@ def set_theme(name):
 
 
 def themed(color):
-    """The colour as the theme in use shows it. The Dark theme shows every colour as written."""
+    """The color as the theme in use shows it. The Dark theme shows every color as written."""
     if _inks is None:
         return color
     try:
@@ -114,7 +114,7 @@ def themed(color):
 
 
 class _ThemeDraw(ImageDraw.ImageDraw):
-    """Draws every colour it is given as the theme in use shows it."""
+    """Draws every color it is given as the theme in use shows it."""
 
     def _getink(self, ink, fill=None):
         return super()._getink(themed(ink), themed(fill))
@@ -152,7 +152,7 @@ def image(name, size=None):
 
 @lru_cache(maxsize=None)
 def stencil(name, size, color):
-    """A picture drawn in white only, in another colour."""
+    """A picture drawn in white only, in another color."""
     shape = image(name, size)
     picture = Image.new("RGBA", shape.size, tuple(color) + (0,))
     picture.putalpha(shape.getchannel("A"))
@@ -185,7 +185,7 @@ class Canvas:
     """A PIL image with the handful of primitives the screens need."""
 
     def __init__(self, size=(W, H), plain=False):
-        """`plain` draws every colour as written, whatever theme is on: the boot animation is its own picture."""
+        """`plain` draws every color as written, whatever theme is on: the boot animation is its own picture."""
         self.plain = plain or _inks is None
         self.image = Image.new("RGB", size, self.hue(BG))
         self.draw = ImageDraw.Draw(self.image) if self.plain else _ThemeDraw(self.image)
@@ -193,12 +193,12 @@ class Canvas:
         self.empty = None
 
     def hue(self, color):
-        """The colour as this canvas draws it."""
+        """The color as this canvas draws it."""
         return color if self.plain else themed(color)
 
     def art(self, name, size=None):
         """A picture from the assets as it reads on this canvas. On a light ground the spyglass has its dark
-        outline, and a picture drawn in white only is in the colour of the text."""
+        outline, and a picture drawn in white only is in the color of the text."""
         if self.plain or not _light:
             return image(name, size)
         if name in WHITE_ART:

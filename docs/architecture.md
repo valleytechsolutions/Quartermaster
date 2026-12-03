@@ -13,7 +13,7 @@ the tests and build the packages.
 - **The app runs unprivileged.** Anything that needs `CAP_NET_ADMIN` or `CAP_NET_RAW` goes through a small helper
   that systemd starts on demand, with a fixed command set and every argument checked.
 - **A wardrive never stops for an error.** Every worker loop catches unexpected errors, records them once a minute
-  at most in `errors.log` (`faults.note`), and carries on. A crash or a power cut loses at most a few seconds of
+  at most in `errors.log` (`system.faults.note`), and carries on. A crash or a power cut loses at most a few seconds of
   rows: logs are written as journals and finished on the next start.
 - **Hardware is found, not configured.** Wi-Fi adapters, GPS receivers, the Cap LoRa-1262 and RTL-SDR sticks are
   detected from sysfs, `iw` and the data they send. Nodes are the one exception: they are added by hand.
@@ -27,7 +27,7 @@ the tests and build the packages.
 flowchart LR
     subgraph user["App user (unprivileged)"]
         app["quartermaster<br/>python3 -m quartermaster"]
-        mon["Deep scan frame reader<br/>(monitor.run, spawned process)"]
+        mon["Deep scan frame reader<br/>(radio.monitor.run, spawned process)"]
         aplay["aplay<br/>(alert tones)"]
         rtl["rtl_adsb<br/>(aircraft)"]
     end
@@ -50,7 +50,7 @@ flowchart LR
 | --- | --- | --- |
 | `quartermaster` | The CardputerZero launcher, or `quartermaster@<user>.service` on a DIY Pi | The app: UI, scanning, logging, uploads |
 | Radio helper (`packaging/radiod.py`) | systemd socket activation, as a dynamic user | The only privileged code: monitor interfaces, direct scans, radio tuning and the 6 GHz node modes. Whatever a connection changed is put back when it closes, so an app crash never leaves an adapter in monitor mode |
-| Deep scan frame reader (`monitor.run`) | `multiprocessing` with the `spawn` context | Parsing 802.11 frames is CPU-bound; a process of its own keeps the screen and the managed scans smooth |
+| Deep scan frame reader (`radio.monitor.run`) | `multiprocessing` with the `spawn` context | Parsing 802.11 frames is CPU-bound; a process of its own keeps the screen and the managed scans smooth |
 | `rtl_adsb`, `aplay` | The app | Existing tools are used for the RTL-SDR and the sound card, so neither runs inside Python |
 
 ## Threads inside the app
@@ -62,17 +62,17 @@ runs a function on the main thread.
 | Thread | Owner | Job |
 | --- | --- | --- |
 | main | `ui.app.App.run` | Read keys, update the current screen, draw a frame when something changed |
-| `gps` | `gnss.GPS.run` | Find the GPS port, read NMEA, keep the latest fix |
+| `gps` | `logbook.gnss.GPS.run` | Find the GPS port, read NMEA, keep the latest fix |
 | `hardware` | `ui.app.HardwareWatch` | Notice adapters and GPS receivers being plugged in or out |
-| `wifi-<iface>`, `wifi-events` | `wifi.WifiFleet` | One scan loop per adapter, driven by kernel scan events, with polling as the fallback |
-| `ble` | `engine.Wardrive` / `recon_engine.Recon` | Bluetooth LE discovery through BlueZ |
-| `wardrive-housekeeping` | `engine.Wardrive` | Sync the log, flush extremes, rotate parts, follow adapters |
-| `drive-alerts` | `drive_watch.DriveWatch` | Grade the sightings that may matter, at low priority |
-| `nodes`, `node-<port>` | `nodes.NodeManager` | Serial links to ESP32 nodes and the channel plan between them |
-| `lora` | `mesh.Listener` | Meshtastic and MeshCore on the Cap LoRa-1262 |
-| `aircraft`, `rtl_adsb` | `adsb.Receiver` | Mode S frames from an RTL-SDR stick |
-| `uploader` | `uploads.Uploader` | Send finished logs once the device is online |
-| `tones` | `tones.ToneQueue` | Play alert sounds one at a time |
+| `wifi-<iface>`, `wifi-events` | `radio.wifi.WifiFleet` | One scan loop per adapter, driven by kernel scan events, with polling as the fallback |
+| `ble`, `recon-ble` | `modes.engine.Wardrive`, `modes.recon_engine.Recon` | Bluetooth LE discovery through BlueZ |
+| `wardrive-housekeeping` | `modes.engine.Wardrive` | Sync the log, flush extremes, rotate parts, follow adapters |
+| `drive-alerts` | `alerts.drive_watch.DriveWatch` | Grade the sightings that may matter, at low priority |
+| `nodes`, `node-<port>` | `nodes.esp32.NodeManager` | Serial links to ESP32 nodes and the channel plan between them |
+| `lora` | `lora.mesh.Listener` | Meshtastic and MeshCore on the Cap LoRa-1262 |
+| `aircraft`, `rtl_adsb` | `aircraft.adsb.Receiver` | Mode S frames from an RTL-SDR stick |
+| `uploader` | `online.uploads.Uploader` | Send finished logs once the device is online |
+| `tones` | `alerts.tones.ToneQueue` | Play alert sounds one at a time |
 
 Two rules keep this safe:
 
@@ -84,60 +84,68 @@ Two rules keep this safe:
 
 ```mermaid
 flowchart LR
-    wifi["wifi.WifiFleet<br/>iw / NetworkManager"] --> sink
-    ble["ble.BleScanner<br/>BlueZ"] --> sink
-    deep["deepscan.DeepScan<br/>monitor frames"] --> sink
-    nodes["nodes.NodeManager<br/>ESP32 nodes"] --> sink
-    gps["gnss.GPS"] -- "fix" --> sink
-    sink["engine.Wardrive<br/>place, filter, count"] --> tracker["tracker.Tracker<br/>one record per device"]
-    tracker --> wigle["wigle.WigleWriter<br/>WigleWifi-1.6 CSV"]
-    sink --> watch["drive_watch.DriveWatch<br/>Drive Alerts"]
+    wifi["radio.wifi.WifiFleet<br/>iw / NetworkManager"] --> sink
+    ble["radio.ble.BleScanner<br/>BlueZ"] --> sink
+    deep["radio.deepscan.DeepScan<br/>monitor frames"] --> sink
+    nodes["nodes.esp32.NodeManager<br/>ESP32 nodes"] --> sink
+    gps["logbook.gnss.GPS"] -- "fix" --> sink
+    sink["modes.engine.Wardrive<br/>place, filter, count"] --> tracker["logbook.tracker.Tracker<br/>one record per device"]
+    tracker --> wigle["logbook.wigle.WigleWriter<br/>WigleWifi-1.6 CSV"]
+    sink --> watch["alerts.drive_watch.DriveWatch<br/>Drive Alerts"]
     wigle --> logs[("~/quartermaster/logs")]
-    logs --> up["uploads.Uploader"] --> sites["WiGLE, WDGWars, Wardrift"]
+    logs --> up["online.uploads.Uploader"] --> sites["WiGLE, WDGWars, Wardrift"]
 ```
 
 1. Each scanner hands a batch of networks or devices to the wardrive's sink, tagged with the adapter that heard them.
-2. `engine.Wardrive` stamps the batch with the GPS fix. A node that reports late says how late, and the fix nearest
-   that moment is used, its accuracy widened by the distance driven since.
+2. `modes.engine.Wardrive` stamps the batch with the GPS fix. A node that reports late says how late, and the fix
+   nearest that moment is used, its accuracy widened by the distance driven since.
 3. Nothing counts until the first usable fix: the timer, the counters and the log all start there.
-4. `tracker.Tracker` keeps one record per device with its strongest and weakest sighting, and decides which
+4. `logbook.tracker.Tracker` keeps one record per device with its strongest and weakest sighting, and decides which
    sightings earn a row. By default a device gets two rows: its closest pass and the far edge of its range.
-5. `wigle.WigleWriter` writes rows only with a fresh fix and a sane UTC time, because WiGLE discards rows without
-   them. The log is a hidden journal while it is written, split into parts at 8 MB so every site accepts it, and
-   renamed when finished. A journal found at start is finished by `engine.recover`.
-6. `uploads.Uploader` sends finished logs over verified HTTPS and keeps a ledger of which site has which file.
+5. `logbook.wigle.WigleWriter` writes rows only with a fresh fix and a sane UTC time, because WiGLE discards rows
+   without them. The log is a hidden journal while it is written, split into parts at 8 MB so every site accepts it,
+   and renamed when finished. A journal found at start is finished by `modes.engine.recover`.
+6. `online.uploads.Uploader` sends finished logs over verified HTTPS and keeps a ledger of which site has which file.
 
-Recon (`recon_engine.Recon`) uses the same scanners and the same classifier (`recon`) as Drive Alerts, but writes no
-WiGLE log. The radio ownership lock (`radios`) makes sure only one of the two runs at a time.
+Recon (`modes.recon_engine.Recon`) uses the same scanners and the same classifier (`alerts.recon`) as Drive Alerts,
+but writes no WiGLE log. `system.ownership` makes sure only one of the two modes owns the radios at a time.
 
 ## Code map
 
-The package is grouped by layer. Arrows point from a layer to the layers it may import.
+Every module lives in one of ten packages, and the packages form layers. A package may use any package in a lower
+layer, never one beside it or above it.
 
 ```mermaid
 flowchart TD
-    entry["__main__"] --> ui
-    ui["UI<br/>ui.*"] --> domain
-    domain["Domain<br/>wardrive, Recon, alerts, mesh, aircraft, nodes, online"] --> base
-    base["Foundation<br/>config, faults, names, radios, hardware, power"]
+    L6["ui<br/>screens, drawing, the display and keys of each device"] --> L5
+    L5["modes<br/>the wardrive and Recon"] --> L4
+    L4["online<br/>uploads, keys, stats, update checks, phone setup"] --> L3
+    L3["lora: the Cap LoRa-1262 and mesh nodes &nbsp;·&nbsp; nodes: ESP32 nodes and the 6 GHz node modes"] --> L2
+    L2["aircraft: RTL-SDR and Mode S &nbsp;·&nbsp; alerts: Drive Alerts, the classifier, tones"] --> L1
+    L1["logbook: GPS, device records, WiGLE logs &nbsp;·&nbsp; radio: Wi-Fi, Bluetooth, monitor mode"] --> L0
+    L0["system<br/>settings, faults, hardware, power, which mode owns the radios"]
 ```
 
-| Area | Modules | Responsibility |
+| Package | Modules | Responsibility |
 | --- | --- | --- |
-| Entry | `__main__` | Parse arguments, open the display and input for the device, start the GPS, run the app |
-| Foundation | `config`, `faults`, `names`, `radios`, `hardware`, `power`, `powerguard`, `selfupdate` | Settings on disk, error notes, safe display of names heard on the air, who owns the radios, hardware discovery, the battery and the 5 V rails, USB power budgeting, noticing an update |
-| Radios | `wifi`, `ble`, `deepscan`, `monitor`, `radio_helper` | Managed Wi-Fi scans on every adapter, Bluetooth LE, monitor-mode listening and its frame parser, the client of the privileged helper |
-| Wardrive | `engine`, `tracker`, `wigle`, `gnss` | The wardrive itself, per-device records, the WiGLE CSV format, GPS |
-| Alerts and Recon | `drive_watch`, `recon`, `recon_engine`, `recon_vendors`, `dragon_link`, `tones` | Classifying surveillance devices, Drive Alerts, Recon mode, a Dragon Detector on USB, alert sounds |
-| LoRa | `lora`, `mesh`, `meshpackets`, `lorawan` | The Cap LoRa-1262 driver, Meshtastic and MeshCore nodes, LoRaWAN operators |
-| Aircraft | `adsb`, `modes`, `skyview` | RTL-SDR receiver, Mode S and ADS-B decoding, the aircraft viewer |
-| Nodes | `nodes`, `planner`, `flasher`, `biscuit`, `jcmk` | ESP32 nodes over USB serial, sharing channels between them, flashing them, and the two modes in which Quartermaster is itself a 6 GHz node |
-| Online | `uploads`, `accounts`, `stats`, `sitelogos`, `updates_check`, `setup_server`, `qr` | Uploads, upload keys, your standing on each site, update checks, the phone setup page and its QR code |
-| UI | `ui.app`, `ui.screens`, `ui.*_screen(s)`, `ui.square`, `ui.gfx`, `ui.icons`, `ui.splash` | Navigation and the main loop, every screen, the square HAT layouts, themes and drawing |
-| UI devices | `ui.display`, `ui.hat`, `ui.keys` | The CardputerZero framebuffer, the Waveshare HATs, keyboard input mapped to logical keys |
+| `system` | `config`, `faults`, `names`, `ownership`, `hardware`, `power`, `powerguard`, `selfupdate` | Settings on disk, error notes, safe display of names heard on the air, which mode owns the radios, hardware discovery, the battery and the 5 V rails, USB power budgeting, noticing an update |
+| `logbook` | `gnss`, `tracker`, `wigle` | GPS from any receiver, one record per device with its strongest and weakest sighting, the WigleWifi-1.6 log format and its journals |
+| `radio` | `wifi`, `ble`, `deepscan`, `monitor`, `planner`, `helper_client` | Managed Wi-Fi scans on every adapter, Bluetooth LE, monitor-mode listening and its frame parser, sharing channels between radios, the client of the privileged helper |
+| `aircraft` | `adsb`, `mode_s`, `skyview` | The RTL-SDR receiver, Mode S and ADS-B decoding, the aircraft viewer |
+| `alerts` | `drive_watch`, `recon`, `recon_vendors`, `dragon_link`, `tones` | Recognizing surveillance devices, Drive Alerts, a Dragon Detector on USB, alert sounds |
+| `lora` | `sx1262`, `mesh`, `meshpackets`, `lorawan` | The Cap LoRa-1262 radio, Meshtastic and MeshCore nodes, LoRaWAN operators |
+| `nodes` | `esp32`, `flasher`, `biscuit`, `jcmk` | ESP32 nodes over USB serial, flashing them, and the two modes in which Quartermaster is itself a 6 GHz node |
+| `online` | `uploads`, `accounts`, `stats`, `sitelogos`, `updates_check`, `setup_server`, `qr` | Uploads, upload keys, your standing on each site, update checks, the phone setup page and its QR code |
+| `modes` | `engine`, `recon_engine` | The two modes that own the radios: the wardrive, which logs, and Recon, which only watches |
+| `ui` | `app`, `screens`, `*_screen(s)`, `square`, `gfx`, `icons`, `splash`, `display`, `hat`, `keys` | Navigation and the main loop, every screen, the square HAT layouts, themes and drawing, the CardputerZero framebuffer, the Waveshare HATs, keyboard input mapped to logical keys |
 
-`tests/test_architecture.py` enforces these boundaries: nothing below the UI imports the UI, and every module states
-its purpose in a docstring.
+`__main__` sits above all of them: it parses the arguments, opens the display and input of the device, starts the
+GPS and runs the app.
+
+`tests/test_architecture.py` holds these rules: every package has its layer, no package imports from above, every
+import names the module it comes from, and every module starts with a docstring that says what it is for. The one
+exception is `system.config`, which reads the catalogs of alert kinds and tones it checks settings against when a
+setting is loaded, not when it is imported.
 
 ### Screens
 
@@ -146,21 +154,26 @@ Every screen is a subclass of `ui.screens.Screen`. It draws into the content are
 often it needs a new frame. `ui.app.App` keeps a stack of screens, draws the status bar, banners and key hints
 around the current one, and pushes a `Modal` such as `Confirm` or `TextInput` on top when it asks something.
 
+`ui.screens` is a package with one module per part of the menu (`home`, `wardrive`, `hardware`, `logs`, `uploads`,
+`settings`, `nodes`, `about`), the shared `base` and the `dialogs`. Its `__init__` names every screen, so the app
+opens one as `screens.Settings`. A feature with screens of its own keeps them beside it: `recon_screens`,
+`sky_screens`, `stats_screen`, `node_screen`, `biscuit_screen` and `jcmk_screen`.
+
 On a DIY Pi the same screens run, and `ui.square.SquareUI` gives the ones that need it a layout of their own for the
 square HAT screens. Words that differ on the Pi (button names instead of key letters) come from the `PI_WORDS`
-tables and the `diy` flags fed from `app.square`. Themes recolor every canvas as it is drawn, so screens name colors from `ui.gfx` and never mix their
-own.
+tables and the `diy` flags fed from `app.square`. Themes recolor every canvas as it is drawn, so screens name colors
+from `ui.gfx` and never mix their own.
 
 ## State on disk
 
 | Path | Written by | Contents |
 | --- | --- | --- |
-| `~/.config/quartermaster/config.json` | `config` | Settings |
-| `~/.config/quartermaster/accounts.json` | `accounts` | Upload keys, readable only by the user |
-| `~/quartermaster/logs/` | `engine`, `wigle` | WiGLE logs, summaries, aircraft and mesh files. Dot files are journals still being written |
-| `~/quartermaster/recon/`, `aircraft/` | `recon_engine`, `drive_watch`, `skyview` | Recon findings, Drive Alerts, aircraft captures |
-| `~/quartermaster/uploads.json` | `uploads` | Which site already has which file |
-| `~/quartermaster/errors.log` | `faults` | Unexpected errors, capped at 200 KB |
+| `~/.config/quartermaster/config.json` | `system.config` | Settings |
+| `~/.config/quartermaster/accounts.json` | `online.accounts` | Upload keys, readable only by the user |
+| `~/quartermaster/logs/` | `modes.engine`, `logbook.wigle` | WiGLE logs, summaries, aircraft and mesh files. Dot files are journals still being written |
+| `~/quartermaster/recon/`, `aircraft/` | `modes.recon_engine`, `alerts.drive_watch`, `aircraft.skyview` | Recon findings, Drive Alerts, aircraft captures |
+| `~/quartermaster/uploads.json` | `online.uploads` | Which site already has which file |
+| `~/quartermaster/errors.log` | `system.faults` | Unexpected errors, capped at 200 KB |
 
 `QUARTERMASTER_HOME`, `QUARTERMASTER_CONFIG` and `QUARTERMASTER_ACCOUNTS` move these, which the tests use to run in
 a temporary folder.
@@ -176,7 +189,7 @@ a temporary folder.
 
 Both install the radio helper, its socket, a udev rule and a tmpfiles entry. `tools/build_image.sh` turns the Pi
 package into ready-to-flash SD card images. The ESP32 node firmware in `firmware/quartermaster-node` is built with
-ESP-IDF, and its binaries ship inside the app so a node can be flashed from the device (`flasher`). The serial
+ESP-IDF, and its binaries ship inside the app so a node can be flashed from the device (`nodes.flasher`). The serial
 protocol between app and node is described in [firmware/PROTOCOL.md](../firmware/PROTOCOL.md).
 
 ## Testing

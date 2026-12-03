@@ -7,7 +7,7 @@ import time
 
 from PIL import Image, ImageDraw
 
-from .gfx import H, W, Canvas, font, image
+from quartermaster.ui.gfx import H, W, Canvas, font, image
 
 SAIL_GOLD = (245, 179, 1)
 SAIL_CREAM = (252, 240, 204)
@@ -105,7 +105,7 @@ def warm():
 
 
 def fit_square(picture, size):
-    """The animation on a square screen: the whole picture, centred from top to bottom."""
+    """The animation on a square screen: the whole picture, centered from top to bottom."""
     c = Canvas((size, size), plain=True)
     picture = picture.copy()
     picture.thumbnail((size, size), Image.Resampling.LANCZOS)

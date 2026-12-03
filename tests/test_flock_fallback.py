@@ -1,7 +1,7 @@
 import pytest
 
-from quartermaster import recon
-from quartermaster.drive_watch import ble_hint, wifi_hint
+from quartermaster.alerts import recon
+from quartermaster.alerts.drive_watch import ble_hint, wifi_hint
 from tests.fakes import Clock
 from tests.test_drive_watch import watch, wifi
 

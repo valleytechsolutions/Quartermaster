@@ -8,22 +8,26 @@ import time
 
 from PIL import Image
 
-from .. import accounts, adsb, config, drive_watch, faults, flasher, hardware, lora, mesh, power, powerguard, tones
-from .. import selfupdate, skyview, updates_check
-from .. import engine, uploads
-from ..biscuit import BiscuitLink
-from ..jcmk import JcmkLink
-from ..engine import DEFAULT_ROOT, Wardrive
-from ..nodes import NodeManager
-from ..recon_engine import AlertSound, Recon
-from ..setup_server import SetupServer
-from ..stats import Stats, path_for
-from . import icons, recon_screens, screens
-from .node_screen import NodeMenu
-from .stats_screen import StatsPages
-from .gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE, TEXT, W, Canvas,
-                  clock, dim, font, set_theme)
-from .keys import navigation
+from quartermaster.aircraft import adsb, skyview
+from quartermaster.alerts import drive_watch, tones
+from quartermaster.lora import mesh, sx1262
+from quartermaster.modes import engine
+from quartermaster.modes.engine import DEFAULT_ROOT, Wardrive
+from quartermaster.modes.recon_engine import AlertSound, Recon
+from quartermaster.nodes import flasher
+from quartermaster.nodes.biscuit import BiscuitLink
+from quartermaster.nodes.esp32 import NodeManager
+from quartermaster.nodes.jcmk import JcmkLink
+from quartermaster.online import accounts, updates_check, uploads
+from quartermaster.online.setup_server import SetupServer
+from quartermaster.online.stats import Stats, path_for
+from quartermaster.system import config, faults, hardware, power, powerguard, selfupdate
+from quartermaster.ui import icons, recon_screens, screens
+from quartermaster.ui.gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE,
+                                  TEXT, W, Canvas, clock, dim, font, set_theme)
+from quartermaster.ui.keys import navigation
+from quartermaster.ui.node_screen import NodeMenu
+from quartermaster.ui.stats_screen import StatsPages
 
 STALL_SECONDS = 10
 FAULT_LIMIT, FAULT_WINDOW = 3, 10.0
@@ -242,7 +246,7 @@ class App:
         set_theme(cfg.get("theme"))
         self.square = None
         if getattr(display, "profile", None) in ("st7735-128", "st7789-240"):
-            from .square import SquareUI
+            from quartermaster.ui.square import SquareUI
             self.square = SquareUI(display.width)
         self.root = root
         self.logs_dir = root / "logs"
@@ -252,7 +256,7 @@ class App:
         self._thread = threading.current_thread()
         self.nodes.on_change = lambda entries: self.on_screen_thread(lambda: self.change("nodes", self.nodes.entries()))
         self.nodes.on_key = lambda key: self.call_soon(lambda: self.change("cluster_key", key))
-        self.cap = cap if cap is not None else lora.Cap(getattr(gps, "rails", None))
+        self.cap = cap if cap is not None else sx1262.Cap(getattr(gps, "rails", None))
         self.country_asked = False
         self.player = tones.Player()
         self.wardrive_factory = wardrive or (lambda c, g: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap,
@@ -473,8 +477,8 @@ class App:
             self.uploader.kick()
         if key == "country":
             self.nodes.set_country(value)
-        if key == "lora" and value is not False and self.cap.state == lora.OFF:
-            self.cap.state = lora.CHECKING
+        if key == "lora" and value is not False and self.cap.state == sx1262.OFF:
+            self.cap.state = sx1262.CHECKING
             self.cap.start()
         self.recon.cfg = dict(self.cfg)
         self.stale()

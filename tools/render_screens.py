@@ -17,15 +17,21 @@ from PIL import features
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from quartermaster import (accounts, adsb, biscuit, config, deepscan, drive_watch, jcmk, lora, mesh,  # noqa: E402
-                           skyview, stats, tones, uploads, wigle)
-from quartermaster.recon import STRONG  # noqa: E402
-from quartermaster.engine import Wardrive  # noqa: E402
-from quartermaster.nodes import NodeManager  # noqa: E402
-from quartermaster.recon_engine import Recon  # noqa: E402
-from quartermaster.ui import gfx, screens, splash  # noqa: E402
-from quartermaster.ui.app import App, FlashJob  # noqa: E402
-from quartermaster.ui.keys import ScriptedInput  # noqa: E402
+from quartermaster.aircraft import adsb, skyview
+from quartermaster.alerts import drive_watch, tones
+from quartermaster.alerts.recon import STRONG
+from quartermaster.logbook import wigle
+from quartermaster.lora import mesh, sx1262
+from quartermaster.modes.engine import Wardrive
+from quartermaster.modes.recon_engine import Recon
+from quartermaster.nodes import biscuit, jcmk
+from quartermaster.nodes.esp32 import NodeManager
+from quartermaster.online import accounts, stats, uploads
+from quartermaster.radio import deepscan
+from quartermaster.system import config
+from quartermaster.ui import gfx, screens, splash
+from quartermaster.ui.app import App, FlashJob
+from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, Ble, Clock, Display, FakeAir, FakeBus, FakeCap, FakeHub, FakeNode,  # noqa: E402
                          FakeRtlAdsb, Fleet, Gps, Hardware, NoBle, QuietFleet, Silent, adsb_frame, frames_for,
                          plane, usb_serial, velocity_me)
@@ -218,7 +224,7 @@ def build(root, display=None, theme="dark"):
               wardrive=lambda c, g: Wardrive(c, g, root=root, adapters=ADAPTERS, ble=Ble(BLUETOOTH), fleet=Fleet,
                                              clock=lambda: next(ticks)),
               recon=recon, uploader=uploader, hw=Hardware(), accounts_path=root / "accounts.json",
-              config_path=root / "config.json", setup=Site, cap=FakeCap(lora.ABSENT),
+              config_path=root / "config.json", setup=Site, cap=FakeCap(sx1262.ABSENT),
               tester=lambda service, saved: uploads.Outcome(uploads.DONE, "Signed in to %s as blackbeard"
                                                             % accounts.SERVICE_NAMES[service]),
               stats=sample_stats(KEYS))

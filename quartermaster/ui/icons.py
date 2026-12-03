@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
-from .gfx import image
+from quartermaster.ui.gfx import image
 
 INK, HOLE = 255, 0
 BISCUIT_LOGO, BISCUIT_WHOLE, BISCUIT_GAIN = "biscuitshop-logo.png", 24, 1.6

@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from quartermaster import wifi
+from quartermaster.radio import wifi
 
 IFACE = "wlan1"
 

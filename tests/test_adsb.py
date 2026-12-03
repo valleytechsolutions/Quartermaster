@@ -13,7 +13,8 @@ import time
 
 import pytest
 
-from quartermaster import adsb, hardware
+from quartermaster.aircraft import adsb
+from quartermaster.system import hardware
 from tests.fakes import FIX, FakeReadsb, FakeRtlAdsb, Gps, frames_for, plane, sky_json
 from tests.test_core import NOW
 
@@ -536,7 +537,7 @@ def test_a_wardrive_started_before_the_clock_was_set_is_named_after_its_first_ai
 
 
 def test_aircraft_heard_while_the_system_clock_is_days_off_are_moved_to_the_gps_time(tmp_path):
-    from quartermaster.engine import gps_epoch
+    from quartermaster.logbook.gnss import gps_epoch
     behind = 5 * 86400
     clock = Clock(NOW - behind)
     gps = Gps(dict(FIX, valid=False))
@@ -698,7 +699,7 @@ def test_between_wardrives_a_readsb_that_runs_or_another_program_on_the_stick_is
 QUARTERMASTER = r"""
 import sys, time
 from pathlib import Path
-from quartermaster import adsb
+from quartermaster.aircraft import adsb
 from tests.fakes import FIX, Gps
 script, base, mode, name = sys.argv[1:]
 base = Path(base)
@@ -1060,8 +1061,8 @@ def piped(pieces, gap=0.0):
 
 
 def test_a_flood_of_lines_is_dropped_past_the_limit_each_second():
-    from quartermaster import modes
-    decoder, seconds = modes.Decoder(), iter([0.0, 0.5, 1.2, 1.3, 2.5])
+    from quartermaster.aircraft import mode_s
+    decoder, seconds = mode_s.Decoder(), iter([0.0, 0.5, 1.2, 1.3, 2.5])
     line = b"*8d4840d6202cc371c32ce0576098;\r\n"
     chunks = [line * 150, line * 30, line * 150, line * 2, b"*" + b"8d" * 60]
     sizes = iter([len(chunk) for chunk in chunks] + [1])
@@ -1074,7 +1075,7 @@ def test_a_flood_of_lines_is_dropped_past_the_limit_each_second():
 
 
 def test_rtl_adsb_writing_each_frame_in_pieces_wakes_the_reader_once_per_pause_not_once_per_piece():
-    from quartermaster import modes
+    from quartermaster.aircraft import mode_s
     frames = frames_for(plane("a1b2c3", *NEAR)) * 6
     pieces = [piece for frame in frames for piece in [frame[:1]] + [frame[i:i + 2] for i in range(1, len(frame) - 3, 2)]
               + [frame[-3:]]]
@@ -1094,7 +1095,7 @@ def test_rtl_adsb_writing_each_frame_in_pieces_wakes_the_reader_once_per_pause_n
         def __exit__(self, *exc):
             return False
     stream, thread = piped(pieces, gap=0.0002)
-    decoder = modes.Decoder()
+    decoder = mode_s.Decoder()
     started = time.monotonic()
     with stream:
         adsb.listen(stream, decoder, Lock(), read=read)
@@ -1105,10 +1106,10 @@ def test_rtl_adsb_writing_each_frame_in_pieces_wakes_the_reader_once_per_pause_n
 
 
 def test_rtl_adsb_frames_are_read_and_decoded_cheaply():
-    from quartermaster import modes
+    from quartermaster.aircraft import mode_s
     noise = [b"*5d4840d6abcdef;\r\n", b"*a0001838ca3e51f0a8000047a36a;\r\n"]
     lines = frames_for(plane("a1b2c3", *NEAR)) * 300 + noise * 300
-    decoder = modes.Decoder()
+    decoder = mode_s.Decoder()
     decoder.receiver = NEAR
     start = time.perf_counter()
     for index, line in enumerate(lines):

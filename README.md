@@ -1092,6 +1092,8 @@ The package lands in `build/`. Run these steps on Debian, Ubuntu, Raspberry Pi O
 
 On the Cardputer, `/usr/share/APPLaunch/bin/quartermaster --probe` lists the adapters and GPS ports it can see, and whether the Cap LoRa-1262 answers. On a DIY Pi, `quartermaster --probe` lists the display setting, the adapters and the GPS ports.
 
+For developers, [docs/architecture.md](docs/architecture.md) explains how the code is put together: the processes, the threads, the way a sighting becomes a log row, and what each package does. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the tests on both library sets, redraw the screens and build the packages.
+
 ## Credits
 
 Recon and Drive Alerts build on this work and research:

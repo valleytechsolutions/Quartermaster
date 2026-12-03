@@ -16,7 +16,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from quartermaster import flasher  # noqa: E402
+from quartermaster.nodes import flasher
 
 OUT = ROOT / "docs" / "flasher"
 LOGO = ROOT / "assets" / "brand" / "quartermaster-logo.svg"

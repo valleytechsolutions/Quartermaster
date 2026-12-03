@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-from quartermaster import flasher
-from quartermaster.flasher import FlashError, Flasher
+from quartermaster.nodes import flasher
+from quartermaster.nodes.flasher import Flasher, FlashError
 from tests.fakes import Rom
 
 APP, NVS, OTADATA, TABLE = 0x20000, 0x9000, 0xF000, 0x8000

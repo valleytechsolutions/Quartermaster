@@ -25,13 +25,15 @@ def main(argv=None):
     path = [d for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep) if d]
     os.environ["PATH"] = os.pathsep.join(path + [d for d in ("/usr/sbin", "/sbin") if d not in path])
 
-    from . import __version__, config
+    from quartermaster import __version__
+    from quartermaster.system import config
     if args.version:
         print(__version__)
         return 0
     cardputer = args.display == "cardputer"
     if args.probe:
-        from . import hardware, lora
+        from quartermaster.lora import sx1262
+        from quartermaster.system import hardware
         gps_ports = partial(hardware.gps_candidates, cardputer=cardputer)
         print("display  %s" % args.display)
         for adapter in hardware.wifi_adapters():
@@ -42,10 +44,10 @@ def main(argv=None):
         for port in gps_ports():
             print("gps   %(path)s  %(label)s" % port)
         if cardputer:
-            cap = lora.Cap()
+            cap = sx1262.Cap()
             cap.start()
             cap.wait(10)
-            print("lora  Cap LoRa-1262: %s" % ("found" if cap.found else lora.WORDS.get(cap.state, cap.state)))
+            print("lora  Cap LoRa-1262: %s" % ("found" if cap.found else sx1262.WORDS.get(cap.state, cap.state)))
         return 0
 
     cfg = config.load()
@@ -54,8 +56,8 @@ def main(argv=None):
     with ExitStack() as cleanup:
         try:
             if cardputer:
-                from .ui.display import FramebufferDisplay
-                from .ui.keys import EvdevInput
+                from quartermaster.ui.display import FramebufferDisplay
+                from quartermaster.ui.keys import EvdevInput
                 display = FramebufferDisplay()
                 cleanup.callback(display.close)
                 keyboard = EvdevInput()
@@ -68,7 +70,7 @@ def main(argv=None):
                     os.chdir(gpio_dir)
                     if "LG_WD" in os.environ:
                         startup.callback(os.environ.__setitem__, "LG_WD", os.environ.pop("LG_WD"))
-                    from .ui.hat import HatDisplay, HatInput
+                    from quartermaster.ui.hat import HatDisplay, HatInput
                     display = HatDisplay(args.display)
                     cleanup.callback(display.close)
                     keyboard = HatInput()
@@ -78,16 +80,19 @@ def main(argv=None):
             return 2
         intro = None
         if not args.no_splash and cfg.get("splash", True):
-            from .ui.splash import Intro
+            from quartermaster.ui.splash import Intro
             intro = Intro(display, None if cardputer else display.width)
             cleanup.callback(intro.stop)
 
-        from . import faults, hardware, lora, selfupdate, updates_check, wigle
-        from .ui.gfx import GREEN
-        from .engine import DEFAULT_ROOT
-        from .gnss import GPS
-        from .power import Rails
-        from .ui.app import App, HardwareWatch
+        from quartermaster.lora import sx1262
+        from quartermaster.online import updates_check
+        from quartermaster.system import faults, hardware, selfupdate
+        from quartermaster.logbook import wigle
+        from quartermaster.ui.gfx import GREEN
+        from quartermaster.modes.engine import DEFAULT_ROOT
+        from quartermaster.logbook.gnss import GPS
+        from quartermaster.system.power import Rails
+        from quartermaster.ui.app import App, HardwareWatch
         faults.path = DEFAULT_ROOT / "errors.log"
         gps_ports = partial(hardware.gps_candidates, cardputer=cardputer)
         rails = Rails() if cardputer else Rails(())
@@ -99,7 +104,7 @@ def main(argv=None):
         cleanup.callback(worker.join, 3)
         cleanup.callback(stopped.set)
         app = App(display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=not args.no_splash, intro=intro,
-                  hw=HardwareWatch(gps_ports=gps_ports), cap=lora.Cap(rails, cardputer=cardputer),
+                  hw=HardwareWatch(gps_ports=gps_ports), cap=sx1262.Cap(rails, cardputer=cardputer),
                   updates=updates_check.check if cardputer else updates_check.check_pi)
         wigle.prune_empty(app.logs_dir)
 

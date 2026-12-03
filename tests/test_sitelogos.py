@@ -15,7 +15,7 @@ import zlib
 from PIL import Image, PngImagePlugin
 import pytest
 
-from quartermaster import sitelogos, uploads
+from quartermaster.online import sitelogos, uploads
 
 BASE = "https://site.example/"
 PAGE = """<html><head>
@@ -242,7 +242,7 @@ def test_a_new_start_reads_every_kind_without_loading_all_that_pillow_has(tmp_pa
         (tmp_path / kind).write_bytes(picture((64, 64), kind=kind))
     code = ("import sys\n"
             "from pathlib import Path\n"
-            "from quartermaster import sitelogos\n"
+            "from quartermaster.online import sitelogos\n"
             "for kind in sys.argv[2:]:\n"
             "    assert sitelogos.decode((Path(sys.argv[1]) / kind).read_bytes()).size == (64, 64), kind\n"
             "loaded = [name for name in sys.modules if name.startswith('PIL.') and name.endswith('ImagePlugin')]\n"
@@ -675,7 +675,7 @@ def test_the_whole_search_runs_against_a_real_page(site, tmp_path):
 
 
 def test_the_modules_that_reach_the_internet_are_loaded_only_when_a_logo_is_read():
-    code = ("import sys, quartermaster.sitelogos as s\n"
+    code = ("import sys, quartermaster.online.sitelogos as s\n"
             "assert 'urllib.request' not in sys.modules and 'html' not in sys.modules, sorted(sys.modules)\n"
             "s.icon_links('<link rel=icon href=/a.png>', 'https://a.example/')\n"
             "assert 'urllib.request' not in sys.modules\n")

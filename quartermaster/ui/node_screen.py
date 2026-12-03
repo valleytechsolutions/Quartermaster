@@ -1,12 +1,12 @@
 """Node, in the menu: Quartermaster's own ESP32 nodes and their flasher, and the two modes in which Quartermaster is
 itself a 6 GHz node, for a Biscuit or for justcallmekoko's Dual Band Wardriver."""
 
-from .. import biscuit
-from . import icons
-from .biscuit_screen import BiscuitNode, summary
-from .gfx import FAINT, GOLD, MUTED, TEXT, W, font
-from .jcmk_screen import JcmkNode, mode_summary
-from .screens import TOP, FlashTargets, ListMixin, Screen, plural
+from quartermaster.nodes import biscuit
+from quartermaster.ui import icons
+from quartermaster.ui.biscuit_screen import BiscuitNode, summary
+from quartermaster.ui.gfx import FAINT, GOLD, MUTED, TEXT, W, font
+from quartermaster.ui.jcmk_screen import JcmkNode, mode_summary
+from quartermaster.ui.screens import TOP, FlashTargets, ListMixin, Screen, plural
 
 ENTRIES = (
     ("nodes", "My nodes", "chip", "ESP32 boards that scan for Quartermaster"),

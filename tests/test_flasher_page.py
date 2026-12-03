@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from quartermaster import flasher
+from quartermaster.nodes import flasher
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))

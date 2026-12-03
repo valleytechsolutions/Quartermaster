@@ -8,8 +8,9 @@ import urllib.parse
 
 import pytest
 
-from quartermaster import accounts, hardware, qr, uploads
-from quartermaster.setup_server import SetupServer
+from quartermaster.online import accounts, qr, uploads
+from quartermaster.online.setup_server import SetupServer
+from quartermaster.system import hardware
 from tests.test_uploads import KEYS, make_log
 
 

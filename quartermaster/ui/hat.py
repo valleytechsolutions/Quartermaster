@@ -5,7 +5,7 @@ import socket
 from contextlib import ExitStack
 from functools import partial
 
-from .keys import EvdevInput, Key
+from quartermaster.ui.keys import EvdevInput, Key
 
 
 # BCM numbers. Both HATs have the same joystick and three active-low buttons.

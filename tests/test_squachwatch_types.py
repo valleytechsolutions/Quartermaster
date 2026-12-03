@@ -4,8 +4,10 @@ saved settings follow them."""
 import json
 import time
 
-from quartermaster import config, dragon_link, drive_watch, lora, lorawan, mesh, recon, tones
-from quartermaster.engine import Wardrive
+from quartermaster.alerts import dragon_link, drive_watch, recon, tones
+from quartermaster.lora import lorawan, mesh, sx1262
+from quartermaster.modes.engine import Wardrive
+from quartermaster.system import config
 from quartermaster.ui import recon_screens
 from tests.fakes import ADAPTERS, FIX, FakeCap, Fleet, Gps, NoBle
 from tests.test_core import NOW
@@ -224,13 +226,14 @@ def test_an_uplink_counts_at_once_and_a_downlink_needs_a_second():
 
 
 def test_lorawan_uplinks_are_one_more_setting_to_listen_on():
-    assert lora.plan("US") == lora.plan("US", lorawan_too=False) and len(lora.plan("US")) == 2
-    us = lora.plan("US", lorawan_too=True)
-    assert us[:2] == lora.plan("US") and (us[2].protocol, us[2].frequency_hz, us[2].bandwidth_hz,
-                                          us[2].spreading_factor, us[2].sync_word) == ("lorawan", 903900000, 125000,
-                                                                                        7, 0x34)
-    assert lora.plan("GB", True)[-1].frequency_hz == 868100000 and lora.plan("AU", True)[-1].frequency_hz == 916800000
-    assert lora.plan("JP", True) == [] and us[2].short == "LoRaWAN uplinks 903.900 MHz"
+    assert sx1262.plan("US") == sx1262.plan("US", lorawan_too=False) and len(sx1262.plan("US")) == 2
+    us = sx1262.plan("US", lorawan_too=True)
+    assert us[:2] == sx1262.plan("US") and (us[2].protocol, us[2].frequency_hz, us[2].bandwidth_hz,
+                                            us[2].spreading_factor, us[2].sync_word) == ("lorawan", 903900000, 125000,
+                                                                                          7, 0x34)
+    assert sx1262.plan("GB", True)[-1].frequency_hz == 868100000
+    assert sx1262.plan("AU", True)[-1].frequency_hz == 916800000
+    assert sx1262.plan("JP", True) == [] and us[2].short == "LoRaWAN uplinks 903.900 MHz"
 
 
 def wait_for(test, seconds=5):
@@ -243,7 +246,7 @@ def wait_for(test, seconds=5):
 def test_the_listener_hands_lorawan_operators_on_and_keeps_them_out_of_the_mesh_file(tmp_path):
     cap = FakeCap()
     heard = []
-    plan = [lora.lorawan("US")]
+    plan = [sx1262.lorawan("US")]
     listener = mesh.Listener(tmp_path, Gps(FIX), cap.radio, plan, clock=lambda: NOW, dwell=0.05)
     listener.lorawan_sink = heard.append
     listener.start(NOW)
@@ -252,7 +255,7 @@ def test_the_listener_hands_lorawan_operators_on_and_keeps_them_out_of_the_mesh_
     cap.the_radio.hear(b"\x40" * 5)
     wait_for(lambda: not cap.the_radio.packets)
     wait_for(lambda: len(heard) == 1)
-    us = lora.plan("US", lorawan_too=True)
+    us = sx1262.plan("US", lorawan_too=True)
     listener.replan(us)
     wait_for(lambda: listener.plan == us)
     listener.stop()
@@ -269,15 +272,15 @@ def drive(tmp_path, **settings):
 def test_a_wardrive_listens_for_lorawan_only_while_lorawan_networks_alert(tmp_path):
     off = drive(tmp_path / "off")
     off.start()
-    assert off.mesh.plan == lora.plan("US")
+    assert off.mesh.plan == sx1262.plan("US")
     off.set_alerts({"drive_alert_types": ["flock", "lorawan"]})
-    wait_for(lambda: off.mesh.plan == lora.plan("US", lorawan_too=True))
+    wait_for(lambda: off.mesh.plan == sx1262.plan("US", lorawan_too=True))
     off.set_alerts({"drive_alerts": False})
-    wait_for(lambda: off.mesh.plan == lora.plan("US"))
+    wait_for(lambda: off.mesh.plan == sx1262.plan("US"))
     off.stop()
     on = drive(tmp_path / "on", drive_alert_types=["lorawan"])
     on.start()
-    assert on.mesh.plan == lora.plan("US", lorawan_too=True)
+    assert on.mesh.plan == sx1262.plan("US", lorawan_too=True)
     hit = lorawan.Operators().note(frame(lorawan.UNCONF_UP, TTN), -90, 1.0)
     for _ in range(3):
         on.mesh.lorawan_sink(dict(hit))
@@ -291,7 +294,7 @@ def test_a_wardrive_listens_for_lorawan_only_while_lorawan_networks_alert(tmp_pa
 
 
 def test_a_moving_fleet_router_or_fox_never_raises_following_in_recon(tmp_path):
-    from quartermaster.recon_engine import Recon
+    from quartermaster.modes.recon_engine import Recon
     from tests.fakes import QuietFleet
 
     class Moving(Gps):

@@ -4,7 +4,7 @@ import time
 import pytest
 from PIL import Image, ImageChops, features
 
-from quartermaster.names import one_line
+from quartermaster.system.names import one_line
 from quartermaster.ui import gfx
 from tools import render_screens
 

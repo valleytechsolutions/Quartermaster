@@ -2,12 +2,15 @@
 
 import time
 
-from .. import config, drive_watch, recon, tones
-from . import icons
-from .gfx import (ALARM_FILL, AMBER, BANNER_TEXT, BG, CONTENT_BOTTOM, CYAN, FAINT, GLASS_FILL, GOLD, GOLD_INK, GREEN,
-                  HACKER, LINE, MUTED, PINK, RED, ROSE, SURFACE, SURFACE_2, TEXT, VIOLET, W, WATCH_FILL, ago, bearing,
-                  clock, compass, distance_m, font, human_distance, lift, rssi_color)
-from .screens import TOP, Details, ListMixin, Screen, TextInput, empty_state, fmt_rssi, gps_text, plural, supported_alerts
+from quartermaster.alerts import drive_watch, recon, tones
+from quartermaster.system import config
+from quartermaster.ui import icons
+from quartermaster.ui.gfx import (ALARM_FILL, AMBER, BANNER_TEXT, BG, CONTENT_BOTTOM, CYAN, FAINT, GLASS_FILL, GOLD,
+                                  GOLD_INK, GREEN, HACKER, LINE, MUTED, PINK, RED, ROSE, SURFACE, SURFACE_2, TEXT,
+                                  VIOLET, W, WATCH_FILL, ago, bearing, clock, compass, distance_m, font,
+                                  human_distance, lift, rssi_color)
+from quartermaster.ui.screens import (TOP, Details, ListMixin, Screen, TextInput, empty_state, fmt_rssi, gps_text,
+                                      plural, supported_alerts)
 
 CATEGORY_COLOR = {
     "flock": RED, "axon": RED, "glasses": AMBER, "skimmer": AMBER, "raven": AMBER, "airtag": PINK, "drone": CYAN,
@@ -433,7 +436,7 @@ def fresh_alert(app):
 def banner_y(app, screen):
     """Where alert banners go: just above the key hints, or at the top. On the Wardrive screen the top one sits
     under the counters, so they stay in view."""
-    from .screens import Wardrive
+    from quartermaster.ui.screens import Wardrive
     if app.cfg.get("alert_place", "bottom") != "top":
         return BANNER_TOP
     return Wardrive.BANNER_Y if isinstance(screen, Wardrive) else TOP - 2

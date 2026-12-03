@@ -4,7 +4,9 @@ import re
 
 import pytest
 
-from quartermaster import adsb, flasher, nodes, radio_helper
+from quartermaster.aircraft import adsb
+from quartermaster.nodes import esp32, flasher
+from quartermaster.radio import helper_client
 from quartermaster.ui import hat, screens
 from tests.test_pi_words import HARDWARE, LISTS, PAGES, PHONE, UPLOADS
 from tools import imager_os_list
@@ -21,29 +23,30 @@ SCREEN_WORDS = {
     "quartermaster/ui/square.py": ("Phone / PC setup", "Address and PIN", "Pan details", "Dismiss alert",
                                    "Quiet 10 min", "Connect the Pi and phone to the same network.",
                                    "Raspberry Pi DIY"),
-    "quartermaster/ui/screens.py": ("Plug in a USB GPS or connect a receiver through gpsd.", "Check adapter",
-                                    "GPS searching", "No fix yet", "Start wardrive", "Stop wardrive",
-                                    "New wardrive", "Upload again", "Test keys", "Radio for aircraft (RTL-SDR)",
-                                    "K3: Aircraft", "Add your upload keys under Settings > Keys.",
-                                    "Automatic uploads are off. Open Uploads to send it.",
-                                    "GPS fix lost. Logging pauses until it is back."),
-    "quartermaster/radio_helper.py": ("Radio helper not found. Reinstall the Pi package from GitHub.",
-                                      "Restart the Pi once so the new permission applies."),
-    "quartermaster/adsb.py": ("No permission yet. Restart the Pi once.", "Restart the Pi once to use it"),
+    "quartermaster/ui/screens": ("Plug in a USB GPS or connect a receiver through gpsd.", "Check adapter",
+                                 "GPS searching", "No fix yet", "Start wardrive", "Stop wardrive",
+                                 "New wardrive", "Upload again", "Test keys", "Radio for aircraft (RTL-SDR)",
+                                 "K3: Aircraft", "Add your upload keys under Settings > Keys.",
+                                 "Automatic uploads are off. Open Uploads to send it.",
+                                 "GPS fix lost. Logging pauses until it is back."),
+    "quartermaster/radio/helper_client.py": ("Radio helper not found. Reinstall the Pi package from GitHub.",
+                                             "Restart the Pi once so the new permission applies."),
+    "quartermaster/aircraft/adsb.py": ("No permission yet. Restart the Pi once.", "Restart the Pi once to use it"),
     "quartermaster/ui/sky_screens.py": ("Save capture", "End capture", "Captures"),
     "quartermaster/ui/recon_screens.py": ("Reset peak", "All on", "Watch list", "Mute", "Play", "Defaults",
                                           "No alerts"),
     "quartermaster/ui/app.py": ("Add your upload keys under Settings > Keys",),
     "quartermaster/ui/stats_screen.py": ("Refresh", "Sign out", "Press OK to sign in", "Just asked. Try again in",
                                          "Add a key under Settings > Keys first"),
-    "quartermaster/stats.py": ("Wardrift ended the sign-in. Sign in again", "Signed in to Wardrift as",
-                               "Wardrift did not accept that username and password",
-                               "Wardrift turned the question away", "sent an answer this version cannot read",
-                               "asks to wait a while", "did not accept the key"),
-    "quartermaster/powerguard.py": ("The Pi reports under-voltage", "Estimate. Within what the Pi's USB ports give."),
-    "quartermaster/updates_check.py": ("X is ready. Install the Pi package from GitHub.",
-                                       "Your Pi version (X) is up to date.",
-                                       "Could not find a Raspberry Pi release with an installer."),
+    "quartermaster/online/stats.py": ("Wardrift ended the sign-in. Sign in again", "Signed in to Wardrift as",
+                                      "Wardrift did not accept that username and password",
+                                      "Wardrift turned the question away", "sent an answer this version cannot read",
+                                      "asks to wait a while", "did not accept the key"),
+    "quartermaster/system/powerguard.py": ("The Pi reports under-voltage",
+                                           "Estimate. Within what the Pi's USB ports give."),
+    "quartermaster/online/updates_check.py": ("X is ready. Install the Pi package from GitHub.",
+                                              "Your Pi version (X) is up to date.",
+                                              "Could not find a Raspberry Pi release with an installer."),
 }
 
 
@@ -52,6 +55,9 @@ def pages():
 
 
 def read(path):
+    """A file, or every module of a package, as one text."""
+    if path.is_dir():
+        return "\n".join(read(module) for module in sorted(path.glob("*.py")))
     return path.read_text(encoding="utf-8")
 
 
@@ -174,7 +180,7 @@ def test_a_page_that_quotes_a_message_a_pi_words_differently_gives_the_pi_words_
 
 
 def test_the_messages_that_ask_a_pi_to_restart_update_or_reinstall_are_ones_a_pi_shows():
-    shown = [*radio_helper.PI_WORDS.values(), *adsb.PI_WORDS.values(), nodes.NEWER, nodes.NO_SERIAL, flasher.NEWER,
+    shown = [*helper_client.PI_WORDS.values(), *adsb.PI_WORDS.values(), esp32.NEWER, esp32.NO_SERIAL, flasher.NEWER,
              flasher.NO_SERIAL, flasher.DAMAGED]
     trouble = diy_part(read(GUIDE / "troubleshooting.md"))
     table = trouble.split("**Messages that ask you to restart, update or reinstall.**", 1)[1].split("\n\n**", 1)[0]

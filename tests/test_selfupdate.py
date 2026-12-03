@@ -1,7 +1,7 @@
 import os
 
-from quartermaster import selfupdate
-from quartermaster.selfupdate import CHECK_EVERY, SETTLE, Watch
+from quartermaster.system import selfupdate
+from quartermaster.system.selfupdate import CHECK_EVERY, SETTLE, Watch
 
 
 class Clock:
@@ -81,7 +81,7 @@ def test_the_restarted_copy_hears_once_what_it_replaced(monkeypatch):
     monkeypatch.setattr(os, "chdir", lambda path: calls.append(path))
     monkeypatch.delenv(selfupdate.NOTICE, raising=False)
     selfupdate.restart(["--no-splash"])
-    assert calls[0] == os.path.dirname(os.path.dirname(selfupdate.__file__))
+    assert calls[0] == os.path.dirname(os.path.dirname(os.path.dirname(selfupdate.__file__)))
     assert calls[1][1][1:] == ["-m", "quartermaster", "--no-splash"]
     assert selfupdate.updated_from() == selfupdate.__version__
     assert selfupdate.updated_from() is None

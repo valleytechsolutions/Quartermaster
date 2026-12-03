@@ -8,7 +8,8 @@ import time
 
 import pytest
 
-from quartermaster import accounts, config, stats
+from quartermaster.online import accounts, stats
+from quartermaster.system import config
 from quartermaster.ui import gfx, screens, stats_screen
 from quartermaster.ui.keys import Key
 from tests import test_pi_words
@@ -466,7 +467,7 @@ def test_the_newest_letter_of_the_password_shows_for_a_moment(device, tmp_path, 
     app.screen.handle(Key("ENTER"), app)
     box = app.screen
     now = [1000.0]
-    monkeypatch.setattr(screens.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
     for letter in "ab":
         box.insert(letter)
     assert box.display_value() == "•b"

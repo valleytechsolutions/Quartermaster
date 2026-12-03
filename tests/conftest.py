@@ -3,9 +3,13 @@ import time
 
 import pytest
 
-from quartermaster import (drive_watch, engine, faults, hardware, lora, power, powerguard, radios, sitelogos, stats,
-                           tones, wifi)
-from quartermaster.names import one_line
+from quartermaster.alerts import drive_watch, tones
+from quartermaster.lora import sx1262
+from quartermaster.modes import engine
+from quartermaster.online import sitelogos, stats
+from quartermaster.radio import wifi
+from quartermaster.system import faults, hardware, ownership, power, powerguard
+from quartermaster.system.names import one_line
 from quartermaster.ui import gfx, keys
 
 _umask = os.umask
@@ -39,7 +43,7 @@ def no_real_sites(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def dark_theme_again():
-    """The theme belongs to the whole program, so a test that changes it must not colour the tests after it."""
+    """The theme belongs to the whole program, so a test that changes it must not color the tests after it."""
     yield
     gfx.set_theme("dark")
 
@@ -76,8 +80,8 @@ def no_remembered_radios():
 @pytest.fixture(autouse=True)
 def free_radios():
     yield
-    radios.release("wardrive")
-    radios.release("recon")
+    ownership.release("wardrive")
+    ownership.release("recon")
 
 
 @pytest.fixture(autouse=True)
@@ -103,7 +107,7 @@ def no_alert_log_left_open(monkeypatch):
         started.append(watch)
         start(watch, epoch)
     monkeypatch.setattr(drive_watch.DriveWatch, "start", record)
-    from quartermaster.recon_engine import Recon
+    from quartermaster.modes.recon_engine import Recon
     made, init = [], Recon.__init__
 
     def keep(recon_mode, *args, **kwargs):
@@ -125,9 +129,9 @@ def no_alert_log_left_open(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_radio_helper(monkeypatch, tmp_path):
     """The radio helper of the machine the tests run on is never asked for anything."""
-    from quartermaster import radio_helper
-    monkeypatch.setattr(radio_helper, "SOCKET", str(tmp_path / "no-radio.sock"))
-    monkeypatch.setattr(radio_helper.connect, "__defaults__", (str(tmp_path / "no-radio.sock"), radio_helper.Client))
+    from quartermaster.radio import helper_client
+    monkeypatch.setattr(helper_client, "SOCKET", str(tmp_path / "no-radio.sock"))
+    monkeypatch.setattr(helper_client.connect, "__defaults__", (str(tmp_path / "no-radio.sock"), helper_client.Client))
 
 
 @pytest.fixture(autouse=True)
@@ -146,7 +150,7 @@ def no_usb_of_this_machine(tmp_path, monkeypatch):
 def no_lora_cap_of_this_machine(tmp_path, monkeypatch):
     """A Cap LoRa-1262 on the machine the tests run on must not be powered or looked for."""
     missing = (tmp_path / "no-spidev", tmp_path / "no-supply", tmp_path / "no-mux")
-    monkeypatch.setattr(lora.Cap.__init__, "__defaults__", (None,) + missing + (lora.CapRadio,))
+    monkeypatch.setattr(sx1262.Cap.__init__, "__defaults__", (None,) + missing + (sx1262.CapRadio,))
 
 
 @pytest.fixture

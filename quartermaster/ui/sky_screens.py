@@ -2,10 +2,10 @@
 
 import math
 
-from .. import skyview
-from .gfx import (AMBER, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, LINE, MUTED, RED, SURFACE, TEXT, W, ago,
-                  compass, font)
-from .screens import TOP, WHITE, Details, ListMixin, Screen, empty_state, plural, size_text, when
+from quartermaster.aircraft import skyview
+from quartermaster.ui.gfx import (AMBER, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, LINE, MUTED, RED, SURFACE, TEXT, W,
+                                  ago, compass, font)
+from quartermaster.ui.screens import TOP, WHITE, Details, ListMixin, Screen, empty_state, plural, size_text, when
 
 UNKNOWN = "Unknown"
 STALE_SECONDS = 60.0
@@ -41,7 +41,7 @@ def place(seen, here):
     """(km, bearing) of an aircraft's last position from the user, or (None, None)."""
     if here is None or seen.lat is None:
         return None, None
-    return skyview.kilometres(here, seen.lat, seen.lon), skyview.bearing(here, seen.lat, seen.lon)
+    return skyview.kilometers(here, seen.lat, seen.lon), skyview.bearing(here, seen.lat, seen.lon)
 
 
 def detail_rows(seen, here, now, points):
@@ -299,7 +299,7 @@ class AircraftRoute(Screen):
     def recent(self, here):
         """The positions heard, newest first, as (age in seconds, altitude, km from the user or None)."""
         now = self.viewer.mono()
-        return [(now - p[0], p[3], skyview.kilometres(here, p[1], p[2]) if here is not None else None)
+        return [(now - p[0], p[3], skyview.kilometers(here, p[1], p[2]) if here is not None else None)
                 for p in reversed(self.viewer.track(self.code))]
 
     def render(self, c, app):

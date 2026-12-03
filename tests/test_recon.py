@@ -3,9 +3,10 @@ import struct
 
 import pytest
 
-from quartermaster import radios, recon
-from quartermaster.engine import Wardrive
-from quartermaster.recon_engine import Recon
+from quartermaster.alerts import recon
+from quartermaster.modes.engine import Wardrive
+from quartermaster.modes.recon_engine import Recon
+from quartermaster.system import ownership
 from tests.fakes import NoBle, QuietFleet
 from tests.test_core import FIX, NO_COUNTRY, NOW, PHY, one_radio
 from tests.test_engine import ADAPTERS, FakeGPS
@@ -97,7 +98,7 @@ def test_recon_respects_the_watch_list_and_evidence_level(tmp_path):
 
 def test_recon_alert_sounds_follow_the_saved_choices_from_the_home_screen(tmp_path, monkeypatch):
     from unittest.mock import Mock, call
-    from quartermaster.recon_engine import AlertSound
+    from quartermaster.modes.recon_engine import AlertSound
     from quartermaster.ui.screens import Home
     from tests.test_ui import make_app, press
 
@@ -194,15 +195,15 @@ def test_wardrive_and_recon_never_run_together(tmp_path):
                      clock=lambda: NOW)
     r = make(tmp_path)
     drive.start()
-    with pytest.raises(radios.Busy, match="Stop the wardrive first"):
+    with pytest.raises(ownership.Busy, match="Stop the wardrive first"):
         r.start()
-    assert r.state == "idle" and radios.owner() == "wardrive"
+    assert r.state == "idle" and ownership.owner() == "wardrive"
     drive.stop()
     r.start()
-    with pytest.raises(radios.Busy, match="Stop Recon first"):
+    with pytest.raises(ownership.Busy, match="Stop Recon first"):
         Wardrive({"ble": False}, FakeGPS(FIX), root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet).start()
     r.stop()
-    assert radios.owner() is None
+    assert ownership.owner() is None
 
 
 BASIC_ID = bytes([0x02, 0x12]) + b"1581F5FKD229N00A".ljust(20, b"\0") + bytes(3)

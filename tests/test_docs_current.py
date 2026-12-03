@@ -2,7 +2,8 @@ import json
 from pathlib import Path
 import re
 
-from quartermaster import config, flasher, nodes, powerguard
+from quartermaster.nodes import esp32, flasher
+from quartermaster.system import config, powerguard
 
 ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "docs" / "guide"
@@ -33,7 +34,7 @@ def test_the_guide_quotes_the_flasher_and_node_messages_as_the_screen_shows_them
     guide = read(GUIDE / "nodes.md")
     any_chip = [text.replace("%s", "ESP32-...").replace("%d.%d", "...")
                 for text in (flasher.EARLY, flasher.NEWER, flasher.LOCKED)]
-    for message in [flasher.NO_ANSWER, flasher.NOT_C5, nodes.FULL, nodes.FULL_USB, nodes.FULL_WIRELESS] + any_chip:
+    for message in [flasher.NO_ANSWER, flasher.NOT_C5, esp32.FULL, esp32.FULL_USB, esp32.FULL_WIRELESS] + any_chip:
         assert message in guide, message
     assert "ESP32-C5 answered" not in guide and "This ESP32-C5 is" not in guide
 
