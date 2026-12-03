@@ -314,7 +314,7 @@ class AircraftRoute(Screen):
         if here is not None:
             c.text((x, TOP + 11), "You are the cross. North is up.", font("ui", 8), MUTED, width=W - x - 6)
         else:
-            c.text((x, TOP + 11), "No GPS fix: the track is centred.", font("ui", 8), AMBER, width=W - x - 6)
+            c.text((x, TOP + 11), "No GPS fix: the track is centered.", font("ui", 8), AMBER, width=W - x - 6)
         if not points:
             c.text((x, TOP + 30), "No position heard yet.", font("ui", 9), MUTED, width=W - x - 6)
             return

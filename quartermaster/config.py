@@ -239,14 +239,31 @@ def node_entries(items):
     return nodes
 
 
-def load(path=PATH):
-    cfg = dict(DEFAULTS, country_set=False, adsb_set=False, drive_alert_sounds=default_sounds(), jcmk_core="")
-    cfg.update(default_lists())
+def _read(path):
+    """The settings in a file, None when there is no file and False when it cannot be read."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError):
-        return cfg
-    if not isinstance(data, dict):
+        return False
+    return data if isinstance(data, dict) else False
+
+
+def _backup(path):
+    return path.with_name(path.name + ".bak")
+
+
+def load(path=PATH):
+    """The settings. For a damaged file, those of the backup or the defaults, and "config_restored" says which."""
+    cfg = dict(DEFAULTS, country_set=False, adsb_set=False, drive_alert_sounds=default_sounds(), jcmk_core="")
+    cfg.update(default_lists())
+    path = Path(path)
+    data = _read(path)
+    if data is False:
+        data = _read(_backup(path))
+        cfg["config_restored"] = "backup" if data else "defaults"
+    if not data:
         return cfg
     for key, _, choices, _ in SETTINGS:
         if choices and key in data and any(data[key] == v and type(data[key]) is type(v) for v, _ in choices):
@@ -303,17 +320,29 @@ def load(path=PATH):
     return cfg
 
 
-def save(cfg, path=PATH):
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+def _write(path, text):
     tmp = path.with_name("." + path.name)
-    keys = list(DEFAULTS) + list(LISTS) + ["drive_alert_sounds", "cluster_key", "country_set", "adsb_set",
-                                           "wardrift_reporter", "wardrift_sequence", "jcmk_core"]
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.fchmod(fd, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as out:
-        out.write(json.dumps({k: cfg[k] for k in keys if k in cfg}, indent=1) + "\n")
+        out.write(text)
+        out.flush()
+        os.fsync(out.fileno())
     os.replace(tmp, path)
+
+
+def save(cfg, path=PATH):
+    """Write the settings, keeping the last good file as config.json.bak and a damaged one as config.json.bad."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    keys = list(DEFAULTS) + list(LISTS) + ["drive_alert_sounds", "cluster_key", "country_set", "adsb_set",
+                                           "wardrift_reporter", "wardrift_sequence", "jcmk_core"]
+    old = _read(path)
+    if old:
+        _write(_backup(path), json.dumps(old, indent=1) + "\n")
+    elif old is False:
+        os.replace(path, path.with_name(path.name + ".bad"))
+    _write(path, json.dumps({k: cfg[k] for k in keys if k in cfg}, indent=1) + "\n")
 
 
 def shown(key, value):

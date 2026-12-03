@@ -476,6 +476,7 @@ class Listener:
         self.target = self.journal = self.started = None
         self._journaled = self._failed_at = None
         self._offset = None
+        self._opened = False
         self._stop = threading.Event()
         self._thread = None
         self._lock = threading.Lock()
@@ -616,6 +617,7 @@ class Listener:
             radio = self.radio_factory()
             self.radio = radio
             radio.open(self.plan[0])
+            self._opened = True
             self.index, self._deadline = 0, time.monotonic() + self.dwell
             self.state, self.reason = LISTENING, ""
         heard = self.radio.receive(0.25, self._stop.wait)
@@ -670,7 +672,8 @@ class Listener:
 
     def _fail(self, reason):
         self._close()
-        self.state, self.reason = FAILED, reason if reason in WORDS else ""
+        found = reason == lora.ABSENT and self._opened
+        self.state, self.reason = FAILED, reason if reason in WORDS and not found else ""
         self._failed_at = time.monotonic()
 
     def _close(self):

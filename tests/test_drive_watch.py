@@ -1093,7 +1093,7 @@ def test_the_banner_folds_one_kind_and_never_queues_a_chain(tmp_path):
 
 def test_a_silenced_device_is_logged_but_never_alerts(tmp_path, drawn):
     from tests.test_ui import make_app, press
-    from quartermaster.ui import recon_screens
+    from quartermaster.ui import gfx, recon_screens
     Fleet.found = networks(30, seed=8) + [wifi("B4:1E:52:00:00:01", "Flock-1A")]
     try:
         app = make_app(tmp_path)
@@ -1107,6 +1107,10 @@ def test_a_silenced_device_is_logged_but_never_alerts(tmp_path, drawn):
     assert app.cfg["drive_alert_skip"] == ["B4:1E:52:00:00:01"] and app.cfg["ignore"] == []
     assert app.toast_text == "No more alerts for Flock-1A"
     assert config.load(tmp_path / "config.json")["drive_alert_skip"] == ["B4:1E:52:00:00:01"]
+    app.silence_alert({"transport": "ble", "address_type": 1, "name": "DIRECT-roku-123-ABCDEF",
+                       "address": "C1:22:33:44:55:66"})
+    assert app.toast_text == "No alerts for DIRECT-roku-123-ABCDEF"
+    assert gfx.Canvas().text_width(app.toast_text, gfx.font("bold", 10)) <= gfx.W - 32
     w = watch(tmp_path / "w", drive_alert_skip=["B4:1E:52:00:00:01", "Penguin-1234567890"])
     w.offer_wifi([wifi("B4:1E:52:00:00:01", "cam")])
     w.offer_ble(FLOCK_BLE)

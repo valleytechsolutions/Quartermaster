@@ -197,7 +197,7 @@ def test_the_route_is_drawn_from_the_positions_heard_with_the_user_in_the_middle
         assert " km" not in text and "—" in text and "32,000 ft" in text
         press(app, "UP")
     text = screen_text(app, drawn)
-    assert ("no GPS" in text) if app.square else ("No GPS fix: the track is centred." in text)
+    assert ("no GPS" in text) if app.square else ("No GPS fix: the track is centered." in text)
     assert gfx.GREEN not in {colour for _, colour in app.compose().getcolors(100000)} or not app.square
 
 

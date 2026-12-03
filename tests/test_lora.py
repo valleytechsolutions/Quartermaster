@@ -789,6 +789,24 @@ def test_on_without_a_cap_says_why_and_tries_again(tmp_path):
     assert wardrive.mesh_path is None
 
 
+def test_a_cap_that_stops_answering_mid_drive_says_it_tries_again_not_plug_it_in(tmp_path):
+    radio = FakeRadio()
+    listener = mesh.Listener(tmp_path, Gps(FIX), lambda: radio, US, clock=lambda: NOW, retry=0.05)
+    listener.start(NOW)
+    try:
+        wait_for(lambda: listener.state == mesh.LISTENING)
+        radio.error = lora.ABSENT
+        wait_for(lambda: listener.state == mesh.FAILED)
+        assert listener.status()["detail"] == mesh.WORDS[mesh.FAILED] and listener.status()["reason"] == ""
+        time.sleep(0.2)
+        assert listener.status()["detail"] == mesh.WORDS[mesh.FAILED]
+        radio.error = None
+        wait_for(lambda: listener.state == mesh.LISTENING)
+        assert len(radio.opened) == 2
+    finally:
+        listener.stop()
+
+
 @needs_crypto
 def test_the_nodes_are_saved_every_30_seconds_while_the_wardrive_runs(tmp_path, later):
     cap = FakeCap()

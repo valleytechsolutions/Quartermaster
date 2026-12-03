@@ -236,6 +236,7 @@ class App:
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
                  viewer=None, intro=None):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
+        self._restored = cfg.pop("config_restored", None)
         set_theme(cfg.get("theme"))
         self.square = None
         if getattr(display, "profile", None) in ("st7735-128", "st7789-240"):
@@ -497,7 +498,7 @@ class App:
             if config.is_mac(entry):
                 self.toast("No more alerts for %s" % (shown.get("name") or entry))
             else:
-                self.toast("No more alerts for anything named %s" % entry)
+                self.toast("No alerts for %s" % entry)
         elif known and shown.get("transport") == "ble" and shown.get("address_type") in (1, 3):
             self.toast("No more alerts this drive. Its address keeps changing.")
         elif known:
@@ -1193,7 +1194,9 @@ class App:
         if saved:
             self.toast("Battery %d%%. Wardrive saved. Still recording." % level, GREEN, 6)
         elif drive.failed or drive.error:
-            self.toast("Battery %d%%. %s" % (level, drive.failed or drive.error), RED, 6)
+            reason = drive.failed or drive.error
+            text = "Battery %d%%. %s" % (level, reason)
+            self.toast(text if font("bold", 10).getlength(text) <= W - 32 else reason, RED, 6)
         else:
             self.toast("Battery %d%%. Nothing to save yet. Still recording." % level, AMBER, 6)
 
@@ -1213,6 +1216,9 @@ class App:
             self.start_wardrive(ask=False)
         elif not accounts.ready(self.accounts()):
             self.toast("Open Keys to add upload keys" if self.square else "Press K to add your upload keys", GOLD, 5)
+        if self._restored:
+            self.toast("Settings were damaged. The backup was loaded." if self._restored == "backup" else
+                       "Settings were damaged and are back to defaults.", AMBER, 6)
 
     def step(self, timeout=0.05):
         while self._calls:

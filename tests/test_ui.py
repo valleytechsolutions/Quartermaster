@@ -2375,6 +2375,55 @@ def test_an_older_config_that_never_changed_the_aircraft_setting_gets_auto_and_o
     assert config.load(path)["adsb"] == kept
 
 
+def test_a_cut_settings_file_is_kept_and_the_last_good_one_is_loaded_with_a_toast(tmp_path, monkeypatch):
+    path = tmp_path / "config.json"
+    synced = []
+    real_fsync = os.fsync
+    monkeypatch.setattr(config.os, "fsync", lambda fd: synced.append(fd) or real_fsync(fd))
+    cfg = config.load(path)
+    cfg.update(theme="light", country="DE", country_set=True, cluster_key="3d6f0a9c8e7b5d4c2a1f0e9d8c7b6a59",
+               ignore=["Home"])
+    config.save(cfg, path)
+    assert synced and not (tmp_path / "config.json.bak").exists()
+    config.save(dict(cfg, splash=False), path)
+    assert config.load(tmp_path / "config.json.bak")["splash"] is True
+    good = path.read_bytes()
+    path.write_bytes(good[:len(good) // 2])
+    again = config.load(path)
+    assert again["config_restored"] == "backup" and again["ignore"] == ["Home"] and again["country"] == "DE"
+    assert again["cluster_key"] == cfg["cluster_key"] and again["theme"] == "light"
+    assert path.read_bytes() == good[:len(good) // 2] and not (tmp_path / "config.json.bad").exists()
+    app = make_app(tmp_path)
+    assert "config_restored" not in app.cfg
+    press(app)
+    assert app.toast_text == "Settings were damaged. The backup was loaded." and app.toast_color == gfx.AMBER
+    assert gfx.Canvas().text_width(app.toast_text, gfx.font("bold", 10)) <= gfx.W - 32
+    app.change("splash", False)
+    assert "config_restored" not in json.loads(path.read_text()) and config.load(path)["ignore"] == ["Home"]
+    assert (tmp_path / "config.json.bad").read_bytes() == good[:len(good) // 2]
+
+
+def test_a_damaged_settings_file_with_no_backup_is_kept_and_the_defaults_say_so(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text("[1, 2]")
+    cfg = config.load(path)
+    assert cfg["config_restored"] == "defaults" and not (tmp_path / "config.json.bad").exists()
+    config.save(cfg, path)
+    assert (tmp_path / "config.json.bad").read_text() == "[1, 2]"
+    path.write_text("{\"ignore\": [\"Home\"")
+    config.save(cfg, path)
+    assert (tmp_path / "config.json.bad").read_text() == "{\"ignore\": [\"Home\""
+    assert not (tmp_path / "config.json.bak").exists() and "config_restored" not in config.load(path)
+    path.write_text("{")
+    app = make_app(tmp_path)
+    press(app)
+    assert app.toast_text == "Settings were damaged and are back to defaults." and app.toast_color == gfx.AMBER
+    assert gfx.Canvas().text_width(app.toast_text, gfx.font("bold", 10)) <= gfx.W - 32
+    fresh = make_app(tmp_path / "fresh")
+    press(fresh)
+    assert "damaged" not in fresh.toast_text
+
+
 def test_aircraft_turned_off_by_hand_stays_off_after_a_restart(tmp_path):
     app = make_app(tmp_path)
     assert app.cfg["adsb"] == "auto" and not app.cfg["adsb_set"]
