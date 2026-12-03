@@ -222,6 +222,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 **Radios**
 
 - **Every supported Wi-Fi adapter at once.** Built-in and any [supported USB adapter](#wi-fi-adapters), single, dual or tri-band, across 2.4, 5 and 6 GHz. On any USB port, through a hub or not. Plug one in or pull one out in the middle of a wardrive and it joins or leaves.
+- **No time lost between sweeps.** Each adapter starts its next sweep the moment its radio says the last one is over, and everything it heard in between goes into the log. See [Getting the most networks](docs/guide/more-networks.md#how-fast-an-adapter-scans).
 - **Bluetooth beside it.** The built-in radio logs Bluetooth LE and classic devices in every wardrive.
 - **No adapter needed.** The built-in Wi-Fi radio, Bluetooth and a GPS make a full wardriver.
 - **Nodes.** Small ESP32-C5, C3, C6 and S3 boards scan Wi-Fi beside your adapters. Quartermaster shares the channels out between them.
