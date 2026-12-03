@@ -783,3 +783,70 @@ def test_a_fleet_hands_its_events_to_each_scanner_and_stops_them_with_itself(mon
     plain.start()
     assert not hasattr(plain.scanners[0], "events")
     plain.stop()
+
+
+class Told(wifi.ScanEvents):
+    """The real bookkeeping of the kernel's events, told by the pretend radio as its sweeps start and end."""
+
+    def __init__(self, radio):
+        super().__init__(popen=lambda *args, **more: None, clock=radio.clock)
+        self.radio, self.told = radio, 0
+
+    def start(self):
+        return self.radio.listening
+
+    def alive(self):
+        return self.radio.listening
+
+    def look(self, interface):
+        moments = sorted([(start, 0, "started") for start, _, _ in self.radio.sweeps] +
+                         [(end, 1, "aborted" if aborted else "finished") for _, end, aborted in self.radio.sweeps])
+        for _, _, kind in [moment for moment in moments if moment[0] <= self.radio.now[0]][self.told:]:
+            self.note(IFACE, kind)
+            self.told += 1
+        return super().look(interface)
+
+
+def test_with_the_kernels_own_bookkeeping_each_sweep_follows_the_last_and_none_waits_for_the_limit(radio):
+    held = scanner(radio)
+    held.events = Told(radio)
+    for _ in range(10):
+        assert names(held.scan()) == ["01", "03"]
+    assert len(radio.sweeps) == 10 and radio.lost == 0 and held.blind == 0
+    assert radio.now[0] == pytest.approx(100 + 10 * 5.2, abs=1.1), "about 5.2 s a sweep, never the 12 s limit"
+    assert held.events.look(IFACE) == (10, 10, False)
+
+
+def test_with_the_kernels_own_bookkeeping_a_short_sweep_is_asked_for_when_network_manager_takes_it(radio):
+    radio.sweep, radio.hears, radio.parks = 0.68, ((0.3, "01"), (0.6, "03")), True
+    held = scanner(radio)
+    held.events = Told(radio)
+    for _ in range(5):
+        held.scan()
+    assert radio.parked == 0 and radio.lost == 0 and len(radio.sweeps) == 5
+    assert all(later - earlier == pytest.approx(1.8, abs=0.21) for earlier, later in zip(radio.asked, radio.asked[1:]))
+
+
+def test_a_listener_that_was_stopped_never_starts_again():
+    now = [10.0]
+    events, children, _ = listening(lambda: now[0])
+    assert events.start()
+    events.stop()
+    now[0] = 10.0 + wifi.EVENTS_RETRY + 60
+    assert not events.start() and len(children) == 1
+    until(lambda: not readers())
+
+
+def test_a_sweep_we_asked_for_that_outlasts_the_limit_is_not_taken_for_one_the_events_missed(radio):
+    radio.sweep, radio.hears = 18.0, ((0.5, "01"), (9.0, "02"), (17.5, "03"))
+    held = scanner(radio)
+    assert names(held.scan()) == ["01", "02"] and held.blind == 0
+
+
+def test_a_network_heard_just_after_the_request_by_a_sweep_that_began_before_it_is_no_sign_of_a_missed_sweep(radio):
+    radio.hears = ((1.4, "05"),)
+    radio.begin(99.0, lasts=1.5)
+    radio.silent = radio.deaf = True
+    held = scanner(radio)
+    assert names(held.scan()) == ["05"] and held.blind == 0
+
