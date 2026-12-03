@@ -19,13 +19,16 @@ class Result:
 
 class Radio:
     """A pretend radio on the test's own clock. A request starts a sweep a moment later, unless one is under way or
-    waiting: then it is thrown away, as NetworkManager and wpa_supplicant do. Each sweep hears its networks at set
+    waiting: then it is thrown away, as NetworkManager and wpa_supplicant do. With `parks`, a request that comes
+    within a second and a half of the start of the last sweep is kept, as NetworkManager keeps it with no connection
+    until it sweeps by itself, and only the next request starts a sweep. Each sweep hears its networks at set
     moments. The radio also stands in for the kernel's scan events."""
 
     def __init__(self, sweep=5.0, hears=((0.5, "01"), (4.8, "03")), delay=0.2):
         self.now = [100.0]
         self.sweep, self.hears, self.delay = sweep, hears, delay
         self.sweeps, self.asked, self.dumps, self.lost = [], [], [], 0
+        self.parks, self.parked = False, 0
         self.deaf = self.silent = False
         self.listening = True
         self.linked = self.forgot = None
@@ -48,8 +51,13 @@ class Radio:
             return
         if self.under_way() or any(start > self.now[0] for start, _, _ in self.sweeps):
             self.lost += 1
+        elif self.parks and self.began() is not None and self.now[0] - self.began() < 1.5:
+            self.parked += 1
         else:
             self.begin(self.now[0] + self.delay)
+
+    def began(self):
+        return max((start for start, _, _ in self.sweeps if start <= self.now[0]), default=None)
 
     def heard(self):
         """Each network heard so far, with the moment it was heard last."""
@@ -93,6 +101,11 @@ class Radio:
 
     def forget(self, interface):
         self.forgot = self.look(interface)[0]
+
+    def ready_in(self, interface):
+        if self.silent or interface != IFACE or self.began() is None:
+            return 0.0
+        return max(0.0, self.began() + wifi.HOLD_OFF - self.now[0])
 
 
 @pytest.fixture
@@ -257,6 +270,60 @@ def test_stopping_ends_the_wait_for_a_sweep_at_once(radio):
     assert held.scan() == [] and radio.now[0] == pytest.approx(101.0, abs=0.11) and radio.dumps == []
 
 
+def test_after_a_short_sweep_the_next_request_waits_until_network_manager_takes_it(radio):
+    """The built-in radio sweeps 2.4 GHz in 0.7 s. Asked again at once, NetworkManager with no connection would keep
+    the request until the next one, four seconds later."""
+    radio.sweep, radio.hears, radio.parks = 0.68, ((0.3, "01"), (0.6, "03")), True
+    held = scanner(radio)
+    assert names(held.scan()) == ["01", "03"] and radio.now[0] == pytest.approx(100.9, abs=0.11)
+    assert names(held.scan()) == ["01", "03"] and wifi.HOLD_OFF == 1.6
+    assert radio.asked[1] == pytest.approx(101.8, abs=0.11) and radio.parked == 0 and radio.lost == 0
+    assert radio.now[0] == pytest.approx(102.7, abs=0.11) and len(radio.dumps) == 2
+
+
+def test_a_long_sweep_is_followed_by_the_next_request_at_once(radio):
+    held = scanner(radio)
+    held.scan()
+    read = radio.now[0]
+    held.scan()
+    assert radio.asked[1] == read and radio.parked == 0
+
+
+def test_a_sweep_that_starts_by_itself_while_the_request_waits_is_read_and_not_asked_for(radio):
+    radio.sweep, radio.hears, radio.parks = 0.68, ((0.3, "01"), (0.6, "03")), True
+    held = scanner(radio)
+    held.scan()
+    radio.begin(101.5)
+    assert names(held.scan()) == ["01", "03"] and radio.asked == [100.0]
+    assert radio.now[0] == pytest.approx(102.2, abs=0.11) and radio.lost == 0
+
+
+def test_a_sweep_that_starts_and_ends_by_itself_while_the_request_waits_makes_it_wait_again(radio):
+    radio.sweep, radio.hears, radio.parks = 0.68, ((0.3, "01"), (0.6, "03")), True
+    held = scanner(radio)
+    held.scan()
+    radio.begin(101.0, lasts=0.5)
+    held.scan()
+    assert radio.asked[1] == pytest.approx(102.6, abs=0.11) and radio.parked == 0 and radio.lost == 0
+
+
+def test_the_wait_before_a_request_ends_at_the_limit_of_a_sweep(radio):
+    radio.sweep, radio.hears = 0.68, ((0.3, "01"), (0.6, "03"))
+    held = scanner(radio)
+    held.scan()
+    held.sweep_timeout = 0.5
+    held.scan()
+    assert radio.asked[1] == pytest.approx(100.9, abs=0.11), "no wait that would outlast the limit"
+
+
+def test_stopping_ends_the_wait_before_a_request_at_once(radio):
+    radio.sweep, radio.hears = 0.68, ((0.3, "01"), (0.6, "03"))
+    held = scanner(radio)
+    held.scan()
+    held.halt.set()
+    assert held.scan() == [] and radio.asked == [100.0] and len(radio.dumps) == 1
+
+
 def test_a_dump_that_fails_says_so_as_before(radio):
     held = scanner(radio)
     held.runner = lambda args, **more: (Result(1, b"", b"command failed: Network is down (-100)")
@@ -418,6 +485,26 @@ def test_a_sweep_whose_end_was_missed_is_over_after_half_a_minute():
     assert events.look("wlan1") == (2, 1, True)
 
 
+def test_a_request_waits_a_second_and_a_half_from_the_start_of_the_last_sweep_however_it_ended():
+    now = [10.0]
+    events, _, _ = listening(lambda: now[0])
+    assert events.ready_in("wlan1") == 0.0
+    events.note("wlan1", "started")
+    now[0] = 10.5
+    assert events.ready_in("wlan1") == pytest.approx(1.1) and events.ready_in("wlan2") == 0.0
+    events.note("wlan1", "finished")
+    events.forget("wlan1")
+    assert events.ready_in("wlan1") == pytest.approx(1.1), "from the start, not from the end"
+    now[0] = 11.6
+    assert events.ready_in("wlan1") == 0.0
+    now[0] = 11.9
+    assert events.ready_in("wlan1") == 0.0, "never less than nothing"
+    events.note("wlan1", "started")
+    events.note("wlan1", "aborted")
+    now[0] = 12.3
+    assert events.ready_in("wlan1") == pytest.approx(1.2) and events.look("wlan1") == (2, 2, False)
+
+
 def test_a_sweep_that_a_scanner_gave_up_on_is_over_until_the_next_one_starts():
     events, _, _ = listening(lambda: 10.0)
     events.forget("wlan1")
@@ -451,6 +538,7 @@ def test_events_that_end_by_themselves_forget_what_they_told_and_start_again():
     until(lambda: events.look("wlan1")[0] == 1)
     children[0].end()
     until(lambda: events.look("wlan1") == (0, 0, False))
+    assert events.ready_in("wlan1") == 0.0
     assert not events.alive() and not events.start(), "not twice in half a minute"
     now[0] = 41.0
     assert events.start() and len(children) == 2 and events.alive()

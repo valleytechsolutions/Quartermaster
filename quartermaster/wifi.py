@@ -5,7 +5,8 @@ tri-band adapter covers 2.4, 5 and 6 GHz in one sweep while the built-in radio
 keeps sweeping 2.4 GHz beside it. Results come from `iw` (true dBm, full
 security details), and NetworkManager starts the sweep when the app is not
 allowed to. The kernel says when a sweep is over, so the next one is asked for
-at once. Nothing here connects to a network or probes one by name.
+as soon as NetworkManager takes it. Nothing here connects to a network or
+probes one by name.
 """
 
 import re
@@ -28,6 +29,7 @@ _READ = re.compile(r"BSS |[\t ]\s*(?:freq:|signal:|last seen:|SSID:|DS Parameter
 _EVENT = re.compile(r"(?:\d+\.\d+: )?(\S+) \(phy #\d+\): scan (started|finished|aborted)").match
 EVENT_POLL = 0.1
 ASK_AGAIN = 4.0
+HOLD_OFF = 1.6
 LONGEST_SWEEP = 30.0
 KEPT = 25.0
 EVENTS_RETRY = 30.0
@@ -86,9 +88,9 @@ class ScanEvents:
     def note(self, interface, kind):
         now = self.clock()
         with self.lock:
-            entry = self.seen.setdefault(interface, [0, 0, None])
+            entry = self.seen.setdefault(interface, [0, 0, None, None])
             if kind == "started":
-                entry[0], entry[2] = entry[0] + 1, now
+                entry[0], entry[2], entry[3] = entry[0] + 1, now, now
             else:
                 entry[1], entry[2] = entry[1] + 1, None
 
@@ -96,8 +98,16 @@ class ScanEvents:
         """How many sweeps of the interface started and ended so far, and whether one is under way now. A sweep
         that has not ended after half a minute is taken as over: its end was missed."""
         with self.lock:
-            starts, ends, since = self.seen.get(interface, (0, 0, None))
+            starts, ends, since = self.seen.get(interface, (0, 0, None, None))[:3]
         return starts, ends, since is not None and self.clock() - since < LONGEST_SWEEP
+
+    def ready_in(self, interface):
+        """Seconds until NetworkManager takes a request for a sweep of the interface. It puts off a request that comes
+        within a second and a half of the start of its last sweep, and with no connection it may keep it until it
+        sweeps by itself, up to two minutes later."""
+        with self.lock:
+            began = self.seen.get(interface, (0, 0, None, None))[3]
+        return 0.0 if began is None else max(0.0, began + HOLD_OFF - self.clock())
 
     def forget(self, interface):
         """Take the sweep under way as over: a scanner waited for its end as long as it waits for any sweep."""
@@ -423,14 +433,23 @@ class AdapterScanner:
 
     def _event_sweep(self, started, events):
         """One sweep whose end the kernel tells of. A sweep that is under way already is waited for and not asked
-        for again, because a request made during a sweep is thrown away. When its end does not come in time, it is
-        waited for no longer. A request that starts nothing is made again. None when the events stop coming, which
-        sends this sweep back to polling."""
+        for again, because a request made during a sweep is thrown away. A request is not made before
+        NetworkManager takes it. When the end of a sweep does not come in time, it is waited for no longer. A request
+        that starts nothing is made again. None when the events stop coming, which sends this sweep back to
+        polling."""
         starts, ends, sweeping = events.look(self.interface)
+        deadline = started + self.sweep_timeout
+        rest = 0.0 if sweeping else events.ready_in(self.interface)
+        while rest and self.clock() + rest < deadline:
+            self.sleep(rest)
+            if self.halt.is_set():
+                return b""
+            starts, ends, sweeping = events.look(self.interface)
+            rest = 0.0 if sweeping else events.ready_in(self.interface)
         asked = None if sweeping else self.clock()
         if not sweeping:
             self._ask()
-        again, deadline = asked, started + self.sweep_timeout
+        again = asked
         while True:
             self.sleep(self.event_poll)
             if self.halt.is_set():

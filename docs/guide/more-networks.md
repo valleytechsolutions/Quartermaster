@@ -26,11 +26,11 @@ For 6 GHz you need a Wi-Fi 6E adapter (MT7921AU or MT7925U). See [Wi-Fi adapters
 
 A sweep is one pass of an adapter over every channel it has. How long a sweep takes is up to the adapter and its bands, and no setting makes a radio sweep faster. What Quartermaster does is lose no time between sweeps:
 
-- **The next sweep starts at once.** Linux tells Quartermaster the moment an adapter has finished a sweep. Quartermaster reads the results right then and asks for the next sweep.
+- **The next sweep starts at once.** Linux tells Quartermaster the moment an adapter has finished a sweep. Quartermaster reads the results right then and asks for the next sweep. NetworkManager takes that request only from 1.5 seconds after the last sweep began, and asked any sooner it can hold the request back for seconds. So after a very short sweep, like the 0.7 seconds of the built-in Wi-Fi on 2.4 GHz, Quartermaster asks 1.6 seconds after the last sweep began.
 - **Nothing heard in between is lost.** Everything an adapter heard since its results were last read goes into the log, up to 25 seconds back, each network at the place where it was heard.
 - **It falls back by itself.** Where Quartermaster cannot hear from Linux when a sweep ends, it reads the results once a second until no new ones arrive, as older versions always did.
 
-An adapter that is connected to a network sweeps about every 8 seconds, because NetworkManager allows a connected adapter no more. That is the built-in Wi-Fi while it is on your home network. Away from the networks it knows, it is not connected and sweeps without a gap.
+An adapter that is connected to a network sweeps about every 8 seconds, because NetworkManager allows a connected adapter no more. That is the built-in Wi-Fi while it is on your home network. Away from the networks it knows, it is not connected and sweeps again as soon as NetworkManager allows.
 
 **Pause between sweeps** adds a rest after each sweep to save battery. [Power guard](power.md) spaces out the sweeps of an adapter only while USB power runs short. To hear each channel more often, add adapters or [nodes](nodes.md).
 
@@ -101,6 +101,6 @@ For each band it prints how many unique networks each set found, how fast new on
 - **The built-in Wi-Fi** of a 3B+ or 4B sweeps 2.4 and 5 GHz. On a Zero W, Zero 2 W or 3B it sweeps 2.4 GHz only. See [Wi-Fi adapters](wifi-adapters.md#on-a-diy-raspberry-pi).
 - **Set the Pi's own Wi-Fi country.** Quartermaster never changes it, on a Pi either. A ready SD card image does not set one. Until you set it, Wi-Fi keeps to the channels that are allowed everywhere, which leaves out 6 GHz and a few other channels. Set it on the **Localisation** page of Raspberry Pi Imager, or log in and run `sudo raspi-config nonint do_wifi_country US` with your own two-letter country code in place of `US`.
 - **Settings > Country** sets the channels the nodes use and the channels Deep scan listens on, as on the CardputerZero. A Pi has no LoRa band to set.
-- **Sweeps follow one another without a gap** on a Pi too, as [How fast an adapter scans](#how-fast-an-adapter-scans) says. A Pi whose built-in Wi-Fi is connected to your network sweeps with it about every 8 seconds.
+- **Sweeps follow one another as closely as NetworkManager allows** on a Pi too, as [How fast an adapter scans](#how-fast-an-adapter-scans) says. A Pi whose built-in Wi-Fi is connected to your network sweeps with it about every 8 seconds.
 - **The options that can help** need the radio helper. The Pi package and the ready images have it. See [Deep scan](deep-scan.md#on-a-diy-raspberry-pi).
 - **To compare two drives,** copy the logs off the Pi as [Files and logs](files.md#on-a-diy-raspberry-pi) shows.
