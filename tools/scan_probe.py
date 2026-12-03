@@ -165,13 +165,16 @@ def dump(iface):
 
 def interfaces():
     """The Wi-Fi interfaces that scan as a station, with what NetworkManager says of each."""
-    found = []
+    found, current = [], None
     for line in run(["iw", "dev"])[1].splitlines():
         words = line.split()
         if words[:1] == ["Interface"] and len(words) > 1:
-            found.append({"name": words[1], "type": ""})
-        elif words[:1] == ["type"] and found and len(words) > 1:
-            found[-1]["type"] = words[1]
+            current = {"name": words[1], "type": ""}
+            found.append(current)
+        elif line[:1] not in ("\t", " ") or words[:1] == ["Unnamed/non-netdev"]:
+            current = None
+        elif words[:1] == ["type"] and current is not None and len(words) > 1:
+            current["type"] = words[1]
     states = {}
     for line in run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"])[1].splitlines():
         parts = line.split(":")

@@ -105,6 +105,24 @@ def test_the_report_holds_numbers_only_never_a_name_or_an_address():
     assert not re.search(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", text) and "harbor" not in text and "quay" not in text
 
 
+IW_DEV = ("phy#1\n\tInterface wlan1\n\t\tifindex 4\n\t\twdev 0x100000001\n\t\taddr 02:00:00:00:00:0a\n"
+          "\t\ttype managed\n\t\ttxpower 3.00 dBm\n\t\tmulticast TXQ:\n\t\t\tqsz-byt\tqsz-pkt\n\t\t\t0\t0\n"
+          "phy#0\n\tUnnamed/non-netdev interface\n\t\twdev 0x2\n\t\taddr 02:00:00:00:00:0b\n\t\ttype P2P-device\n"
+          "\tInterface wlan0\n\t\tifindex 3\n\t\twdev 0x1\n\t\taddr 02:00:00:00:00:0c\n\t\ttype managed\n"
+          "\t\tchannel 6 (2437 MHz), width: 20 MHz, center1: 2437 MHz\n\t\ttxpower 31.00 dBm\n"
+          "phy#2\n\tInterface mon0\n\t\tifindex 5\n\t\ttype monitor\n")
+
+
+def test_every_station_interface_is_found_whatever_order_iw_lists_the_radios_in(monkeypatch):
+    """On a CardputerZero, iw lists the USB adapter first and then the built-in radio, whose P2P device comes before
+    its own interface: its type belongs to no interface."""
+    said = {"iw": (0, IW_DEV, "", 0.0), "nmcli": (0, "wlan1:wifi:disconnected\nwlan0:wifi:connected\n", "", 0.0)}
+    monkeypatch.setattr(scan_probe, "run", lambda args, **more: said[args[0]])
+    found = scan_probe.interfaces()
+    assert [(item["name"], item["type"], item["state"]) for item in found] == [
+        ("wlan1", "managed", "disconnected"), ("wlan0", "managed", "connected")]
+
+
 def test_signs_of_short_usb_power_and_of_radios_that_did_not_answer_are_counted_and_never_quoted(monkeypatch):
     kernel = ("[ 10.1] usb 1-1.2: USB disconnect, device number 5\n[ 11.0] wlan1: authenticate with 02:00:00:00:00:01\n"
               "[ 12.4] hwmon hwmon1: Undervoltage detected!\n[ 13.0] usb 1-1.2: device descriptor read/64, error -110\n"
