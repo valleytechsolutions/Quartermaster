@@ -1,4 +1,5 @@
 import csv
+from datetime import datetime, timezone
 import functools
 import gc
 import io
@@ -1914,6 +1915,48 @@ def test_the_fix_history_holds_one_fix_per_gps_fix_so_a_line_10_s_late_is_placed
     assert [int(epoch - NOW) for epoch, _ in drive._fixes] == list(range(30))
     when, place = drive._placed({"lag": 10.0}, NOW + 29, drive._position()[2])
     assert (when, place["latitude"], wigle.accuracy_m(place)) == (NOW + 19, gps.latitude(19), 4.0)
+    drive.stop()
+
+
+class Quick(Moving):
+    """The same way north, told ten times a second. A receiver that speaks NMEA names whole seconds only."""
+
+    def __init__(self, whole_seconds):
+        super().__init__()
+        self.whole = whole_seconds
+
+    def snapshot(self):
+        told = datetime.fromtimestamp(NOW + (int(self.second) if self.whole else self.second), timezone.utc)
+        return dict(Moving.snapshot(self), utc=told.isoformat())
+
+
+@pytest.mark.parametrize("whole_seconds, apart, read_at, heard_at, accuracy", [(True, 1.0, 59, 34.0, 4.0),
+                                                                               (False, 0.3, 59.9, 34.8, 6.0)])
+def test_a_gps_that_tells_its_place_ten_times_a_second_leaves_as_many_seconds_of_fixes_as_a_slow_one(
+        tmp_path, whole_seconds, apart, read_at, heard_at, accuracy):
+    gps = Quick(whole_seconds)
+    drive = Wardrive({"ble": False}, gps, root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet, clock=lambda: NOW)
+    drive.start()
+    for tenth in range(600):
+        gps.second = tenth / 10
+        drive._position()
+    epochs = [epoch - NOW for epoch, _ in drive._fixes]
+    assert epochs[-1] - epochs[0] >= engine.FIX_SECONDS - 1 and len(epochs) <= engine.FIX_HISTORY
+    assert {round(later - earlier, 1) for earlier, later in zip(epochs, epochs[1:])} == {apart}
+    when, place = drive._placed({"lag": 25.0}, NOW + read_at, drive._position()[2])
+    assert when == pytest.approx(NOW + read_at - 25) and place["latitude"] == gps.latitude(heard_at)
+    assert wigle.accuracy_m(place) == accuracy
+    drive.stop()
+
+
+def test_fixes_from_another_time_are_dropped_when_the_clock_of_the_gps_steps(tmp_path):
+    gps = Moving()
+    drive = Wardrive({"ble": False}, gps, root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet, clock=lambda: NOW)
+    drive.start()
+    for second in (0, 1, 2, 3600, 3601, 5, 6):
+        gps.second = second
+        drive._position()
+    assert [int(epoch - NOW) for epoch, _ in drive._fixes] == [5, 6]
     drive.stop()
 
 
