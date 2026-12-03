@@ -105,15 +105,22 @@ def test_the_report_holds_numbers_only_never_a_name_or_an_address():
     assert not re.search(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", text) and "harbor" not in text and "quay" not in text
 
 
-def test_signs_of_short_usb_power_are_counted_and_never_quoted(monkeypatch):
+def test_signs_of_short_usb_power_and_of_radios_that_did_not_answer_are_counted_and_never_quoted(monkeypatch):
     kernel = ("[ 10.1] usb 1-1.2: USB disconnect, device number 5\n[ 11.0] wlan1: authenticate with 02:00:00:00:00:01\n"
               "[ 12.4] hwmon hwmon1: Undervoltage detected!\n[ 13.0] usb 1-1.2: device descriptor read/64, error -110\n"
-              "[ 14.2] usb 1-1.3: reset high-speed USB device number 7 using xhci_hcd\n")
+              "[ 14.2] usb 1-1.3: reset high-speed USB device number 7 using xhci_hcd\n"
+              "[ 15.0] mt7921u 1-1.3:1.0: Message 00020009 (seq 5) timeout\n"
+              "[ 15.3] mt7921u 1-1.3:1.0: timed out waiting for pending tx\n"
+              "[ 15.9] mt7921u 1-1.3:1.0: chip reset failed\n"
+              "[ 16.1] ieee80211 phy0: brcmf_cfg80211_scan: scan error (-52)\n"
+              "[ 16.2] ieee80211 phy0: brcmf_escan_timeout: timer expired\n"
+              "[ 16.4] ieee80211 phy0: brcmf_cfg80211_scan: Scanning already: status (1)\n"
+              "[ 17.0] wlan0: timer expired for the link test\n[ 17.2] mt7921u 1-1.3:1.0: Message 00020009 (seq 6)\n")
     said = {"vcgencmd": (0, "throttled=0x50005\n", "", 0.0), "dmesg": (0, kernel, "", 0.0)}
     monkeypatch.setattr(scan_probe, "run", lambda args, **more: said[args[0]])
-    assert scan_probe.power() == ("0x50005", 4)
+    assert scan_probe.power() == ("0x50005", 4, 6)
     said["vcgencmd"], said["dmesg"] = (127, "", "FileNotFoundError", 0.0), (1, "", "Operation not permitted", 0.0)
-    assert scan_probe.power() == (None, None)
+    assert scan_probe.power() == (None, None, None)
 
 
 def test_the_scanner_of_the_copy_the_tool_lies_in_is_found_and_a_lone_tool_says_why_not(tmp_path, monkeypatch):

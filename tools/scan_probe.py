@@ -40,6 +40,9 @@ NM, NM_PATH = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager
 WPAS, WPAS_PATH = "fi.w1.wpa_supplicant1", "/fi/w1/wpa_supplicant1"
 POLL, LIMIT = 1.0, 12.0
 TROUBLE = re.compile(r"under-?voltage|usb disconnect|descriptor read|vendor request failed|reset \S+ usb device", re.I)
+RADIO = re.compile(r"message [0-9a-f]+ \(seq \d+\) timeout|timed out waiting for pending tx|chip reset failed|"
+                   r"brcmf_\w+: (?:scan error|scan abort failed|scanning (?:already|being aborted|suppressed)|timer expired)",
+                   re.I)
 
 
 def run(args, timeout=20, text=True):
@@ -378,12 +381,13 @@ def facts(say):
 
 
 def power():
-    """Signs that USB power ran short so far: the under-voltage flags of a Pi, and how many kernel lines tell of
-    trouble on USB. Each is None when it cannot be read here."""
+    """Signs of trouble so far: the under-voltage flags of a Pi, how many kernel lines tell of trouble on USB, and
+    how many tell of a radio that did not answer a command or a scan. Each is None when it cannot be read here."""
     flags = run(["vcgencmd", "get_throttled"], timeout=5)
     kernel = run(["dmesg"], timeout=10)
+    read = kernel[0] == 0
     return (flags[1].strip().rpartition("=")[2] if flags[0] == 0 else None,
-            len(TROUBLE.findall(kernel[1])) if kernel[0] == 0 else None)
+            len(TROUBLE.findall(kernel[1])) if read else None, len(RADIO.findall(kernel[1])) if read else None)
 
 
 def costs(iface, state, say):
@@ -524,7 +528,7 @@ def main():
                 out.write("\n".join(lines) + "\n")
         except OSError:
             pass
-    say("QM-SCAN-PROBE 2, %s" % time.strftime("%Y-%m-%d %H:%M:%S %Z"))
+    say("QM-SCAN-PROBE 3, %s" % time.strftime("%Y-%m-%d %H:%M:%S %Z"))
     facts(say)
     before = power()
     events = Events()
@@ -588,8 +592,11 @@ def main():
                 trial(wifi, names, events, args.trial, say)
     events.stop()
     after = power()
+    said = ["not read" if value is None else value for value in before + after]
     say("USB power: under-voltage flags %s before and %s after, kernel lines about USB trouble %s before and %s after"
-        % tuple("not read" if value is None else value for value in (before[0], after[0], before[1], after[1])))
+        % (said[0], said[3], said[1], said[4]))
+    say("Radios: kernel lines about a command or a scan that a radio did not answer, %s before and %s after"
+        % (said[2], said[5]))
     say("DONE")
 
 
