@@ -1517,6 +1517,7 @@ class Settings(Screen, ListMixin):
     WHILE_SCANNING = {key for section, entries in config.SECTIONS
                       if section in ("SCANNING", "DEEP SCAN", "LOGGING", "GPS")
                       for key, _, _, _ in entries} - {"ignore"}
+    WHILE_RECON = {key for section, entries in config.SECTIONS if section == "DEEP SCAN" for key, _, _, _ in entries}
     HELPER_EVERY = 5.0
     PI_HELP = {"gps_source": "Auto finds a USB receiver or uses gpsd.",
                "country": "Nodes use the Wi-Fi channels allowed in this country.",
@@ -1595,7 +1596,10 @@ class Settings(Screen, ListMixin):
             self.index = (self.index + direction) % len(self.items)
 
     def locked(self, app, key):
-        return app.wardriving and key in self.WHILE_SCANNING
+        """The mode that holds this setting until it stops, or ""."""
+        if app.wardriving and key in self.WHILE_SCANNING:
+            return "the wardrive"
+        return "Recon" if app.recon_running and key in self.WHILE_RECON else ""
 
     def render(self, c, app):
         self.skip_headers(1)
@@ -1616,7 +1620,7 @@ class Settings(Screen, ListMixin):
         key, _, _, help_text = self.items[self.index]
         helper = self.helper_words(app, key)
         if self.locked(app, key):
-            help_text, color = "Stop the wardrive to change this setting.", AMBER
+            help_text, color = "Stop %s to change this setting." % self.locked(app, key), AMBER
         elif helper:
             help_text, color = "Helper: " + helper, AMBER
         else:
@@ -1660,7 +1664,7 @@ class Settings(Screen, ListMixin):
                     choices.append((adapter["interface"], adapter["interface"], adapter.get("label", "")))
             app.push(Picker(label, choices, app.cfg.get(name), lambda value: app.change(name, value)))
         elif self.locked(app, name):
-            app.toast("Stop the wardrive to change this", AMBER)
+            app.toast("Stop %s to change this" % self.locked(app, name), AMBER)
         elif key == "ENTER" and len(choices) > 2:
             app.push(Picker(label, [(value, text, "") for value, text in choices], app.cfg.get(name),
                             lambda value: app.change(name, value)))

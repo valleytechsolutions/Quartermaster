@@ -517,7 +517,8 @@ class App:
             return
         if not self.cfg.get("drive_alert_tones", True):
             return self.toast("Alert tones are off", AMBER)
-        if not self.player.play(tone, self.cfg.get("drive_alert_volume", "medium"), preview=True):
+        played = self.player.play(tone, self.cfg.get("drive_alert_volume", "medium"), preview=True)
+        if not played or getattr(self.player, "unheard", False):
             self.toast("No speaker found", AMBER)
 
     def save_key(self, field, value):

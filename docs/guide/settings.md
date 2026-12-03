@@ -8,7 +8,7 @@ Press **S** on the menu. Move with **F** and **X**. The line at the bottom expla
 - **OK** opens a list of choices when there are more than two, or switches between the two.
 - Settings marked with a list (such as **Ignored networks**) open their own screen.
 
-Settings are saved at once. The settings in **Scanning**, **Deep scan**, **Logging** and **GPS** cannot be changed while a wardrive runs (except **Ignored networks**). Stop the wardrive first.
+Settings are saved at once. The settings in **Scanning**, **Deep scan**, **Logging** and **GPS** cannot be changed while a wardrive runs (except **Ignored networks**). Stop the wardrive first. While Recon runs, the **Deep scan** settings cannot be changed: stop Recon first.
 
 Defaults are shown in **bold**.
 
@@ -162,7 +162,7 @@ Settings are in `~/.config/quartermaster/config.json`, your upload keys in `~/.c
 
 ## On a DIY Raspberry Pi
 
-The Settings screen shows one setting at a time. At the top is its section, such as **SCANNING**. Under it are the setting, its value and a line about it. Move the joystick up and down to go from setting to setting, and left or right to step through the choices. **OK** works as on the CardputerZero. During a wardrive, a setting that cannot be changed says "Stop the wardrive to change this."
+The Settings screen shows one setting at a time. At the top is its section, such as **SCANNING**. Under it are the setting, its value and a line about it. Move the joystick up and down to go from setting to setting, and left or right to step through the choices. **OK** works as on the CardputerZero. During a wardrive, a setting that cannot be changed says "Stop the wardrive to change this." During Recon, the Deep scan settings say "Stop Recon to change this."
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |

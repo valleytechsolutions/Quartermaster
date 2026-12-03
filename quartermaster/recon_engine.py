@@ -6,6 +6,7 @@ scan: nothing is connected to. Each device is graded by the classifier in
 Lines log.
 """
 
+from array import array
 from collections import deque
 import json
 import os
@@ -29,6 +30,29 @@ FOLLOW_MIN_SECONDS = 600
 FOLLOW_MIN_METERS = 800
 MAX_DEVICES = 3000
 ACTIVE_SECONDS = 60
+
+
+class SignalHistory:
+    """The last signal readings of a device as (time, dBm), packed in one array to keep a busy session small."""
+
+    __slots__ = ("points", "limit")
+
+    def __init__(self, limit=60):
+        self.points, self.limit = array("d"), limit
+
+    def append(self, point):
+        when, rssi = point
+        if isinstance(rssi, (int, float)):
+            self.points.extend((when, rssi))
+            if len(self.points) > 2 * self.limit:
+                del self.points[:2]
+
+    def __iter__(self):
+        points = self.points.tolist()
+        return iter(list(zip(points[::2], points[1::2])))
+
+    def __len__(self):
+        return len(self.points) // 2
 
 
 class AlertSound:
@@ -305,7 +329,7 @@ class Recon:
                     self._make_room()
                 device = self.devices[key] = {
                     "transport": transport, "address": address, "first_seen": now, "count": 0, "best_rssi": rssi,
-                    "rssi_history": deque(maxlen=60), "places": [], "alerted_at": None, "logged_at": 0.0,
+                    "rssi_history": SignalHistory(), "places": [], "alerted_at": None, "logged_at": 0.0,
                     "follow": False, "category": None, "confidence": 0}
             device["count"] += 1
             away = now - device.get("last_seen", now)

@@ -560,7 +560,7 @@ class DriveWatch:
     def _burst(self, address, result, item):
         now = self.monotonic()
         apple = (item.get("manufacturer") or {}).get(0x004C)
-        if result.get("category") in TAGS:
+        if result.get("category") in TAGS and result.get("confidence", recon.NONE) >= recon.MEDIUM:
             self._bursts.append((now, address))
         if apple is not None and len(apple) == 27:
             self._pairing.append((now, bytes(apple)))
@@ -859,7 +859,7 @@ class DriveWatch:
             return False
         self._muted[category] = now
         times.clear()
-        record = {"time": self.clock(), "category": category, "label": LABELS[category], "flood": True,
+        record = {"time": self.utc(), "category": category, "label": LABELS[category], "flood": True,
                   "name": "Flood: %d new %s" % (FLOOD_COUNT + 1, FLOOD_NAMES[category]), "address": "",
                   "confidence": recon.LOW, "rssi": None, "count": 1, "evidence": "Over %d new devices in %d s; "
                   "this kind is muted for %d min" % (FLOOD_COUNT, FLOOD_WINDOW, FLOOD_QUIET // 60)}
@@ -873,7 +873,7 @@ class DriveWatch:
             times.popleft()
         if len(times) < FIRST_FLOOD:
             return
-        record = {"time": self.clock(), "category": category, "label": LABELS[category], "flood": True,
+        record = {"time": self.utc(), "category": category, "label": LABELS[category], "flood": True,
                   "name": "%d %s in 1 min" % (len(times), FLOOD_NAMES[category]), "address": "",
                   "confidence": recon.LOW, "rssi": None, "count": 1,
                   "evidence": "Each one is still listed and logged"}
@@ -881,7 +881,7 @@ class DriveWatch:
         self._show(record, tone=False)
 
     def _raise(self, category, record, rssi):
-        shown = {"time": self.clock(), "seen": self.monotonic(), "category": category,
+        shown = {"time": self.utc(), "seen": self.monotonic(), "category": category,
                  "label": LABELS[category], "name": record.get("name", ""), "address": record.get("address", ""),
                  "transport": record.get("transport", ""), "address_type": record.get("address_type"),
                  "rssi": rssi, "count": 1,
@@ -1046,7 +1046,7 @@ class DriveWatch:
             urgent = any(c in ("flock", "axon", "alpr", "mine") for c, n in self.counts.items() if n)
         return {"alerts": alerts, "urgent": urgent, "dropped": self.dropped, "errors": self.errors,
                 "log": str(self.log_path) if self.log_path else "",
-                "speaker": not (self.no_speaker or self.player.failed)}
+                "speaker": not (self.no_speaker or self.player.failed or getattr(self.player, "unheard", False))}
 
 
 def _rank(category):

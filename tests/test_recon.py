@@ -339,3 +339,63 @@ def test_randomized_addresses_are_never_flagged_by_their_local_bit():
         if recon.classify_wifi(address, "")["category"] is not None:
             flagged.append(address)
     assert flagged == []
+
+
+def test_the_signal_history_keeps_its_last_minute_in_little_memory(tmp_path):
+    import sys
+    clock = [NOW]
+    r = make(tmp_path, clock=lambda: clock[0])
+    r.start()
+    for i in range(90):
+        clock[0] += 1
+        r.observe("wifi", wifi("00:25:DF:11:22:33", "", -40 - i % 30 if i != 50 else None))
+    history = r.devices[("wifi", "00:25:DF:11:22:33")]["rssi_history"]
+    points = list(history)
+    assert len(history) == len(points) == 60 and points[-1] == (clock[0], -40 - 89 % 30)
+    assert all(v is not None for _, v in points) and points == sorted(points)
+    assert sys.getsizeof(history) + sys.getsizeof(history.points) < 1500
+    assert r.device("wifi", "00:25:DF:11:22:33")["rssi_history"] == points
+    r.stop()
+
+
+def test_an_airtag_with_its_owner_is_listed_and_logged_without_an_alert(tmp_path):
+    r = make(tmp_path)
+    r.start()
+    near = {"address": "5A:11:22:33:44:56", "address_type": 1, "rssi": -60, "name": "", "uuids": [],
+            "manufacturer": {0x004C: bytes([0x12, 0x02, 0x24, 0x01])}, "service_data": {}}
+    away = dict(near, address="5A:11:22:33:44:57", manufacturer={0x004C: bytes([0x12, 0x19]) + bytes(27)})
+    r.observe("ble", near)
+    assert [d["address"] for d in r.device_list()] == ["5A:11:22:33:44:56"] and not r.alerts
+    assert r.device_list()[0]["confidence"] == recon.LOW
+    r.observe("ble", away)
+    assert [a["address"] for a in r.alerts] == ["5A:11:22:33:44:57"]
+    r.stop()
+    rows = [json.loads(line) for line in r.log_path.read_text().splitlines()]
+    assert [(row["address"], row["confidence"]) for row in rows] == [("5A:11:22:33:44:56", "low"),
+                                                                    ("5A:11:22:33:44:57", "medium")]
+
+
+def test_deep_scan_settings_wait_for_recon_to_stop(tmp_path, drawn):
+    from tests.test_ui import make_app, press, screen_text
+
+    app = make_app(tmp_path)
+    press(app, "R", "SPACE", "ESC", "S")
+    try:
+        assert app.recon_running
+        settings = app.screen
+        for key in ("deep_scan", "deep_scan_plan", "direct_scan"):
+            settings.index = next(i for i, item in enumerate(settings.items) if item[0] == key)
+            before = app.cfg[key]
+            press(app, "RIGHT")
+            assert app.cfg[key] == before and app.toast_text == "Stop Recon to change this"
+            assert "Stop Recon to change this setting." in screen_text(app, drawn)
+        settings.index = next(i for i, item in enumerate(settings.items) if item[0] == "ble")
+        before = app.cfg["ble"]
+        press(app, "RIGHT")
+        assert app.cfg["ble"] != before
+    finally:
+        app.stop_recon()
+    settings.index = next(i for i, item in enumerate(settings.items) if item[0] == "deep_scan")
+    before = app.cfg["deep_scan"]
+    press(app, "RIGHT")
+    assert app.cfg["deep_scan"] != before

@@ -396,6 +396,18 @@ def test_a_burst_of_tracker_adverts_is_one_hacker_incident(tmp_path):
     assert not DriveAlertDetail(shown[0]).silenceable()
 
 
+def test_airpods_in_traffic_are_not_an_advert_burst(tmp_path):
+    clock = Clock()
+    w = watch(tmp_path, clock, drive_alert_types=["hacker"])
+    for i in range(20):
+        airpods = bytes.fromhex("0719010e2075aa3001000045") + bytes([i]) * 15
+        w.offer_ble({"address": "4A:00:00:00:00:%02X" % i, "address_type": 1, "rssi": -80, "name": "", "uuids": [],
+                     "manufacturer": {0x004C: airpods}, "service_data": {}})
+        w.drain()
+        clock.advance(0.2)
+    assert w.alert_list() == []
+
+
 def test_alerts_from_a_dragon_detector_join_in(tmp_path):
     w = watch(tmp_path)
     w.offer_external(dragon_link.parse("ALERT Flock: 4 / -61 dBm / Flock research OUI + wildcard probe IE "
@@ -745,6 +757,35 @@ def test_a_failed_tone_backs_off_and_tries_again(tmp_path, monkeypatch):
     assert broken.play("chirp") and broken.step() is None and broken.failed and not broken.available()
 
 
+def test_a_sound_device_that_never_plays_says_no_speaker_until_a_tone_plays(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from quartermaster.ui.app import App
+    monkeypatch.setattr(tones, "find_player", lambda: "/usr/bin/aplay")
+    started = []
+
+    def popen(argv, **kwargs):
+        started.append(Child(argv))
+        return started[-1]
+    clock = Clock()
+    player = tones.Player(tmp_path, popen, clock)
+    player._thread = object()
+    w = DriveWatch({}, Gps(FIX), tmp_path, player=player, clock=clock, monotonic=clock, threads=False)
+    toasts = []
+    app = SimpleNamespace(cfg={}, player=player, toast=lambda text, *a: toasts.append(text))
+    for i in range(len(tones.RETRY_SECONDS)):
+        assert w.status()["speaker"] and not player.unheard
+        assert player.play("ping", kind="k%d" % i) and player.step() == "k%d" % i
+        started[-1].code = 1
+        player.step()
+        clock.advance(100)
+    assert player.unheard and player.available() and w.status()["speaker"] is False
+    App.preview(app, "ping")
+    assert toasts == ["No speaker found"] and player.step() == "preview"
+    started[-1].code = 0
+    player.step()
+    assert not player.unheard and w.status()["speaker"]
+
+
 def test_recon_asks_for_its_beep_without_waiting(monkeypatch):
     asked = []
 
@@ -773,7 +814,7 @@ def test_recon_knows_what_squachwatch_and_dragon_detector_know():
         return recon.classify_ble(address, kind, recon.advertisement_from_properties(
             uuids=uuids, manufacturer=manufacturer))
     near = ble({0x004C: bytes([0x12, 0x02, 0x24, 0x01])})
-    assert near["category"] == "airtag" and near["confidence"] == recon.MEDIUM and near["owner"] == "with owner"
+    assert near["category"] == "airtag" and near["confidence"] == recon.LOW and near["owner"] == "with owner"
     unpaired = ble({0x004C: bytes([0x07, 0x19, 0x05, 0x00, 0x55, 0x10, 0x00])})
     assert unpaired["category"] == "airtag" and unpaired["owner"] == "not set up"
     assert ble({0x004C: bytes([0x12, 0x19]) + bytes(25)})["owner"] == "away from owner"
@@ -1389,7 +1430,7 @@ def test_the_drive_alerts_log_takes_its_time_from_the_gps_once_it_has_told_it(tm
         assert w.log_path.name.startswith("drive_20260304-0516")
         w.offer_wifi([wifi("B4:1E:52:00:00:01", "Flock-1A", -50)])
         w.drain()
-        assert w.alert_list()[0]["time"] == clock()
+        assert abs(w.alert_list()[0]["time"] - (told + 600)) < 5
         w.stop()
         rows = [json.loads(line) for line in w.log_path.read_text().splitlines()]
         assert len(rows) == 1 and abs(rows[0]["time"] - (told + 600)) < 5

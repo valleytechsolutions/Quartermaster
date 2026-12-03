@@ -803,7 +803,7 @@ def parse_ble(p, adv_length=0):
     elif s["findmy"]:
         match = ("Tracker", MEDIUM, "Find My protocol; may be AirTag or another accessory")
     elif s["findmy_near"]:
-        match = ("Tracker", MEDIUM, "Find My near-owner frame; AirTag or Find My accessory with its owner")
+        match = ("Tracker", LOW, "Find My near-owner frame; AirTag or Find My accessory with its owner")
     elif s["dult"]:
         match = ("Tracker", MEDIUM, "DULT tracker service; owner unknown")
     elif s["flipper"]:

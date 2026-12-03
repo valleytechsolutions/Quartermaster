@@ -366,7 +366,7 @@ class SquareUI:
         if value:
             y = self.paragraph(c, value, y + 2, GOLD)
         if screen.locked(app, key):
-            detail = "Stop the wardrive to change this."
+            detail = "Stop %s to change this." % screen.locked(app, key)
         self.paragraph(c, screen.helper_words(app, key) or detail, y + 4, MUTED, face=self.small)
 
     def logs(self, c, app, screen):

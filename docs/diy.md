@@ -370,7 +370,7 @@ The Pi uses the Wi-Fi network you gave Raspberry Pi Imager. To join another one,
 
 ### Settings
 
-**Settings** shows one setting at a time. At the top is its section, such as **SCANNING**. Under it are the setting, its value and a line about what it does. Move the joystick up or down to go from setting to setting. Move it left or right to step through the values, or press **OK**. When a setting has more than two values, **OK** opens a list of them. During a wardrive, the settings for scanning, Deep scan, logging and the GPS cannot be changed, and the line says "Stop the wardrive to change this."
+**Settings** shows one setting at a time. At the top is its section, such as **SCANNING**. Under it are the setting, its value and a line about what it does. Move the joystick up or down to go from setting to setting. Move it left or right to step through the values, or press **OK**. When a setting has more than two values, **OK** opens a list of them. During a wardrive, the settings for scanning, Deep scan, logging and the GPS cannot be changed, and the line says "Stop the wardrive to change this." During Recon, the Deep scan settings say "Stop Recon to change this."
 
 Some settings that are good to know on a Pi:
 

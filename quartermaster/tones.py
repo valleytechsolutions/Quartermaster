@@ -199,6 +199,11 @@ class Player:
     def available(self):
         return bool(self.command) and not self.failed
 
+    @property
+    def unheard(self):
+        """Every try of the last tones failed: aplay is there, but the sound device is missing or busy."""
+        return self.failures >= len(RETRY_SECONDS)
+
     def play(self, tone, volume="high", kind=None, priority=50, preview=False):
         if tone not in TONES or tone == "silent" or not self.available():
             return False

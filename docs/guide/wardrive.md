@@ -58,7 +58,7 @@ The list at the bottom shows the newest devices heard. For Wi-Fi each row shows 
 
 While the wardrive waits for a GPS fix, **OK** shows "Stop" instead of "Stop + save", because there is nothing to save yet.
 
-Settings in the Scanning, Deep scan, Logging and GPS sections cannot be changed during a wardrive. Settings says "Stop the wardrive to change this setting." All other settings, such as Drive Alerts, change at once.
+Settings in the Scanning, Deep scan, Logging and GPS sections cannot be changed during a wardrive. Settings says "Stop the wardrive to change this setting." While Recon runs, the Deep scan settings are locked the same way, with "Stop Recon to change this setting." All other settings, such as Drive Alerts, change at once.
 
 Recon and a wardrive never run together. If you start one while the other runs, Quartermaster asks first and stops the other.
 
