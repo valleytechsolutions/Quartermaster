@@ -4,7 +4,6 @@ import fcntl
 import mmap
 import os
 import struct
-import sys
 
 FBIOGET_VSCREENINFO = 0x4600
 FBIOGET_FSCREENINFO = 0x4602
@@ -15,13 +14,8 @@ _LOW_BLUE = [v >> 3 for v in range(256)]
 
 
 def to_rgb565(img):
-    """The picture as the screen takes it. numpy is used only once something else has loaded it: on the
-    CardputerZero it takes a second to load and about 19 MB to keep, and Pillow alone gives the same bytes."""
-    np = sys.modules.get("numpy")
-    if np is not None:
-        a = np.asarray(img.convert("RGB"), dtype=np.uint16)
-        value = ((a[..., 0] >> 3) << 11) | ((a[..., 1] >> 2) << 5) | (a[..., 2] >> 3)
-        return value.astype("<u2").tobytes()
+    """The picture as the screen takes it, made with Pillow alone. It never touches numpy, which the alert tones
+    load on their own thread: a frame drawn while that import is still running would fail."""
     from PIL import Image, ImageChops
     r, g, b = img.convert("RGB").split()
     high = ImageChops.add(r.point(_HIGH_RED), g.point(_HIGH_GREEN))

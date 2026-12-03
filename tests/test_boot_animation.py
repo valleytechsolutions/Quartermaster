@@ -1,4 +1,5 @@
 import sys
+import types
 import threading
 import time
 
@@ -53,11 +54,19 @@ def pictures():
     return [ramp, splash.frame(0.6), splash.frame(1.0).convert("RGBA")]
 
 
-def test_the_screen_gets_the_same_bytes_with_or_without_numpy(monkeypatch):
-    pytest.importorskip("numpy")
-    with_numpy = [display.to_rgb565(p) for p in pictures()]
-    monkeypatch.delitem(sys.modules, "numpy")
-    assert [display.to_rgb565(p) for p in pictures()] == with_numpy
+def test_the_screen_gets_the_same_bytes_as_numpy_would_make(monkeypatch):
+    np = pytest.importorskip("numpy")
+
+    def with_numpy(picture):
+        a = np.asarray(picture.convert("RGB"), dtype=np.uint16)
+        return (((a[..., 0] >> 3) << 11) | ((a[..., 1] >> 2) << 5) | (a[..., 2] >> 3)).astype("<u2").tobytes()
+    assert [display.to_rgb565(p) for p in pictures()] == [with_numpy(p) for p in pictures()]
+
+
+def test_a_frame_drawn_while_an_alert_tone_is_still_loading_numpy_is_drawn(monkeypatch):
+    half_loaded = types.ModuleType("numpy")
+    monkeypatch.setitem(sys.modules, "numpy", half_loaded)
+    assert [display.to_rgb565(p) for p in pictures()]
 
 
 def test_drawing_the_screen_does_not_load_numpy(monkeypatch):

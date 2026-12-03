@@ -1,7 +1,8 @@
 # Changelog
 
-## 1.4.13
+## 1.4.14
 
+- **No more crash at the first alert tone.** The test builds 1.4.12 and 1.4.13 could close Quartermaster during a wardrive, at the moment the first alert sound was made, usually after a few hundred networks. The screen tried to use a library the sound was still loading. The screen now never uses it, and every picture is the same, byte for byte.
 - **Flash a node, then add it with OK.** When a flashed board starts again as a node, the flashing screen says so and **OK** adds it to **My nodes**, which then opens with the new node chosen. Before, you went back to the Node menu, opened My nodes, found the node and pressed OK on it there. A board that was already in My nodes needs nothing, and **Esc** leaves a new one for later. If the board has not come back as a node 30 seconds after flashing, the screen says to unplug it and plug it in again, and **OK** opens My nodes.
 - **My nodes when there are none.** An empty My nodes says what to plug in, and **OK** opens **Flash a node**. The "New node found" note no longer covers the flashing screen.
 - On a DIY Pi, My nodes, a node's details, Flash a node, the flashing screen and wireless pairing have their own layouts on both HATs, as the Node menu and the node modes do. Until now they were a small copy of the CardputerZero screen that you panned around.

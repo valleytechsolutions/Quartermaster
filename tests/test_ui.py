@@ -3229,8 +3229,8 @@ def test_the_screen_bytes_are_the_same_without_numpy(monkeypatch):
     from PIL import Image
     from quartermaster.ui import display
     picture = Image.frombytes("RGB", (4097, 1), b"\xff\x00\x00" + bytes(range(256)) * 48)
-    with_numpy = display.to_rgb565(picture)
-    assert with_numpy[:2] == b"\x00\xf8"
+    drawn = display.to_rgb565(picture)
+    assert drawn[:2] == b"\x00\xf8"
     monkeypatch.setitem(sys.modules, "numpy", None)
-    assert display.to_rgb565(picture) == with_numpy
-    assert display.to_rgb565(picture.convert("RGBA")) == with_numpy
+    assert display.to_rgb565(picture) == drawn
+    assert display.to_rgb565(picture.convert("RGBA")) == drawn
