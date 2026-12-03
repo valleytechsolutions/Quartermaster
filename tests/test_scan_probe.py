@@ -2,7 +2,9 @@
 
 import io
 import re
+import types
 
+from quartermaster import wifi
 from tools import scan_probe
 
 DUMP = (b"BSS 02:00:00:00:00:01(on wlan1)\n\tlast seen: 812.4s [boottime]\n\tfreq: 2437\n\tsignal: -61.00 dBm\n"
@@ -101,3 +103,75 @@ def test_the_report_holds_numbers_only_never_a_name_or_an_address():
     assert "5 sweeps in 60 s, but the kernel made 4" in text and "Ended early 3" in text
     assert "by band: 2.4 GHz 1, 5 GHz 1, 6 GHz 1" in text and "against app: both 1, only nm 2, only app 0" in text
     assert not re.search(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", text) and "harbor" not in text and "quay" not in text
+
+
+def test_signs_of_short_usb_power_are_counted_and_never_quoted(monkeypatch):
+    kernel = ("[ 10.1] usb 1-1.2: USB disconnect, device number 5\n[ 11.0] wlan1: authenticate with 02:00:00:00:00:01\n"
+              "[ 12.4] hwmon hwmon1: Undervoltage detected!\n[ 13.0] usb 1-1.2: device descriptor read/64, error -110\n"
+              "[ 14.2] usb 1-1.3: reset high-speed USB device number 7 using xhci_hcd\n")
+    said = {"vcgencmd": (0, "throttled=0x50005\n", "", 0.0), "dmesg": (0, kernel, "", 0.0)}
+    monkeypatch.setattr(scan_probe, "run", lambda args, **more: said[args[0]])
+    assert scan_probe.power() == ("0x50005", 4)
+    said["vcgencmd"], said["dmesg"] = (127, "", "FileNotFoundError", 0.0), (1, "", "Operation not permitted", 0.0)
+    assert scan_probe.power() == (None, None)
+
+
+def test_the_scanner_of_the_copy_the_tool_lies_in_is_found_and_a_lone_tool_says_why_not(tmp_path, monkeypatch):
+    monkeypatch.setattr(scan_probe.sys, "path", list(scan_probe.sys.path))
+    assert scan_probe.app_scanner() == (wifi, "")
+    monkeypatch.delattr(wifi, "ScanEvents")
+    assert scan_probe.app_scanner() == (None, "this copy ends its sweeps by polling only")
+    monkeypatch.setattr(scan_probe, "__file__", str(tmp_path / "tools" / "scan_probe.py"))
+    assert scan_probe.app_scanner() == (None, "this tool is not in a copy of the repository")
+
+
+class Fleet:
+    """A fleet that reads twice on each adapter while it polls and three times while it listens."""
+
+    made = []
+
+    def __init__(self, adapters, sink):
+        self.adapters, self.sink, self.events, self.state = adapters, sink, types.SimpleNamespace(closed=False), "new"
+        Fleet.made.append(self)
+
+    def start(self):
+        self.reads, self.state = (2 if self.events.closed else 3), "started"
+        for adapter in self.adapters:
+            for _ in range(self.reads):
+                self.sink([{"bssid": "02:00:00:00:00:01"}, {"bssid": "02:00:00:00:00:02"}][:self.reads - 1], adapter)
+
+    def status(self):
+        return [{"interface": adapter["interface"], "method": "nm+iw", "sweeps": self.reads,
+                 "error": "" if adapter["interface"] == "wlan1" else "wlan0: Device or resource busy (-16)"}
+                for adapter in self.adapters]
+
+    @property
+    def scanners(self):
+        return [types.SimpleNamespace(interface=adapter["interface"],
+                                      blind=2 if adapter["interface"] == "wlan0" and self.reads == 3 else 0)
+                for adapter in self.adapters]
+
+    def stop(self):
+        self.state = "stopped"
+
+
+def test_the_scanner_of_the_app_is_tried_on_every_adapter_at_once_first_polling_then_with_the_events(monkeypatch):
+    settled, lines = [], []
+    heard = types.SimpleNamespace(settle=settled.append,
+                                  sweeps=lambda name, first, last: [(1.0, 6.0, []), (6.5, 11.5, [])])
+    monkeypatch.setattr(scan_probe.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(Fleet, "made", [])
+    scan_probe.trial(types.SimpleNamespace(WifiFleet=Fleet), ["wlan1", "wlan0"], heard, 90, lines.append)
+    polling, listening = Fleet.made
+    assert (polling.events.closed, listening.events.closed) == (True, False)
+    assert polling.state == listening.state == "stopped" and settled == ["wlan1", "wlan0"] * 2
+    assert polling.adapters == [{"interface": "wlan1"}, {"interface": "wlan0"}]
+    text = "\n".join(lines)
+    kernel = "the kernel made 2 sweeps (each 5.0 (5.0 to 5.0, 2) s, idle between them 0.5 (0.5 to 0.5, 1) s)"
+    assert ("polling wlan1: 2 reads in 0 s by nm+iw, %s, networks 1, sightings 2, fewest for one network 2" % kernel
+            in text)
+    assert ("events  wlan1: 3 reads in 0 s by nm+iw, %s, networks 2, sightings 6, fewest for one network 3" % kernel
+            in text)
+    assert "events  wlan0: 3 reads" in text and text.count("went back to polling") == 1
+    assert text.count("error: wlan0: Device or resource busy (-16)") == 2 and text.count("CPU") == 2
+    assert not re.search(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", text)

@@ -13,9 +13,12 @@ kernel's own "scan started" and "scan finished" events beside them, and compares
     nm      ask NetworkManager, wait for the kernel to say the sweep is over, read the results once
     wpas    the same, asking wpa_supplicant directly
 
+Run from a copy of the repository, it then tries the scanner of that copy on all adapters at once, as a wardrive
+does: first polling, then with the kernel's events.
+
 It prints numbers only. No network name and no address is printed or kept. Nothing is connected to and no setting
-is changed. With two USB adapters it takes about ten minutes. During a wardrive, run it with --watch 120 instead:
-it then only listens, and says how often the sweeps of that wardrive really start.
+is changed. With two USB adapters it takes about a quarter of an hour. During a wardrive, run it with --watch 120
+instead: it then only listens, and says how often the sweeps of that wardrive really start.
 """
 
 import argparse
@@ -36,6 +39,7 @@ FREQ = re.compile(rb"\n\tfreq: ([0-9]{4,5})")
 NM, NM_PATH = "org.freedesktop.NetworkManager", "/org/freedesktop/NetworkManager"
 WPAS, WPAS_PATH = "fi.w1.wpa_supplicant1", "/fi/w1/wpa_supplicant1"
 POLL, LIMIT = 1.0, 12.0
+TROUBLE = re.compile(r"under-?voltage|usb disconnect|descriptor read|vendor request failed|reset \S+ usb device", re.I)
 
 
 def run(args, timeout=20, text=True):
@@ -373,6 +377,15 @@ def facts(say):
         say("settings: not read (%s)" % type(exc).__name__)
 
 
+def power():
+    """Signs that USB power ran short so far: the under-voltage flags of a Pi, and how many kernel lines tell of
+    trouble on USB. Each is None when it cannot be read here."""
+    flags = run(["vcgencmd", "get_throttled"], timeout=5)
+    kernel = run(["dmesg"], timeout=10)
+    return (flags[1].strip().rpartition("=")[2] if flags[0] == 0 else None,
+            len(TROUBLE.findall(kernel[1])) if kernel[0] == 0 else None)
+
+
 def costs(iface, state, say):
     took, size, count = [], 0, 0
     for _ in range(5):
@@ -442,11 +455,61 @@ def watch(events, seconds, say):
             for name in names}
 
 
+def app_scanner():
+    """The scanner module of the copy of the app this tool lies in, or the reason it cannot be tried."""
+    home = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if not os.path.isfile(os.path.join(home, "quartermaster", "wifi.py")):
+        return None, "this tool is not in a copy of the repository"
+    sys.path.insert(0, home)
+    try:
+        from quartermaster import wifi
+    except Exception as exc:
+        return None, "%s: %s" % (type(exc).__name__, str(exc)[:80])
+    if not hasattr(wifi, "ScanEvents"):
+        return None, "this copy ends its sweeps by polling only"
+    return wifi, ""
+
+
+def trial(wifi, names, events, seconds, say):
+    """The app's own scanner on every adapter at once, as in a wardrive: polling, then with the kernel's events."""
+    for label, listen in (("polling", False), ("events", True)):
+        for name in names:
+            events.settle(name)
+        heard = {name: {} for name in names}
+
+        def sink(networks, adapter, heard=heard):
+            seen = heard[adapter["interface"]]
+            for net in networks:
+                seen[net["bssid"]] = seen.get(net["bssid"], 0) + 1
+        fleet = wifi.WifiFleet([{"interface": name} for name in names], sink)
+        if not listen:
+            fleet.events.closed = True
+        first, before = time.time(), os.times()
+        fleet.start()
+        time.sleep(seconds)
+        rows = {row["interface"]: row for row in fleet.status()}
+        blind = {scanner.interface: scanner.blind for scanner in fleet.scanners}
+        fleet.stop()
+        last = time.time()
+        for name in names:
+            real, row = events.sweeps(name, first, last), rows.get(name, {})
+            say("  %-7s %s: %d reads in %.0f s by %s, the kernel made %d sweeps (each %s s, idle between them %s s), "
+                "networks %d, sightings %d, fewest for one network %d%s%s" % (
+                    label, name, row.get("sweeps", 0), last - first, row.get("method"), len(real),
+                    spread([round(b - a, 2) for a, b, _ in real]),
+                    spread([round(c - b, 2) for (_, b, _), (c, _, _) in zip(real, real[1:])]), len(heard[name]),
+                    sum(heard[name].values()), min(heard[name].values(), default=0),
+                    ", went back to polling" if blind.get(name, 0) >= 2 else "",
+                    ", error: %s" % row["error"][:60] if row.get("error") else ""))
+        say("  %-7s CPU %s s" % (label, cpu(before, os.times())))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--seconds", type=int, default=60, help="how long each loop runs on a USB adapter")
     parser.add_argument("--watch", type=int, default=0, help="only listen for this many seconds")
     parser.add_argument("--root", action="store_true", help="also time sweeps started with sudo, as Direct scans does")
+    parser.add_argument("--trial", type=int, default=90, help="how long the app's own scanner runs each way, 0 for not")
     parser.add_argument("--only", default="", help="test this interface only")
     parser.add_argument("--out", default="/tmp/qm-scan-probe.txt", help="where the report is also written")
     args = parser.parse_args()
@@ -463,6 +526,7 @@ def main():
             pass
     say("QM-SCAN-PROBE 1, %s" % time.strftime("%Y-%m-%d %H:%M:%S %Z"))
     facts(say)
+    before = power()
     events = Events()
     events.start()
     found = interfaces()
@@ -514,7 +578,18 @@ def main():
                 say("  wpas: not tried on the adapter that carries a connection")
             if args.root and not linked:
                 tell(say, root_sweeps(name, 3), [first])
+        names = [item["name"] for item in found if not args.only or item["name"] == args.only]
+        if args.trial and names:
+            wifi, why = app_scanner()
+            say("The app's own scanner on %s, %d s each way:" % (", ".join(names), args.trial))
+            if wifi is None:
+                say("  not tried: %s" % why)
+            else:
+                trial(wifi, names, events, args.trial, say)
     events.stop()
+    after = power()
+    say("USB power: under-voltage flags %s before and %s after, kernel lines about USB trouble %s before and %s after"
+        % tuple("not read" if value is None else value for value in (before[0], after[0], before[1], after[1])))
     say("DONE")
 
 
