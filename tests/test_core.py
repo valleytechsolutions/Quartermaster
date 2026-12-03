@@ -7,10 +7,12 @@ import sys
 import threading
 import types
 
+import pytest
+
 from quartermaster import ble, gnss, hardware, wigle
 from quartermaster.gnss import GPS, nmea_fix
 from quartermaster.power import Rails
-from quartermaster.tracker import BLE, Ends, Tracker, WIFI
+from quartermaster.tracker import BLE, BT, Ends, Tracker, WIFI
 from quartermaster.wifi import parse_iw_scan
 from tests.fakes import Clock
 
@@ -140,6 +142,48 @@ def test_slow_signal_changes_still_log_both_extremes():
     assert max(logged + [-50]) == d.best[0] and min(logged + [-95]) == d.worst[0]
 
 
+class Walked(dict):
+    """The devices of a tracker, counting how many a walk from the newest end looks at."""
+
+    looked = 0
+
+    def values(self):
+        devices = self
+
+        class Values:
+            def __iter__(self):
+                return iter(dict.values(devices))
+
+            def __reversed__(self):
+                for device in reversed(dict.values(devices)):
+                    devices.looked += 1
+                    yield device
+        return Values()
+
+
+def test_recent_devices_of_a_rare_or_missing_kind_are_found_without_walking_every_device():
+    tracker = Tracker()
+    rare = {5: BLE, 6: BT, 1500: BLE, 2990: BLE}
+    for i in range(3000):
+        tracker.observe(rare.get(i, WIFI), "AA:BB:CC:00:%02X:%02X" % (i >> 8, i & 255), -60, NOW + i // 4, FIX)
+    assert sorted(d.kind for d in tracker.forget(2000, NOW + 2)) == [BLE, BT] + [WIFI] * 10
+
+    def walked_all(limit, kinds):
+        found = [d for d in tracker.found() if kinds is None or d.kind in kinds]
+        return sorted(found, key=lambda d: (-d.last_seen, d.order))[:limit]
+    tracker.devices = Walked(tracker.devices)
+    for limit in (1, 2, 3, 4, 50):
+        for kinds in (None, (WIFI,), (BLE, BT), (BLE,), (BT,)):
+            assert tracker.recent(limit, kinds) == walked_all(limit, kinds), (limit, kinds)
+    tracker.devices.looked = 0
+    assert [d.mac for d in tracker.recent(50, (BLE, BT))] == ["AA:BB:CC:00:0B:AE", "AA:BB:CC:00:05:DC"]
+    assert tracker.devices.looked == 1500
+    tracker.devices.looked = 0
+    assert tracker.recent(50, (BT,)) == [] and tracker.devices.looked == 0
+    tracker.observe(BT, "AA:BB:CC:00:00:06", -60, NOW + 900, FIX)
+    assert [d.mac for d in tracker.recent(50, (BT,))] == ["AA:BB:CC:00:00:06"] and tracker.devices.looked == 1
+
+
 def test_extremes_wait_until_a_device_is_left_behind():
     t = Tracker(rssi_step=4)
     t.observe(WIFI, "AA", -70, NOW, dict(FIX))
@@ -158,6 +202,7 @@ def test_recent_devices_come_newest_first_however_many_there_are():
     tracker.observe(WIFI, macs[3], -50, NOW + 500, FIX)
     assert [d.mac for d in tracker.recent(3)] == [macs[3], macs[990], macs[991]]
     assert [d.mac for d in tracker.recent(2, (BLE,))] == [macs[990], macs[992]]
+    assert tracker.recent(0) == [] and tracker.recent(0, (BLE,)) == []
     assert [d.mac for d in tracker.found()] == macs
     assert tracker.forget(2000, NOW + 600) == [] and len(tracker.forget(900, NOW + 50)) == 280
     assert tracker.summary()["wifi"] == 500 and macs[3] in [d.mac for d in tracker.found()]
@@ -229,6 +274,26 @@ def gga(hms, alt="12.5", lat="2504.68300"):
     return nmea_fix(nmea("GNGGA,%s.00,%s,N,07720.58720,W,1,12,0.79,%s,M,-28.1,M,," % (hms, lat, alt)))
 
 
+def test_a_gga_after_the_rmc_keeps_the_speed_of_that_same_second_only():
+    gps = GPS()
+    gps.update(rmc("210000"), now=100.1)
+    gps.update(gga("210000"), now=100.2)
+    assert round(gps.snapshot(now=100.3)["speed"], 1) == 20.0
+    gps.update(gga("210001"), now=101.2)
+    assert "speed" not in gps.snapshot(now=101.3)
+    gps.update(rmc("210005"), now=105.1)
+    gps.update(gga("210005"), now=107.0)
+    assert "speed" not in gps.snapshot(now=107.1)
+
+
+def test_a_beidou_only_receiver_gives_a_fix():
+    for talker in ("BD", "GB", "GN", "GP"):
+        report = nmea_fix(nmea("%sRMC,210000.00,A,2504.683,N,07720.5872,W,1.0,0.0,291126,,,A" % talker))
+        assert report and report["mode"] == 2 and round(report["lat"], 2) == 25.08
+    assert nmea_fix(nmea("BDGSV,1,1,00")) is None
+    assert nmea_fix(nmea("XXRMC,210000.00,A,2504.683,N,07720.5872,W,1.0,0.0,291126,,,A")) is None
+
+
 NO_RMC_FIX = nmea_fix(nmea("GNRMC,205959.00,V,,,,,,,,,,N"))
 
 
@@ -239,7 +304,7 @@ def test_a_fix_split_over_rmc_and_gga_keeps_the_gps_time_and_height_in_either_or
     snap = gps.snapshot(now=100.5)
     assert (snap["utc"], snap["altMSL"], snap["hdop"], snap["satellites"]) == ("2026-11-29T21:00:00+00:00", 12.5, 0.79,
                                                                               12)
-    assert "speed" not in snap
+    assert round(snap["speed"], 1) == 20.0
     gps.update(gga("210001", alt="13.5"), now=101.1)
     assert gps.snapshot(now=101.2)["utc"] == "2026-11-29T21:00:01+00:00"
     gps.update(rmc("210001"), now=101.8)
@@ -377,13 +442,14 @@ def test_managed_sweep_waits_for_results(monkeypatch):
             return Result()
         dumps = sum(1 for c in calls if c[-1] == "dump")
         # first poll: only stale cache; later polls: the fresh sweep
-        return Result(0, SCAN.replace("120 ms ago", "60000 ms ago").replace("10 ms ago", "70000 ms ago")
-                      if dumps == 1 else SCAN)
+        return Result(0, (SCAN.replace("120 ms ago", "60000 ms ago").replace("10 ms ago", "70000 ms ago")
+                          if dumps == 1 else SCAN).encode())
 
     scanner = wifi.AdapterScanner({"interface": "wlan1"}, runner=runner, clock=lambda: now[0])
     scanner.sleep = lambda s: now.__setitem__(0, now[0] + s)
     found = scanner.scan()
     assert [n["bssid"][-2:] for n in found] == ["01", "03"]      # the 90 s old entry is dropped
+    assert [n["lag"] for n in found] == [0.12, 0.01]
     assert scanner.method == "nm+iw" and scanner.direct is False
     scanner.scan()
     assert sum(1 for c in calls if c[-1] == "scan") == 1          # direct trigger is not retried
@@ -405,14 +471,15 @@ def test_a_sweep_reads_the_whole_dump_once_and_counts_fresh_networks_by_their_la
         if args[-1] != "dump":
             return Result()
         dumps.append(stale if not dumps else SCAN)
-        return Result(0, dumps[-1])
+        return Result(0, dumps[-1].encode())
 
     parse = wifi.parse_iw_scan
     monkeypatch.setattr(wifi, "parse_iw_scan", lambda text: parsed.append(text) or parse(text))
     scanner = wifi.AdapterScanner({"interface": "wlan1"}, runner=runner, clock=lambda: now[0])
     scanner.sleep = lambda s: now.__setitem__(0, now[0] + s)
     found = scanner.scan()
-    assert [n["bssid"][-2:] for n in found] == ["01", "03"] and len(dumps) == 3 and parsed == [SCAN]
+    assert [n["bssid"][-2:] for n in found] == ["01", "03"] and len(dumps) == 3 and len(parsed) == 1
+    assert "ee:01(" in parsed[0] and "ee:03(" in parsed[0] and "ee:02(" not in parsed[0], "an old one is left unread"
 
 
 def test_stopping_the_fleet_ends_the_sweep_in_progress_and_keeps_the_sweeps_already_heard(monkeypatch):
@@ -433,7 +500,7 @@ def test_stopping_the_fleet_ends_the_sweep_in_progress_and_keeps_the_sweeps_alre
         dumps.append(args)
         if len(dumps) > 2:
             sweeping.set()
-        return Result(0, SCAN if len(dumps) <= 2 else "")
+        return Result(0, (SCAN if len(dumps) <= 2 else "").encode())
 
     class Scanner(wifi.AdapterScanner):
         def __init__(self, adapter):
@@ -653,6 +720,37 @@ def test_a_port_that_trickles_bytes_is_left_for_the_next_speed_and_a_stop_is_see
     assert clock.now - stop_at[0] < 1.05
 
 
+def test_a_serial_gps_pulled_out_or_gone_quiet_leaves_no_source_or_satellites_behind(tmp_path, monkeypatch):
+    clock, _ = uart_clock(monkeypatch)
+    monkeypatch.setattr(hardware, "_marks", {})
+    path, heard = str(tmp_path / "ttyUSB0"), []
+    for pulled in (True, False):
+        class Serial(Uart):
+            def __init__(self, path, baud, timeout, exclusive):
+                data = (GGA + RMC) * 3
+                super().__init__(clock, data, [clock.now + 0.1 + i / 960 for i in range(len(data))], timeout)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self, size=1):
+                if self.taken == len(self.data) and pulled:
+                    heard.append((gps.snapshot(), hardware.port_mark(path)))
+                    raise OSError(5, "device reports readiness to read but returned no data")
+                return super().read(size)
+        gps = GPS("auto", power=False)
+        assert gps._try(types.SimpleNamespace(Serial=Serial), {"path": path, "label": "USB GPS"}, "auto",
+                        threading.Event()) is not pulled
+        snap = gps.snapshot()
+        assert (gps.port, snap["source"], hardware.port_mark(path)) == (None, "none", None)
+        assert "satellites" not in snap and "hdop" not in snap
+    fix, mark = heard[0]
+    assert (fix["source"], fix["satellites"], fix["hdop"], mark) == ("USB GPS (%s)" % path, 8, 0.9, "gps")
+
+
 def test_a_line_cut_off_by_a_silence_does_not_take_the_next_sentence_with_it(monkeypatch):
     clock, _ = uart_clock(monkeypatch)
     cut = b"$GPGSV,3,1,11,03,0"
@@ -823,7 +921,8 @@ def test_advertisement_bytes_are_asked_for_as_byte_arrays_and_read_the_same():
     class Manager:
         def GetManagedObjects(self, **kwargs):
             asked.append(kwargs)
-            return {"/org/bluez/hci0/dev_C0_11_22_33_44_55": {"org.bluez.Device1": device}}
+            return {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": True, "Discovering": True}},
+                    "/org/bluez/hci0/dev_C0_11_22_33_44_55": {"org.bluez.Device1": device}}
 
     scanner = ble.BleScanner()
     scanner.started, scanner.manager, scanner.adapter_path = True, Manager(), "/org/bluez/hci0"
@@ -833,3 +932,67 @@ def test_advertisement_bytes_are_asked_for_as_byte_arrays_and_read_the_same():
     as_lists = dict(device, ManufacturerData={76: [2, 21, 1]}, ServiceData={"0000fef3-0000-1000-8000-00805f9b34fb": [9]})
     assert found == [ble.BleScanner._record(as_lists)]
     assert found[0]["manufacturer"] == {76: b"\x02\x15\x01"}
+
+
+def test_bluetooth_discovery_that_blue_z_dropped_is_started_again_without_spinning(monkeypatch):
+    state = {"adapter": True, "discovering": True, "starts": 0}
+
+    class DBusException(Exception):
+        def get_dbus_name(self):
+            return "org.bluez.Error.Failed"
+
+    class Iface:
+        def __init__(self, obj, name):
+            pass
+
+        def GetManagedObjects(self, byte_arrays=False):
+            dev = {"Address": "AA:BB:CC:DD:EE:01", "AddressType": "random"}
+            if state["discovering"]:
+                dev["RSSI"] = -60
+            adapter = {"Powered": True, "Discovering": state["discovering"]}
+            objects = {"/org/bluez/hci0/dev_AA": {"org.bluez.Device1": dev}}
+            if state["adapter"]:
+                objects["/org/bluez/hci0"] = {"org.bluez.Adapter1": adapter}
+            return objects
+
+        def Get(self, *args):
+            return True
+
+        def Set(self, *args):
+            pass
+
+        def SetDiscoveryFilter(self, value):
+            pass
+
+        def StartDiscovery(self):
+            state["starts"] += 1
+            state["discovering"] = state["adapter"] and state.get("works", True)
+
+        def StopDiscovery(self):
+            state["discovering"] = False
+
+    fake = types.ModuleType("dbus")
+    fake.SystemBus = lambda: types.SimpleNamespace(get_object=lambda *args: object())
+    fake.Interface, fake.Boolean, fake.String = Iface, bool, str
+    fake.exceptions = types.SimpleNamespace(DBusException=DBusException)
+    monkeypatch.setitem(sys.modules, "dbus", fake)
+    clock = [1000.0]
+    monkeypatch.setattr(ble.time, "monotonic", lambda: clock[0])
+    scanner = ble.BleScanner()
+    assert len(scanner.scan()) == 1 and state["starts"] == 1
+    state["discovering"] = False
+    scanner.scan()
+    assert state["starts"] == 2 and len(scanner.scan()) == 1
+    state.update(discovering=False, works=False)
+    for _ in range(10):
+        clock[0] += 0.5
+        assert scanner.scan() == []
+    assert state["starts"] == 3
+    state.update(adapter=False, works=True)
+    clock[0] += 5
+    with pytest.raises(ble.ScanUnavailable):
+        scanner.scan()
+    with pytest.raises(ble.ScanUnavailable):
+        scanner.scan()
+    state["adapter"] = True
+    assert len(scanner.scan()) == 1 and scanner.started

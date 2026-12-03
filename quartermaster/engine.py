@@ -23,16 +23,20 @@ ROTATE_BYTES = 8 * 1024 * 1024
 EXTREME_IDLE_SECONDS = 120
 # A wireless node is somewhere within radio range of the hub, not at the hub.
 AIR_RANGE_M = 50.0
-FIX_HISTORY = 40
+# Fixes are kept this long, to place what was heard a while before it is read: every fix of a receiver that tells
+# its place up to ten times a second, so that it leaves as many seconds as one that tells it once.
+FIX_SECONDS = 40
+FIX_APART = 0.09
+FIX_HISTORY = 440
 UPKEEP_SECONDS = 4.0
 # On a low battery everything heard is put on disk this often, on top of the rows that go there every few seconds.
 # A save that takes long is made less often, so that saving takes no more than 1/LOW_BATTERY_SHARE of the time.
 LOW_BATTERY_SECONDS = 20.0
 LOW_BATTERY_SHARE = 20
-# Devices kept in memory: about 1 KB each with full tracks and 1.3 KB with closest + furthest. The CardputerZero
-# leaves about 350 MB to programs.
-MAX_TRACKED = 100_000
-MAX_TRACKED_EXTREMES = 60_000
+# Devices kept in memory: about 1.1 KB each with full tracks and 1.4 KB with closest + furthest, so about 40 MB at
+# either cap. The CardputerZero has only about 80 MB free while Quartermaster runs.
+MAX_TRACKED = 35_000
+MAX_TRACKED_EXTREMES = 25_000
 DEFAULT_ROOT = Path(os.environ.get("QUARTERMASTER_HOME", str(Path.home() / "quartermaster")))
 BANDS = {"2.4": {"2.4"}, "5": {"5"}, "6": {"6"}, "5+6": {"5", "6"}}
 SUMMARY_COLUMNS = ("MAC", "Type", "Name", "Security", "Channel", "FrequencyMHz", "Band", "FirstSeen", "LastSeen",
@@ -219,6 +223,7 @@ class Wardrive:
         self.rows = 0
         self._finishing = 0
         self._fixes = deque(maxlen=FIX_HISTORY)
+        self._fixes_lock = threading.Lock()
         self._parts = queue.Queue()
         self._finisher = None
         self._started = self._stopped = None
@@ -923,11 +928,13 @@ class Wardrive:
         now = gps_epoch(fix, self.clock())
         usable = fix if wigle.usable(fix, now, self.cfg.get("gps_max_hdop") or None) else None
         fixes = self._fixes
-        last = fixes[-1] if fixes else None
-        if usable is not None and (last is None or now - last[0] >= 1 or
-                                   last[1]["latitude"] != usable["latitude"] or
-                                   last[1]["longitude"] != usable["longitude"]):
-            fixes.append((now, usable))
+        with self._fixes_lock:
+            last = fixes[-1] if fixes else None
+            if usable is not None and (last is None or now - last[0] >= 1 or (abs(now - last[0]) >= FIX_APART and (
+                    last[1]["latitude"] != usable["latitude"] or last[1]["longitude"] != usable["longitude"]))):
+                fixes.append((now, usable))
+                while abs(now - fixes[0][0]) > FIX_SECONDS:
+                    fixes.popleft()
         if self.waiting:
             if usable is None:
                 self._waited_at = looked

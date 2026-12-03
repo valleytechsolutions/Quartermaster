@@ -179,11 +179,18 @@ class Flasher:
         self.revision = None
         self.chip = None
         self.flash_size = 0
+        self.loader = False
 
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc):
+    def __exit__(self, kind, *_):
+        """A board left in its ROM loader by a failure is reset, so it starts the firmware it has."""
+        if kind is not None and self.loader:
+            try:
+                self.hard_reset()
+            except FlashError:
+                pass
         self.close()
 
     def open(self):
@@ -228,6 +235,7 @@ class Flasher:
                 break
         else:
             raise FlashError(NO_ANSWER)
+        self.loader = True
         try:
             self._identify()
             self._calm_watchdogs()

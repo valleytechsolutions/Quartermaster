@@ -1,5 +1,5 @@
-"""Biscuit node mode: a spare USB adapter with 6 GHz scans 6 GHz for a Biscuit or Biscuit Pro, which logs it all
-with its own GPS.
+"""Biscuit node mode: a spare USB adapter with 6 GHz scans 6 GHz for a Biscuit, Biscuit Pro or Biscuit Ultra,
+which logs it all with its own GPS.
 
 The radio helper runs the node on a monitor interface it owns. It reports to the Biscuit as a Biscuit Pager node
 (`Pager:v1.1.0`) and sends what CodeHedge's Pager node sends. As with that node, there is no pairing here: the node
@@ -8,6 +8,7 @@ goes to 2.4 GHz channel 6 only to talk to the Biscuit. Closing the helper connec
 adapter back.
 """
 
+import errno
 import threading
 import time
 
@@ -18,9 +19,11 @@ OFF, STARTING, SEARCHING, JOINED, SCANNING, SECURE, OLD, STOPPING, FAILED = (
 FIRMWARE = "Pager:v1.1.0"
 TAG = " QUARTERMASTER"
 OLD_HELPER = "The radio helper is still the last version. Try again in a minute."
+GONE = "The 6 GHz adapter went away. Plug it back in and press OK to start again."
 SIX_GHZ = range(5955, 7116)
 HOME = 2437
 DRIVERS = ("mt7921u", "mt7925u")
+ADAPTER_WAIT = 3.0
 
 
 def pick_adapter(adapters):
@@ -32,12 +35,21 @@ def pick_adapter(adapters):
 
 
 def why_none(adapters):
+    """Why pick_adapter found none, in the words the screen shows."""
     six = [a for a in adapters if a.get("usb") and any(f in SIX_GHZ for f in a.get("freqs", ()))]
     if not [a for a in adapters if a.get("usb")]:
         return "Plug in a 6 GHz USB adapter, such as an ALFA AWUS036AXM."
     if not six:
         return ("No 6 GHz channels on the USB adapter. It needs a Wi-Fi 6E chip (MT7921AU or MT7925U) and a country "
                 "that allows 6 GHz.")
+    six = [a for a in six if a.get("driver") in DRIVERS]
+    if not six:
+        return "Node mode needs a 6 GHz adapter with an MT7921AU or MT7925U chip."
+    six = [a for a in six if a.get("monitor")]
+    if not six:
+        return "The 6 GHz adapter has no monitor mode."
+    if not [a for a in six if HOME in a.get("freqs", ())]:
+        return "Node mode talks on 2.4 GHz channel 6, and the 6 GHz adapter does not have it."
     return "The 6 GHz adapter is in use for a network. Disconnect it first."
 
 
@@ -89,9 +101,13 @@ class NodeLink:
             if client is None:
                 raise radio_helper.HelperError(radio_helper.words(state, detail, diy=self.diy))
             self._client = client
-            adapter = pick_adapter(client.request("adapters")["adapters"])
+            adapters = client.request("adapters")["adapters"]
+            end = time.monotonic() + ADAPTER_WAIT
+            while pick_adapter(adapters) is None and time.monotonic() < end and not client.closed.wait(0.5):
+                adapters = client.request("adapters")["adapters"]
+            adapter = pick_adapter(adapters)
             if adapter is None:
-                raise radio_helper.HelperError(why_none(client.request("adapters")["adapters"]))
+                raise radio_helper.HelperError(why_none(adapters))
             self.adapter = adapter["interface"]
             vif = client.request("monitor_start", iface=adapter["interface"])["vif"]
             client.biscuit = self._message
@@ -123,7 +139,9 @@ class NodeLink:
             if self._wanted and message.get("state") in self.LIVE:
                 self.state = message["state"]
         elif kind == "error":
-            self.error = str(message.get("error", ""))[:120]
+            error = str(message.get("error", ""))
+            gone = any("[Errno %d]" % code in error for code in (errno.ENETDOWN, errno.ENODEV))
+            self.error = GONE if gone else error[:120]
             client = self._client
             if client is not None:
                 client.close()

@@ -1,6 +1,8 @@
 import hashlib
 import http.client
 import json
+import socket
+import threading
 import time
 import urllib.parse
 
@@ -109,6 +111,41 @@ def test_logs_ignore_list_and_upload_button(setup):
     browser.request("POST", "/upload", {"csrf": token})
     assert setup.events[-1] == "upload"
     assert browser.request("POST", "/save", {"csrf": token, "wdgwars_key": "k" * 40000})[0] == 413
+
+
+def test_a_log_is_sent_in_pieces_and_not_read_whole_into_memory(setup, monkeypatch):
+    browser = unlocked(setup)
+    path = setup.dir / "logs" / "quartermaster_20261118-120000.wigle.csv"
+    data = b"WigleWifi-1.6,x\n" + b"AA:BB:CC:DD:EE:01,net,[ESS],2026-11-18 12:00:00,6,2437,-60\n" * 40000
+    path.write_bytes(data)
+    monkeypatch.setattr(type(path), "read_bytes", lambda self: pytest.fail("read whole"))
+    status, body, headers = browser.request("GET", "/log/" + path.name)
+    assert status == 200 and body.encode() == data and headers["Content-Length"] == str(len(data))
+    assert "attachment" in headers["Content-Disposition"] and headers["Cache-Control"] == "no-store"
+
+
+def test_idle_connections_cannot_take_more_than_a_few_threads_and_a_browser_still_gets_in(setup):
+    before = threading.active_count()
+    idle = []
+    try:
+        for _ in range(60):
+            conn = socket.create_connection(("127.0.0.1", setup.port), timeout=5)
+            conn.sendall(b"GET / HTTP/1.1\r\n")
+            idle.append(conn)
+        time.sleep(0.5)
+        assert threading.active_count() <= before + 16
+    finally:
+        for conn in idle:
+            conn.close()
+    time.sleep(0.3)
+    browser = unlocked(setup)
+    pages = []
+    threads = [threading.Thread(target=lambda: pages.append(browser.request("GET", "/")[0])) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert pages == [200] * 6
 
 
 def test_the_setup_page_stops_at_once_when_its_screen_closes(tmp_path):

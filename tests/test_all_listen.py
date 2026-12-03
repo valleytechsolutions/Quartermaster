@@ -677,7 +677,9 @@ def test_the_reset_ids_match_the_udev_rule_and_only_the_helper_gets_the_device_n
     assert service["DeviceAllow"] == ["char-usb_device rw"] and service["PrivateDevices"] == ["yes"]
     postinst = (PACKAGING / "postinst").read_text()
     assert "addgroup --system quartermaster-usbreset" in postinst
-    assert "quartermaster-usbreset" not in postinst.split("for grp in")[1].split("; do")[0]
+    granted = [line.split('"')[1] for line in postinst.splitlines() if line.lstrip().startswith('wanted="')]
+    assert len(granted) == 2 and not any("quartermaster-usbreset" in groups for groups in granted)
+    assert "for grp in $wanted; do" in postinst
 
 
 def test_the_hardware_and_wardrive_screens_show_every_listener_and_the_usb_line(tmp_path, drawn):

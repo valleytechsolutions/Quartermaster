@@ -121,8 +121,9 @@ def _own_flock_name(name, mac, current):
 
 
 def address_hint(mac, public, current):
-    """Vendor evidence from a globally administered public address only."""
-    if not mac or not public or mac[0] & 3 or current[1] >= MEDIUM:
+    """Vendor evidence from a globally administered public address only, and weak hints from a few locally
+    administered patterns."""
+    if not mac or not public or mac[0] & 1 or current[1] >= MEDIUM:
         return current
     prefix = _prefix(mac)
     if current[1] == NONE:
@@ -802,7 +803,7 @@ def parse_ble(p, adv_length=0):
     elif s["findmy"]:
         match = ("Tracker", MEDIUM, "Find My protocol; may be AirTag or another accessory")
     elif s["findmy_near"]:
-        match = ("Tracker", MEDIUM, "Find My near-owner frame; AirTag or Find My accessory with its owner")
+        match = ("Tracker", LOW, "Find My near-owner frame; AirTag or Find My accessory with its owner")
     elif s["dult"]:
         match = ("Tracker", MEDIUM, "DULT tracker service; owner unknown")
     elif s["flipper"]:

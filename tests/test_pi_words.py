@@ -19,11 +19,10 @@ from tools import render_screens
 
 NAMES = re.compile(r"cardputer|app ?store", re.I)
 LACKS = re.compile(r"\b[Pp]ress [A-Z0-9]\b|\bSPACE\b|\b[A-Z]: [a-z]|\b(?:Del|Q) (?:hide|quiet)\b")
-UPLOADS = [("Press K to add your upload keys", "Open Keys to add upload keys"),
-           ("Press K to add your upload keys.", "Open Keys on the menu to add your upload keys."),
+UPLOADS = [("Press K to add your upload keys.", "Add your upload keys under Settings > Keys."),
            ("Automatic uploads are off. Press U to send it.", "Automatic uploads are off. Open Uploads to send it."),
-           ("Press K to add your key", "Open Keys to add your key"),
-           ("Add a key first: press K", "Open Keys to add an upload key"),
+           ("Press K to add your key", "Press K3 and choose Keys"),
+           ("Add a key first: press K", "Add a key first: K3, then Keys"),
            ("Or pick a key below and type it on the Cardputer.",
             "Or pick a key below and type it with the on-screen keyboard."),
            ("Press T to check that the key works.", "Press K3 and choose Test to check that the key works.")]

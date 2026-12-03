@@ -62,6 +62,7 @@ class Recon(Screen, ListMixin):
         self.show_all = False
         self.sort = 0
         self.listed = False
+        self.chosen, self.devices = None, []
 
     def hints(self, app):
         if app.recon_running:
@@ -74,6 +75,7 @@ class Recon(Screen, ListMixin):
         if app.recon_running:
             self.live(c, app)
         else:
+            self.chosen, self.devices = None, []
             self.ready(c, app)
 
     def ready(self, c, app):
@@ -125,7 +127,7 @@ class Recon(Screen, ListMixin):
         if errors:
             c.text((8, y), errors[0], font("ui", 8), AMBER, width=W - 16)
             y += 11
-        devices = r.device_list(self.show_all, self.SORTS[self.sort])
+        devices = self.devices = r.device_list(self.show_all, self.SORTS[self.sort])
         self.listed = bool(devices)
         if not devices:
             c.text_center(W // 2, y + 16, "Nothing flagged nearby" if not self.show_all else "No devices heard yet",
@@ -139,7 +141,7 @@ class Recon(Screen, ListMixin):
                 c.text_center(W // 2, y + 45, said % heard, font("ui", 8), FAINT)
             return
         visible = self.VISIBLE = max(1, (CONTENT_BOTTOM - y) // 16)
-        self.clamp(len(devices), visible)
+        self.keep(devices, visible)
         now = r.clock()
         for row, device in enumerate(devices[self.top:self.top + visible]):
             yy = y + row * 16
@@ -166,28 +168,40 @@ class Recon(Screen, ListMixin):
             c.text_right(W - 12, yy + 3, ago(now - device["last_seen"]), font("mono", 8), MUTED)
         self.scrollbar(c, len(devices), visible, y0=y)
 
+    def keep(self, devices, visible):
+        """The cursor stays on the device it was on as the list changes order."""
+        if self.chosen is not None:
+            self.index = next((i for i, d in enumerate(devices) if (d["transport"], d["address"]) == self.chosen),
+                              self.index)
+        self.clamp(len(devices), visible)
+        self.chosen = (devices[self.index]["transport"], devices[self.index]["address"]) if devices else None
+
     def handle(self, key, app):
-        r = app.recon
         running = app.recon_running
-        devices = r.device_list(self.show_all, self.SORTS[self.sort]) if running else []
-        if key == "SPACE":
+        devices = self.devices if running else []
+        if key == "SPACE" or key == "ENTER" and not running:
             app.toggle_recon()
         elif running and self.move(key, len(devices), self.VISIBLE):
-            pass
+            self.chosen = (devices[self.index]["transport"], devices[self.index]["address"])
         elif key == "ENTER" and devices:
             device = devices[min(self.index, len(devices) - 1)]
             app.push(ReconDetail(device["transport"], device["address"]))
         elif key == "A" and running:
             self.show_all = not self.show_all
-            self.index = self.top = 0
+            self.relist(app)
         elif key == "S" and running:
             self.sort = (self.sort + 1) % len(self.SORTS)
-            self.index = self.top = 0
+            self.relist(app)
         elif key == "T" and not running:
             app.push(Categories())
         else:
             return super().handle(key, app)
         return True
+
+    def relist(self, app):
+        self.index = self.top = 0
+        self.chosen = None
+        self.devices = app.recon.device_list(self.show_all, self.SORTS[self.sort])
 
 
 class ReconDetail(Details):
@@ -296,11 +310,7 @@ class Finder(Screen):
         if device is None:
             empty_state(c, "eye", "Device lost", "It has not been heard for a while.")
             return
-        now = app.recon.clock()
-        history = [(t, v) for t, v in device["rssi_history"] if v is not None and now - t < 30]
-        rssi = device.get("rssi") if now - device["last_seen"] < 15 else None
-        if rssi is not None and (self.peak is None or rssi > self.peak):
-            self.peak = rssi
+        now, rssi, history, (trend, tint), estimate = self.reading(app, device)
         y = TOP
         x = 8
         if device.get("category"):
@@ -311,6 +321,27 @@ class Finder(Screen):
         color = rssi_color(rssi) if rssi is not None else FAINT
         c.text((10, y), fmt_rssi(rssi), big, color)
         c.text((14 + c.text_width(fmt_rssi(rssi), big), y + 26), "dBm", font("bold", 10), MUTED)
+        c.text_right(W - 10, y + 4, trend, font("display", 14), tint)
+        c.text_right(W - 10, y + 24, "peak %s dBm" % fmt_rssi(self.peak), font("mono", 9), MUTED)
+        if estimate is not None:
+            c.text_right(W - 10, y + 36, "≈ %s (rough)" % human_distance(estimate), font("mono", 9), FAINT)
+        y += 54
+        level = 0 if rssi is None else max(0.0, min(1.0, (rssi + 110) / 70))
+        c.progress((10, y, W - 10, y + 10), level, fg=color if rssi is not None else LINE)
+        y += 16
+        height = CONTENT_BOTTOM - y - 2
+        c.rect((10, y, W - 10, y + height), fill=SURFACE, radius=4)
+        self.trace(c, (10, y, W - 10, y + height), history, now)
+        c.text((14, y + 2), "LAST 30 s", font("bold", 7), FAINT)
+
+    def reading(self, app, device):
+        """The signal now, the last 30 s of it, whether it gets stronger as (word, color), and a rough distance from
+        a beacon's own power, or None. Keeps the peak."""
+        now = app.recon.clock()
+        history = [(t, v) for t, v in device["rssi_history"] if v is not None and now - t < 30]
+        rssi = device.get("rssi") if now - device["last_seen"] < 15 else None
+        if rssi is not None and (self.peak is None or rssi > self.peak):
+            self.peak = rssi
         trend, tint = "—", MUTED
         if len(history) >= 4:
             half = len(history) // 2
@@ -322,25 +353,20 @@ class Finder(Screen):
                 trend, tint = "COLDER", AMBER
             else:
                 trend = "STEADY"
-        c.text_right(W - 10, y + 4, trend, font("display", 14), tint)
-        c.text_right(W - 10, y + 24, "peak %s dBm" % fmt_rssi(self.peak), font("mono", 9), MUTED)
         beacon = device.get("beacon")
         estimate = recon.distance_from_rssi(rssi, beacon["measured_power"]) if beacon else None
-        if estimate is not None:
-            c.text_right(W - 10, y + 36, "≈ %s (rough)" % human_distance(estimate), font("mono", 9), FAINT)
-        y += 54
-        level = 0 if rssi is None else max(0.0, min(1.0, (rssi + 110) / 70))
-        c.progress((10, y, W - 10, y + 10), level, fg=color if rssi is not None else LINE)
-        y += 16
-        height = CONTENT_BOTTOM - y - 2
-        c.rect((10, y, W - 10, y + height), fill=SURFACE, radius=4)
+        return now, rssi, history, (trend, tint), estimate
+
+    @staticmethod
+    def trace(c, box, history, now):
+        """The last 30 s of signal as a line across the box, newest at the right."""
+        x0, y0, x1, y1 = box
         for (t0, v0), (t1, v1) in zip(history, history[1:]):
-            x0 = 12 + (W - 24) * (1 - (now - t0) / 30.0)
-            x1 = 12 + (W - 24) * (1 - (now - t1) / 30.0)
-            y0 = y + height - 2 - (height - 4) * max(0, min(1, (v0 + 110) / 70))
-            y1 = y + height - 2 - (height - 4) * max(0, min(1, (v1 + 110) / 70))
-            c.line((x0, y0, x1, y1), fill=GOLD, width=2)
-        c.text((14, y + 2), "LAST 30 s", font("bold", 7), FAINT)
+            xa = x0 + 2 + (x1 - x0 - 4) * (1 - (now - t0) / 30.0)
+            xb = x0 + 2 + (x1 - x0 - 4) * (1 - (now - t1) / 30.0)
+            ya = y1 - 2 - (y1 - y0 - 4) * max(0, min(1, (v0 + 110) / 70))
+            yb = y1 - 2 - (y1 - y0 - 4) * max(0, min(1, (v1 + 110) / 70))
+            c.line((xa, ya, xb, yb), fill=GOLD, width=2)
 
     def handle(self, key, app):
         if key == "R":
@@ -462,7 +488,7 @@ class AlertTypes(Screen, ListMixin):
         self.index = self.top = 0
 
     def hints(self, app):
-        return [("OK", "On / off"), ("Z/C", "Tone"), ("T", "Mute"), ("P", "Play"), ("D", "Defaults")]
+        return [("OK", "On / off"), ("Z/C", "Tone"), ("T", "Mute"), ("P", "Play"), ("D", "Defaults"), ("Esc", "Back")]
 
     def render(self, c, app):
         enabled = set(app.cfg.get("drive_alert_types", drive_watch.DEFAULT_TYPES))
@@ -496,6 +522,8 @@ class AlertTypes(Screen, ListMixin):
         if key in ("ENTER", "SPACE"):
             app.change("drive_alert_types", [k for k in drive_watch.TYPES if (k in enabled) != (k == chosen)])
         elif key.name in ("LEFT", "RIGHT"):
+            if key.repeat:
+                return True
             order = tones.ORDER
             current = tone_of(app, chosen)
             step = -1 if key.name == "LEFT" else 1
@@ -676,6 +704,7 @@ class DriveAlerts(Screen, ListMixin):
 
     def __init__(self):
         self.index = self.top = 0
+        self.chosen = None
 
     @staticmethod
     def alerts(app):
@@ -693,7 +722,7 @@ class DriveAlerts(Screen, ListMixin):
         if not alerts:
             empty_state(c, "alert", "No alerts yet", "Alerts of this wardrive are listed here, newest first.")
             return
-        self.clamp(len(alerts), self.VISIBLE)
+        self.keep(alerts)
         for row, shown in enumerate(alerts[self.top:self.top + self.VISIBLE]):
             y = TOP + row * 16
             if self.top + row == self.index:
@@ -710,9 +739,18 @@ class DriveAlerts(Screen, ListMixin):
                              rssi_color(shown.get("rssi")))
         self.scrollbar(c, len(alerts), self.VISIBLE)
 
+    def keep(self, alerts):
+        """The cursor stays on the alert it was on as new alerts come in above it."""
+        if self.chosen is not None:
+            self.index = next((i for i, shown in enumerate(alerts) if shown is self.chosen), self.index)
+        self.clamp(len(alerts), self.VISIBLE)
+        self.chosen = alerts[self.index] if alerts else None
+
     def handle(self, key, app):
         alerts = self.alerts(app)
+        self.keep(alerts)
         if self.move(key, len(alerts), self.VISIBLE):
+            self.chosen = alerts[self.index]
             return True
         if key == "ENTER" and alerts:
             app.push(DriveAlertDetail(alerts[min(self.index, len(alerts) - 1)]))
@@ -769,5 +807,7 @@ class DriveAlertDetail(Details):
             rows.append(("You were at", "%.5f, %.5f" % (receiver["latitude"], receiver["longitude"])))
         if shown.get("source") == "dragon":
             rows.append(("From", "Dragon Detector on USB"))
+        if shown.get("remote_id"):
+            rows += ReconDetail.drone_rows(app, shown["remote_id"])
         rows.append(("", "A match is broadcast evidence, not proof of recording, intent or ownership.", FAINT))
         return rows

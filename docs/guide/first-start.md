@@ -4,7 +4,7 @@
 
 ## Opening Quartermaster
 
-Open **Quartermaster** from the launcher. A short animation of a ship plays first. Press any key to skip it. You can turn it off in **Settings > Boot animation**.
+Open **Quartermaster** from the launcher. A short animation of a ship plays first, while Quartermaster loads. Press any key while the ship sails to skip it. You can turn it off in **Settings > Boot animation**.
 
 Then the menu shows eight tiles. Press the letter to jump straight to one:
 
@@ -16,14 +16,16 @@ Then the menu shows eight tiles. Press the letter to jump straight to one:
 | **U** | Uploads | What has been sent to WiGLE, WDGWars and Wardrift. |
 | **H** | Hardware | Everything that is plugged in, and any problem with it. |
 | **S** | Settings | See [Settings](settings.md). |
-| **K** | Keys | Your upload keys. See [Uploads](uploads.md). |
+| **T** | Stats | Your own numbers and ranks on WiGLE, WDGWars and Wardrift. See [Stats](stats.md). |
 | **N** | Node | Your own ESP32 nodes and the node flasher, and the modes in which Quartermaster is the 6 GHz node of a Biscuit or a Dual Band Wardriver. See [Nodes](nodes.md), [Biscuit node](biscuit.md) and [JCMK node](jcmk.md). |
 
 **About** is the last line of **Settings**, with the version, the credits and **T** for tips. To get there fast, press **S** and move up once: the list goes round to its last line. Before 1.4.0, About was a tile on the menu.
 
+**Keys**, with your upload keys, is the line above About. Press **S** and move up twice. Before 1.4.17, Keys was a tile on the menu, with the key **K**. See [Uploads](uploads.md#where-keys-is).
+
 **Settings > Theme** changes the colors of every screen. See [Themes](settings.md#themes).
 
-If you have not added any upload keys yet, a note says "Press K to add your upload keys".
+If you have not added any upload keys yet, a note says "Add your upload keys under Settings > Keys".
 
 ## Check your hardware first
 
@@ -101,7 +103,7 @@ When the battery is almost empty (3 %), a running wardrive is saved and Quarterm
 
 **Opening Quartermaster.** A ready SD card image opens Quartermaster by itself each time the Pi starts. The first start of a new card takes a few minutes, and the Pi may restart once. After a manual install, the [DIY guide](../diy.md) shows how to make it start by itself. Any button skips the boot animation.
 
-**The menu** is a list of the same eight items. Move through it with the joystick, and press the joystick or **K1** to open one. The line under the list tells you about the item you are on, as the tiles do on the CardputerZero. With a USB keyboard, the letters jump straight to an item. If you have not added any upload keys yet, a note says "Open Keys to add upload keys".
+**The menu** is a list of the same eight items. Move through it with the joystick, and press the joystick or **K1** to open one. The line under the list tells you about the item you are on, as the tiles do on the CardputerZero. With a USB keyboard, the letters jump straight to an item. If you have not added any upload keys yet, the same note shows as on the CardputerZero: "Add your upload keys under Settings > Keys". **Keys** is the setting before **About**: open **Settings**, move the joystick up twice and press **OK**.
 
 **The Hardware screen** shows one device at a time. Its place in the list is in the top right corner, such as "4 / 5". Move the joystick up and down to go through the devices.
 

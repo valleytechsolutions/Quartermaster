@@ -18,7 +18,7 @@ from PIL import features
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from quartermaster import (accounts, adsb, biscuit, config, deepscan, drive_watch, jcmk, lora, mesh,  # noqa: E402
-                           skyview, tones, uploads, wigle)
+                           skyview, stats, tones, uploads, wigle)
 from quartermaster.recon import STRONG  # noqa: E402
 from quartermaster.engine import Wardrive  # noqa: E402
 from quartermaster.nodes import NodeManager  # noqa: E402
@@ -48,10 +48,25 @@ HATS = (("st7735-128", 128), ("st7789-240", 240))
 HAT_TILES = ("menu", "settings", "wardrive", "confirm", "hardware")
 HAT_SLOT, HAT_GAP, HAT_LABEL = 256, 2, 19
 HAT_GROUND = (24, 32, 40)
-DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "keys",
-       "phone-setup", "keyboard", "aircraft", "aircraft-detail", "aircraft-route", "recon", "about", "node-menu",
-       "biscuit", "biscuit-node", "jcmk", "jcmk-pairing", "jcmk-node")
+DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "stats",
+       "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "keyboard", "aircraft",
+       "aircraft-detail", "aircraft-route", "recon", "about", "node-menu", "biscuit", "biscuit-node", "jcmk",
+       "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed", "pairing")
 NODE_SECONDS = 754
+# What the three sites answer for the pictures of the Stats screens, and how much each main number grew in a week.
+SITES = {
+    "wigle": ({"success": True, "user": "blackbeard", "rank": 1520, "monthRank": 88, "statistics": {
+        "discoveredWiFiGPS": 48211, "discoveredWiFi": 49002, "discoveredBtGPS": 9120, "discoveredCellGPS": 311,
+        "eventMonthCount": 14, "eventPrevMonthCount": 22, "totalWiFiLocations": 402113, "prevRank": 1532,
+        "prevMonthRank": 91, "first": "2021-04-02 10:11:12"}}, 2607),
+    "wdgwars": ({"username": "blackbeard", "wifi": 30500, "ble": 7400, "aircraft": 1210, "mesh": 64, "total": 39174,
+                 "badges": ["first-blood", "night-owl", "sky-watcher"], "rank": 212,
+                 "gang": {"name": "Night Owls", "tag": "OWL"}, "new_ap_limit": {"used": 812, "limit": 5000}}, 1840),
+    "wardrift": ({"characters": [{"name": "Calico", "level": 17, "currency": 2290, "exp": 1860,
+                                  "exp_to_next_level": 640, "faction_id": 3, "class_name": "Ranger"}],
+                  "wardrive": {"lifetime": {"access_points_discovered": 41077, "routes_logged": 96,
+                                            "threats_flagged": 12}, "streak_days": 5}}, 1312),
+}
 NO_RAQM = "Pillow lays out text here without raqm, so its letters are spaced differently from the DIY pictures."
 
 
@@ -146,6 +161,40 @@ class Listening(deepscan.DeepScan):
         self.listeners = {}
 
 
+def sample_stats(saved, signed_in=True):
+    """Stands in for the three sites: every site has answered a moment ago, signed in to Wardrift unless signed_in
+    is False. A question is answered here with the same numbers and never reaches a site."""
+    read = {"wigle": stats.read_wigle, "wdgwars": stats.read_wdgwars, "wardrift": stats.read_wardrift}
+    answers = {service: stats.Answer(stats.OK, "", read[service](answer)) for service, (answer, _) in SITES.items()}
+    held = stats.Stats(clock=lambda: NOW, fetch={
+        service: lambda saved, base, session=None, service=service: answers[service] for service in answers})
+    if signed_in:
+        held.data["wardrift_session"] = {"token": "session", "username": "blackbeard"}
+    for service, (_, gain) in SITES.items():
+        if not held.ready(service, saved):
+            continue
+        held.record(service, answers[service], key=stats.mark(service, saved, held.data["wardrift_session"]))
+        held.data["history"][service].insert(
+            0, [NOW - 7 * 86400 + 3600, answers[service].data[stats.HEADLINE[service]] - gain])
+    return held
+
+
+def stats_pages(app, shot, sign_in=True):
+    """The four Stats pages, opened from the menu, and the Wardrift page before anyone has signed in."""
+    app.open("Stats")
+    press(app)
+    shot("stats")
+    for service in stats.SERVICES:
+        press(app, "RIGHT")
+        shot("stats-" + service)
+    if sign_in:
+        held, app.stats = app.stats, sample_stats(KEYS, signed_in=False)
+        press(app)
+        shot("stats-sign-in")
+        app.stats = held
+    app.home()
+
+
 def build(root, display=None, theme="dark"):
     cfg = config.load(root / "config.json")
     cfg.update(ble_interval=0.5, country_set=True, theme=theme,
@@ -171,7 +220,8 @@ def build(root, display=None, theme="dark"):
               recon=recon, uploader=uploader, hw=Hardware(), accounts_path=root / "accounts.json",
               config_path=root / "config.json", setup=Site, cap=FakeCap(lora.ABSENT),
               tester=lambda service, saved: uploads.Outcome(uploads.DONE, "Signed in to %s as blackbeard"
-                                                            % accounts.SERVICE_NAMES[service]))
+                                                            % accounts.SERVICE_NAMES[service]),
+              stats=sample_stats(KEYS))
     uploader.active = app.active_log
     app.bus = bus
     return app
@@ -196,6 +246,19 @@ def plug_in_nodes(app, root):
     mast.networks, mast.sweeps = 1204, 37
     for _ in range(12):
         nodes.pump()
+
+
+def flashing(app, shot):
+    """The board just plugged in being flashed, then done and back as a node to add."""
+    job = FlashJob(app.nodes, {"node": SPARE, "path": "/dev/ttyACM1", "native": True, "title": "Stamp-C5 1A2B",
+                               "detail": "", "mode": "update", "configured": False}, "update")
+    job.state = "writing"
+    job.progress(611 * 1024, 1005216 + 8192)
+    app.push(screens.Flashing(job))
+    shot("flashing")
+    job.state = "done"
+    shot("flashed")
+    app.pop()
 
 
 def pair_wireless_nodes(app, root):
@@ -343,6 +406,7 @@ def diy(root):
         shot("settings")
         app.open("Logs")
         shot("logs")
+        stats_pages(app, shot, sign_in=False)
         app.open("Keys")
         shot("keys")
         press(app, "ENTER")
@@ -363,6 +427,15 @@ def diy(root):
         app.push(screens.About())
         shot("about")
         node_modes(app, shot)
+        plug_in_nodes(app, home)
+        app.open("Node")
+        press(app, "ENTER")
+        shot("nodes")
+        press(app, "DOWN", "ENTER")
+        shot("node-detail")
+        flashing(app, shot)
+        pair_wireless_nodes(app, home)
+        shot("pairing")
         app.shutdown()
     return pictures
 
@@ -677,7 +750,10 @@ def tour(app, root, shot):
     shot("log-detail")
     press(app, "ESC", "ESC", "U")
     shot("uploads")
-    press(app, "ESC", "K", "DOWN", "T")
+    stats_pages(app, shot)
+    press(app, "S", "UP", "UP")
+    shot("settings-keys")
+    press(app, "ENTER", "DOWN", "T")
     deadline = time.monotonic() + 5
     while app.tests.get("wigle", ("busy",))[0] == "busy" and time.monotonic() < deadline:
         time.sleep(0.01)
@@ -691,7 +767,7 @@ def tour(app, root, shot):
     shot("symbols")
     press(app, "ESC", "ESC", "UP", "UP", "UP", "UP", "ENTER")
     shot("phone-setup")
-    press(app, "ESC", "ESC", "H")
+    press(app, "ESC", "ESC", "ESC", "H")
     shot("hardware")
     press(app, "ESC", "S")
     shot("settings")
@@ -715,13 +791,7 @@ def tour(app, root, shot):
     shot("nodes")
     press(app, "DOWN", "ENTER")
     shot("node-detail")
-    job = FlashJob(app.nodes, {"node": SPARE, "path": "/dev/ttyACM1", "native": True, "title": "Stamp-C5 1A2B",
-                               "detail": "", "mode": "update", "configured": False}, "update")
-    job.state = "writing"
-    job.progress(611 * 1024, 1005216 + 8192)
-    app.push(screens.Flashing(job))
-    shot("flashing")
-    app.pop()
+    flashing(app, shot)
     pair_wireless_nodes(app, root)
     shot("pairing")
     app.pop()

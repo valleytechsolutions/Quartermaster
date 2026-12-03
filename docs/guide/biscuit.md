@@ -11,7 +11,7 @@ It is in the **Node** menu: press **N** on the menu, or open **Node**, the last 
   <img src="../screens/biscuit.png" width="320" alt="The Biscuit Node screen before the node is started: what to do, and what the node reports as">
 </p>
 
-In node mode Quartermaster works exactly like the Biscuit Pager node for the Hak5 Pager by GSHD and CodeHedge, so the Biscuit treats every Quartermaster the same way:
+In node mode Quartermaster works exactly like the Biscuit Pager node for the Hak5 Pager by GSHD and [CodeHedge](https://github.com/CodeHedge), so the Biscuit treats every Quartermaster the same way:
 
 - It reports to the Biscuit as a Pager node (`Pager:v1.1.0`) and sends only what the Pager node sends. It says `Pager:v1.1.0` again when the Biscuit adds it, gives it a job or answers it again, and every 30 seconds, so the Biscuit always shows it as a Pager.
 - The Biscuit finds it and pairs with it from a node search, as it does the Pager.
@@ -59,7 +59,11 @@ While node mode runs, a wardrive and Recon wait: node mode scans 6 GHz and nothi
 | Old firmware | This Biscuit's firmware takes no 6 GHz nodes. Update it to v1.7.0 or newer. |
 | Plug in a 6 GHz USB adapter | No USB adapter is plugged in. |
 | No 6 GHz channels on the USB adapter | The adapter has no Wi-Fi 6E chip, or the Wi-Fi country allows no 6 GHz. |
+| Node mode needs a 6 GHz adapter with an MT7921AU or MT7925U chip | The adapter has 6 GHz, but node mode works only with these two chips, such as the ALFA AWUS036AXM. |
+| The 6 GHz adapter has no monitor mode | The adapter's driver gives no monitor mode, so it cannot hear or send node messages. |
+| Node mode talks on 2.4 GHz channel 6, and the 6 GHz adapter does not have it | The Wi-Fi country leaves out channel 6. |
 | The 6 GHz adapter is in use for a network | Disconnect the adapter from the network first. |
+| The 6 GHz adapter went away. Plug it back in and press OK to start again. | The adapter was pulled out or lost power while node mode ran. Plug it back in and press **OK**. |
 | The radio helper is still the last version. Try again in a minute. | You updated Quartermaster a moment ago and chose the longer name. The helper of the older version is still running, and it closes by itself. Wait a minute and press **OK** again. |
 
 ## The name on the Biscuit
@@ -73,6 +77,10 @@ On the Biscuit Node screen, while the node is off, press **N**. The line at the 
 The name cannot be changed while the node runs. Stop the node first. While it runs, the screen shows the name that is really being sent.
 
 The Biscuit decides how it lists a node, and its firmware is not open source. So **Pager** stays the name a new install uses. If your Biscuit does not find Quartermaster with the longer name, or does not list it as a Pager, go back to **Pager**. Quartermaster itself scans and sends in the same way with either name.
+
+## Credits
+
+Biscuit node mode follows the [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) by GSHD and [CodeHedge](https://github.com/CodeHedge), the payload that makes a Hak5 Pager a 6 GHz node of a Biscuit. Quartermaster says to the Biscuit what that Pager node says, so the Biscuit takes it the same way. No code was copied from it. The Biscuit and the Biscuit Shop logo on the Node tile belong to [BiscuitShop](https://biscuitshop.us). See all [credits](license.md).
 
 ## On a DIY Raspberry Pi
 

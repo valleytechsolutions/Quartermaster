@@ -12,8 +12,8 @@ The driver, the receive settings and the region tables are adapted from LORA Tun
 definitions and MeshCore's regional presets.
 """
 
+from collections import namedtuple
 from contextlib import ExitStack
-from dataclasses import dataclass
 import errno
 from pathlib import Path
 import struct
@@ -43,16 +43,9 @@ class RadioError(RuntimeError):
     pass
 
 
-@dataclass(frozen=True)
-class Profile:
-    protocol: str
-    label: str
-    frequency_hz: int
-    bandwidth_hz: int
-    spreading_factor: int
-    coding_rate: int
-    sync_word: int
-    preamble_symbols: int
+class Profile(namedtuple("Profile", "protocol label frequency_hz bandwidth_hz spreading_factor coding_rate sync_word "
+                                   "preamble_symbols")):
+    __slots__ = ()
 
     @property
     def name(self):

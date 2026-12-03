@@ -278,10 +278,10 @@ AUTH = {0: "[ESS]", 1: "[WEP][ESS]", 2: "[WPA-PSK-TKIP][ESS]", 3: "[WPA2-PSK-CCM
         7: "[WPA2-PSK-CCMP][RSN-SAE-CCMP][ESS]", 8: "[WEP][ESS]", 9: "[RSN-OWE-CCMP][ESS]",
         10: "[WPA2-EAP-GCMP-256][ESS]", 11: "[RSN-SAE-GCMP-256][ESS]", 12: "[RSN-SAE-CCMP][ESS]",
         13: "[RSN-DPP-CCMP][ESS]", 14: "[WPA2-EAP-CCMP][ESS]", 15: "[WPA2-EAP-CCMP][ESS]", 16: "[WPA-EAP-TKIP][ESS]",
-        17: "[ESS]"}
+        17: "[RSN-CCMP][ESS]"}
 CIPHER = {2: 3, 4: 5, 10: 9, 11: 9, 16: 3}
 LABEL = {0: "OPEN", 1: "WEP", 2: "WPA", 3: "WPA2", 4: "WPA2", 5: "EAP", 6: "WPA3", 7: "WPA2/3", 8: "WEP", 9: "OWE",
-         10: "EAP", 11: "WPA3", 12: "WPA3", 13: "OPEN", 14: "EAP", 15: "EAP", 16: "EAP", 17: "OPEN"}
+         10: "EAP", 11: "WPA3", 12: "WPA3", 13: "WPA2", 14: "EAP", 15: "EAP", 16: "EAP", 17: "WPA2"}
 
 
 def line(node):
@@ -725,6 +725,26 @@ def test_a_node_that_comes_back_on_another_port_after_flashing_is_taken_back_the
     status = rig.manager.node(ONE)
     assert status["connected"] and not status["updating"] and status["error"] == "" and rig.manager.away == {}
     assert hardware.port_holder(rig.path("ttyACM0")) is None and hardware.port_holder(rig.path("ttyACM1")) == "node"
+
+
+def test_a_bridge_whose_stable_name_moves_to_another_board_is_flashed_on_its_own_port(tmp_path):
+    shared = "usb-1a86_USB_Serial-if00-port0"
+    rig = Rig(tmp_path, {"ttyUSB0": ("1a86:7523", shared, FakeNode(ONE))}, node_cfg(ONE))
+    rig.manager.scan()
+    assert rig.manager.node(ONE)["port"] == str(rig.by_id / shared)
+    usb_serial(tmp_path, {"ttyUSB1": ("1a86:7523", "")})
+    (rig.by_id / shared).unlink()
+    (rig.by_id / shared).symlink_to(rig.dev / "ttyUSB1")
+    blank = rig.bus.add(rig.dev / "ttyUSB1", Talker(b""))
+    rig.manager.scan()
+    assert rig.manager.node(ONE)["port"] == rig.path("ttyUSB0")
+    path = rig.manager.release(ONE)
+    assert path == rig.path("ttyUSB0") and not blank.taken
+    assert not hardware.hold_port(rig.path("ttyUSB0"), "gps")
+    rig.manager.take_back(path)
+    rig.manager.scan()
+    rig.settle()
+    assert rig.manager.node(ONE)["connected"] and rig.manager.away == {} and rig.manager.lent == {}
 
 
 class Garbling(FakeNode):

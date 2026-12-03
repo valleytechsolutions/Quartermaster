@@ -1,9 +1,8 @@
 """Asks the CardputerZero store, then GitHub, whether a newer Quartermaster is out. Nothing is downloaded."""
 
 import json
+import os
 import re
-import urllib.error
-import urllib.request
 
 from . import __version__
 
@@ -73,6 +72,7 @@ def github_version(data):
 
 
 def fetch(url, current=__version__, timeout=TIMEOUT):
+    import urllib.request
     request = urllib.request.Request(url, headers={"User-Agent": "Quartermaster/%s" % current,
                                                    "Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -81,6 +81,7 @@ def fetch(url, current=__version__, timeout=TIMEOUT):
 
 def _ask(opener, url, current, read):
     """(reached, version): reached is False when the request never got an answer."""
+    import urllib.error
     try:
         body = opener(url, current)
     except urllib.error.HTTPError:
@@ -95,10 +96,19 @@ def _ask(opener, url, current, read):
         return True, None
 
 
-def check(current=__version__, opener=fetch):
+GH0ST = "/usr/share/gh0st"
+
+
+def on_gh0st(path=GH0ST):
+    return os.path.isdir(path)
+
+
+def check(current=__version__, opener=fetch, gh0st=None):
     """(state, version, words for the screen). opener(url, current) returns the body of the answer."""
     reached, listed = _ask(opener, REGISTRY, current, store_version)
     if listed is not None and newer(listed, current):
+        if on_gh0st() if gh0st is None else gh0st:
+            return STORE, listed, "%s is ready. Open the Store, press R to refresh, then 7 to update." % listed
         return STORE, listed, "%s is ready. Open the AppStore and press 7 to update it." % listed
     github_reached, released = _ask(opener, RELEASES, current, github_version)
     if released is not None and newer(released, current):

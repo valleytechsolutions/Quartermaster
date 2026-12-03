@@ -9,16 +9,18 @@ import time
 from PIL import Image
 
 from .. import accounts, adsb, config, drive_watch, faults, flasher, hardware, lora, mesh, power, powerguard, tones
-from .. import skyview, updates_check
-from .. import engine, uploads, wigle
+from .. import selfupdate, skyview, updates_check
+from .. import engine, uploads
 from ..biscuit import BiscuitLink
 from ..jcmk import JcmkLink
 from ..engine import DEFAULT_ROOT, Wardrive
 from ..nodes import NodeManager
 from ..recon_engine import AlertSound, Recon
 from ..setup_server import SetupServer
+from ..stats import Stats, path_for
 from . import icons, recon_screens, screens
 from .node_screen import NodeMenu
+from .stats_screen import StatsPages
 from .gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE, TEXT, W, Canvas,
                   clock, dim, font, set_theme)
 from .keys import navigation
@@ -36,7 +38,7 @@ NODES_SECONDS = 1.0
 PORT_WAIT, PORT_STEP = 20.0, 0.1
 FLASH_WAIT = 60.0
 FINISH_WAIT = 30.0
-UPDATE_SECONDS = 15.0
+UPDATE_SECONDS = 2 * 4 * updates_check.TIMEOUT
 NODE_ON = "%s node mode is on. Stop it under Node > %s node first."
 NODE_ON_SHORT = "%s node mode is on. Stop it under Node."
 GONE = "The node is not plugged in any more. Plug it in again and retry."
@@ -234,8 +236,9 @@ class App:
     def __init__(self, display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=True, wardrive=None, recon=None,
                  uploader=None, hw=None, accounts_path=None, config_path=None, tester=uploads.test,
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
-                 viewer=None):
+                 viewer=None, intro=None, stats=None):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
+        self._restored = cfg.pop("config_restored", None)
         set_theme(cfg.get("theme"))
         self.square = None
         if getattr(display, "profile", None) in ("st7735-128", "st7789-240"):
@@ -265,12 +268,16 @@ class App:
         self.flash_job = None
         self.updates = updates
         self.update, self._update_ask, self._update_at = None, None, 0.0
+        self.update_watch = selfupdate.Watch()
+        self.restart_for, self._restart_told = None, False
         self._announced, self._nodes_at = set(), None
         self.uploader = uploader or uploads.Uploader(root, cfg, active=self.active_log, accounts_path=accounts_path)
         self.uploader.reporter.on_change = lambda: self.call_soon(self.save)
         self.hw = hw or HardwareWatch()
         self.hw.hub_power = lambda: bool(self.cfg.get("hub_power"))
         self.tester = tester
+        self.stats = stats if stats is not None else Stats(path_for(accounts_path))
+        self.stats.on_change = lambda: self.call_soon(lambda: None)
         self.setup_class = setup
         self.drive = None
         self.tests = {}
@@ -278,7 +285,10 @@ class App:
         self.dirty = True
         self.stack = [screens.Home()]
         if splash and cfg.get("splash", True):
-            self.stack.append(screens.Splash())
+            self.stack.append(screens.Splash(intro))
+        elif intro is not None:
+            intro.stop()
+        self._intro = intro
         self.toast_text, self.toast_color, self.toast_until = "", GOLD, 0.0
         self._booted = False
         self._calls = deque()
@@ -328,8 +338,7 @@ class App:
         if refresh or self._files_at is None or now - self._files_at > 3:
             active, files = self.active_log(), []
             try:
-                paths = sorted(list(self.logs_dir.glob(wigle.LOG_GLOB)) + list(self.logs_dir.glob(adsb.FILE_GLOB)) +
-                               list(self.logs_dir.glob(mesh.FILE_GLOB)), reverse=True)
+                paths = uploads.log_paths(self.logs_dir)[::-1]
             except OSError:
                 paths = []
             for path in paths:
@@ -367,7 +376,7 @@ class App:
             return self.start_wardrive()
         factory = {"Recon": recon_screens.Recon, "Logs": screens.Logs, "Uploads": screens.Uploads,
                    "Hardware": screens.Hardware, "Settings": lambda: screens.Settings(diy=bool(self.square)),
-                   "Keys": screens.Keys, "Node": NodeMenu}
+                   "Keys": screens.Keys, "Node": NodeMenu, "Stats": StatsPages}
         self.home()
         self.push(factory[name]())
 
@@ -495,7 +504,7 @@ class App:
             if config.is_mac(entry):
                 self.toast("No more alerts for %s" % (shown.get("name") or entry))
             else:
-                self.toast("No more alerts for anything named %s" % entry)
+                self.toast("No alerts for %s" % entry)
         elif known and shown.get("transport") == "ble" and shown.get("address_type") in (1, 3):
             self.toast("No more alerts this drive. Its address keeps changing.")
         elif known:
@@ -515,7 +524,8 @@ class App:
             return
         if not self.cfg.get("drive_alert_tones", True):
             return self.toast("Alert tones are off", AMBER)
-        if not self.player.play(tone, self.cfg.get("drive_alert_volume", "medium"), preview=True):
+        played = self.player.play(tone, self.cfg.get("drive_alert_volume", "medium"), preview=True)
+        if not played or getattr(self.player, "unheard", False):
             self.toast("No speaker found", AMBER)
 
     def save_key(self, field, value):
@@ -574,8 +584,33 @@ class App:
         fresh = [node["id"] for node in self.nodes.found() if node["id"] not in self._announced]
         if fresh:
             self._announced.update(fresh)
-            if not isinstance(self.screen, screens.Nodes):
+            if isinstance(self.screen, screens.Flashing):
+                kind, node = self.screen.offer(self)
+                fresh = [node_id for node_id in fresh if kind != "add" or node_id != node["id"]]
+            if fresh and not isinstance(self.screen, screens.Nodes):
                 self.toast("New node found. Node > My nodes to add it.", GOLD, 5)
+
+    def add_node(self, node_id, name):
+        """Put a node in the settings, and say so. False when there is no room."""
+        try:
+            self.nodes.add(node_id, name)
+        except ValueError as exc:
+            self.toast(str(exc), AMBER)
+            return False
+        self.toast("%s added" % name, GREEN)
+        return True
+
+    def open_nodes(self, node_id=None):
+        """My nodes, in place of the flashing screens, with a node chosen. Asks for the country first, once."""
+        while isinstance(self.screen, (screens.Flashing, screens.FlashTargets)):
+            self.pop()
+        if not isinstance(self.screen, screens.Nodes):
+            self.push(screens.Nodes())
+        if node_id is not None:
+            self.screen.choose(self, node_id)
+        if not self.cfg.get("country_set") and not self.wardriving:
+            self.push(screens.Picker("Where are you?", [(code, name, "") for code, name in config.COUNTRIES],
+                                     self.cfg.get("country"), lambda code: self.change("country", code)))
 
     def remove_node(self, node_id):
         node = self.nodes.node(node_id)
@@ -601,8 +636,30 @@ class App:
             return self.confirm("Install the node firmware?", "This erases the board and makes it a Quartermaster "
                                 "Node. It takes about a minute.", "Install", lambda: self.flash(target, "first"),
                                 default=1)
+
+        def chosen(mode):
+            lost = self.pairing_lost(target["node"]) if mode == "first" else ""
+            if lost:
+                self.confirm("Install from scratch?", "This erases the board and its settings. " + lost, "Install",
+                             lambda: self.flash(target, mode), danger=True)
+            else:
+                self.flash(target, mode)
         options = [("update", "Update", "keeps its settings"), ("first", "First install", "erases the board")]
-        self.push(screens.Picker("How to flash it?", options, target["mode"], lambda mode: self.flash(target, mode)))
+        self.push(screens.Picker("How to flash it?", options, target["mode"], chosen))
+
+    def pairing_lost(self, node_id):
+        """What erasing a node in My nodes also takes: the wireless nodes the hub knows, or a wireless node's place
+        on the hub. "" when nothing more."""
+        node = self.nodes.node(node_id) if node_id else None
+        if node is None or not node["configured"]:
+            return ""
+        count = self.nodes.wireless()
+        if count and not self.nodes.stranded(node_id):
+            return "Your %s must be added again. Hold BOOT on each one for 2 seconds." % \
+                screens.plural(count, "wireless node")
+        if node["wireless"]:
+            return "It must be added to the hub again. Hold BOOT on it for 2 seconds."
+        return ""
 
     def flash(self, target, mode):
         """Flash a board on a worker thread, and show how far it got."""
@@ -611,9 +668,10 @@ class App:
             return self.toast("%s. Flashing restarts the board." % blocked, AMBER, 4)
         if self.flashing():
             return self.toast("Another board is being flashed", AMBER)
+        before = [node["id"] for node in self.nodes.found()]
         self.flash_job = FlashJob(self.nodes, target, mode, self.flasher_class)
         self.flash_job.start()
-        self.push(screens.Flashing(self.flash_job))
+        self.push(screens.Flashing(self.flash_job, before))
 
     def retry_flash(self, job, mode=None):
         """Try again on the same board: as a node if it came back as one, else on the port it was on."""
@@ -864,8 +922,7 @@ class App:
 
     def upload_now(self, name=None):
         if not accounts.ready(self.accounts()):
-            return self.toast("Open Keys to add an upload key" if self.square else "Add a key first: press K on the menu",
-                              AMBER, 4)
+            return self.toast("Add a key first under Settings > Keys", AMBER, 4)
         if not self.upload_status()["files"]:
             return self.toast("There are no finished logs to send yet", AMBER)
         self.uploader.send_again(name)
@@ -1142,7 +1199,9 @@ class App:
         if saved:
             self.toast("Battery %d%%. Wardrive saved. Still recording." % level, GREEN, 6)
         elif drive.failed or drive.error:
-            self.toast("Battery %d%%. %s" % (level, drive.failed or drive.error), RED, 6)
+            reason = drive.failed or drive.error
+            text = "Battery %d%%. %s" % (level, reason)
+            self.toast(text if font("bold", 10).getlength(text) <= W - 32 else reason, RED, 6)
         else:
             self.toast("Battery %d%%. Nothing to save yet. Still recording." % level, AMBER, 6)
 
@@ -1161,7 +1220,10 @@ class App:
         if self.cfg.get("auto_start"):
             self.start_wardrive(ask=False)
         elif not accounts.ready(self.accounts()):
-            self.toast("Open Keys to add upload keys" if self.square else "Press K to add your upload keys", GOLD, 5)
+            self.toast("Add your upload keys under Settings > Keys", GOLD, 5)
+        if self._restored:
+            self.toast("Settings were damaged. The backup was loaded." if self._restored == "backup" else
+                       "Settings were damaged and are back to defaults.", AMBER, 6)
 
     def step(self, timeout=0.05):
         while self._calls:
@@ -1214,11 +1276,14 @@ class App:
         self.nodes.start()
         self._finisher = threading.Thread(target=self.finish_last, daemon=True, name="finish-last")
         self._finisher.start()
+        if self._intro is not None:
+            getattr(self.keyboard, "flush", lambda: None)()
         drawn = 0.0
         try:
             while self.running:
                 try:
                     self.step(0.02 if isinstance(self.screen, screens.Splash) else 0.05)
+                    self.restart_if_updated()
                     now = time.monotonic()
                     if self.dirty or now - drawn >= self.screen.refresh:
                         self.display.show(self.compose())
@@ -1227,6 +1292,20 @@ class App:
                     self.recover()
         finally:
             self.shutdown()
+
+    def restart_if_updated(self):
+        """Ends the run so __main__ starts the new copy, once a newer Quartermaster is installed and nothing is
+        recording, flashing or acting as a node."""
+        version = self.update_watch.ready()
+        if version is None or self.restart_for is not None:
+            return
+        if self.wardriving or self.recon_running or self.flashing() or self.biscuit.running or self.jcmk.running:
+            if not self._restart_told:
+                self._restart_told = True
+                self.toast("Quartermaster %s is installed. It starts when you stop." % version, GOLD, 8)
+            return
+        self.restart_for = version
+        self.running = False
 
     def recover(self):
         """A screen failed: go back to the menu. Scanning runs in its own threads and carries on.

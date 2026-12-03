@@ -169,9 +169,10 @@ class AircraftList(Screen, ListMixin):
         self.viewer = app.sky_open()
 
     def hints(self, app):
-        saving = self.viewer.capture is not None
-        return [("OK", "Details"), ("S", "End capture" if saving else "Save capture"), ("Tab", "Sort"),
-                ("L", "Captures"), ("Esc", "Back")]
+        save = ("S", "End capture" if self.viewer.capture is not None else "Save capture")
+        if self.chosen is None:
+            return [save, ("L", "Captures"), ("Esc", "Back")]
+        return [("OK", "Details"), save, ("Tab", "Sort"), ("L", "Captures"), ("Esc", "Back")]
 
     def rows(self, app):
         """The aircraft in view, with the one chosen kept under the cursor as the list changes order."""
@@ -313,7 +314,7 @@ class AircraftRoute(Screen):
         if here is not None:
             c.text((x, TOP + 11), "You are the cross. North is up.", font("ui", 8), MUTED, width=W - x - 6)
         else:
-            c.text((x, TOP + 11), "No GPS fix: the track is centred.", font("ui", 8), AMBER, width=W - x - 6)
+            c.text((x, TOP + 11), "No GPS fix: the track is centered.", font("ui", 8), AMBER, width=W - x - 6)
         if not points:
             c.text((x, TOP + 30), "No position heard yet.", font("ui", 9), MUTED, width=W - x - 6)
             return

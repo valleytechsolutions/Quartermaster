@@ -14,17 +14,17 @@ GUIDE = ROOT / "docs" / "guide"
 VERSION = json.loads((ROOT / "app-builder.json").read_text(encoding="utf-8"))["version"]
 DIY = "## On a DIY Raspberry Pi"
 DIY_PAGES = ("install", "first-start", "wardrive", "settings", "files", "uploads", "alerts", "aircraft-and-lora",
-             "power", "troubleshooting", "wifi-adapters", "deep-scan", "more-networks", "nodes", "biscuit")
+             "power", "troubleshooting", "wifi-adapters", "deep-scan", "more-networks", "nodes", "biscuit", "stats")
 LINK = re.compile(r"\]\(([^)\s]+)\)|<img src=\"([^\"]+)\"")
 PICTURE = re.compile(r"<img src=\"\.\./screens/diy/(128|240)/([a-z-]+)\.png\" width=\"(\d+)\" alt=\"[^\"]+\">")
 SCREEN_WORDS = {
     "quartermaster/ui/square.py": ("Phone / PC setup", "Address and PIN", "Pan details", "Dismiss alert",
                                    "Quiet 10 min", "Connect the Pi and phone to the same network.",
-                                   "Stop the wardrive to change this.", "Raspberry Pi DIY"),
+                                   "Raspberry Pi DIY"),
     "quartermaster/ui/screens.py": ("Plug in a USB GPS or connect a receiver through gpsd.", "Check adapter",
                                     "GPS searching", "No fix yet", "Start wardrive", "Stop wardrive",
                                     "New wardrive", "Upload again", "Test keys", "Radio for aircraft (RTL-SDR)",
-                                    "K3: Aircraft", "Open Keys on the menu to add your upload keys.",
+                                    "K3: Aircraft", "Add your upload keys under Settings > Keys.",
                                     "Automatic uploads are off. Open Uploads to send it.",
                                     "GPS fix lost. Logging pauses until it is back."),
     "quartermaster/radio_helper.py": ("Radio helper not found. Reinstall the Pi package from GitHub.",
@@ -33,7 +33,13 @@ SCREEN_WORDS = {
     "quartermaster/ui/sky_screens.py": ("Save capture", "End capture", "Captures"),
     "quartermaster/ui/recon_screens.py": ("Reset peak", "All on", "Watch list", "Mute", "Play", "Defaults",
                                           "No alerts"),
-    "quartermaster/ui/app.py": ("Open Keys to add upload keys",),
+    "quartermaster/ui/app.py": ("Add your upload keys under Settings > Keys",),
+    "quartermaster/ui/stats_screen.py": ("Refresh", "Sign out", "Press OK to sign in", "Just asked. Try again in",
+                                         "Add a key under Settings > Keys first"),
+    "quartermaster/stats.py": ("Wardrift ended the sign-in. Sign in again", "Signed in to Wardrift as",
+                               "Wardrift did not accept that username and password",
+                               "Wardrift turned the question away", "sent an answer this version cannot read",
+                               "asks to wait a while", "did not accept the key"),
     "quartermaster/powerguard.py": ("The Pi reports under-voltage", "Estimate. Within what the Pi's USB ports give."),
     "quartermaster/updates_check.py": ("X is ready. Install the Pi package from GitHub.",
                                        "Your Pi version (X) is up to date.",
@@ -145,6 +151,13 @@ def test_the_pi_words_in_the_guide_are_the_words_on_the_screen():
         for phrase in phrases:
             assert phrase in guide, phrase
             assert phrase.replace("X", "%s") in code, phrase
+
+
+def test_the_pi_settings_lock_words_in_the_guide_are_the_words_on_the_screen():
+    guide = "\n".join(read(page) for page in pages())
+    assert "Stop %s to change this." in read(ROOT / "quartermaster/ui/square.py")
+    for holder in ("the wardrive", "Recon"):
+        assert "Stop %s to change this." % holder in guide
 
 
 def test_a_page_that_quotes_a_message_a_pi_words_differently_gives_the_pi_words_in_its_diy_part():

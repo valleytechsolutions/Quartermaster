@@ -84,7 +84,7 @@ def test_the_install_scripts_make_the_group_and_nothing_the_store_forbids():
         for banned in ("sudoers", "polkit", "setcap", "chmod", "u+s", "iw reg", "/etc/"):
             assert banned not in script, banned
     assert postinst.index("addgroup --system quartermaster-radio") < postinst.index("usermod")
-    assert "audio quartermaster-radio; do" in postinst
+    assert postinst.count(' audio quartermaster-radio"\n') == 2 and "for grp in $wanted; do" in postinst
     assert "systemctl enable --now quartermaster-radio.socket" in postinst
     assert "disable --now quartermaster-radio.socket" in prerm
     assert DANGEROUS.search("rm -rf /etc/foo") and DANGEROUS.search("curl x | sh")
@@ -101,10 +101,10 @@ def test_the_store_listing_declares_the_background_service():
                                           "background_service", "external_display"])
     assert all(isinstance(v, bool) for v in permissions.values())
     assert permissions["background_service"] is True
-    assert manifest["version"] == "1.4.10"
+    assert manifest["version"] == "1.4.17"
     from quartermaster import __version__
     assert __version__ == manifest["version"]
-    assert "## 1.4.10" in (ROOT / "CHANGELOG.md").read_text()
+    assert "## 1.4.17" in (ROOT / "CHANGELOG.md").read_text()
     assert "## Deep scan" in (ROOT / "README.md").read_text()
 
 
@@ -135,6 +135,8 @@ def test_the_package_passes_the_store_checks(tmp_path):
                      "usr/lib/systemd/system/quartermaster-radio.socket",
                      "usr/lib/udev/rules.d/70-quartermaster.rules"):
             assert name in files, name
+        for name in ("stats.py", "sitelogos.py", "ui/stats_screen.py", "assets/logos/wardrift.png"):
+            assert "usr/share/APPLaunch/apps/quartermaster/quartermaster/" + name in files, name
         services = [n for n in files if n.endswith(".service")]
         assert services and not any(runs_as_root(members.extractfile(files[n]).read().decode()) for n in services)
         assert members.extractfile(files["usr/lib/quartermaster/radiod.py"]).read() == \
@@ -153,7 +155,7 @@ def test_the_package_passes_the_store_checks(tmp_path):
         assert not any(DANGEROUS.search(line) for line in path.read_text().splitlines())
     fields = subprocess.run(["dpkg-deb", "-f", str(deb), "Version", "Architecture"], capture_output=True,
                             text=True, check=True).stdout
-    assert "Version: 1.4.10" in fields and "Architecture: all" in fields
+    assert "Version: 1.4.17" in fields and "Architecture: all" in fields
     depends = subprocess.check_output(["dpkg-deb", "-f", str(deb), "Depends"], text=True)
     for package in ("firmware-realtek", "firmware-mediatek", "firmware-atheros"):
         assert package + " | gh0st-wifi" in depends.strip().split(", ")
@@ -162,3 +164,7 @@ def test_the_package_passes_the_store_checks(tmp_path):
     subprocess.run(["dpkg-deb", "-x", str(deb), str(unpacked)], check=True)
     app_dir = unpacked / "usr/share/APPLaunch/apps/quartermaster"
     subprocess.run([sys.executable, "-c", "from quartermaster.ui.app import App"], cwd=app_dir, check=True)
+    subprocess.run([sys.executable, "-c", "from quartermaster import sitelogos; "
+                    "assert sitelogos.Logos().picture('wardrift').size == (96, 96)"], cwd=app_dir, check=True)
+    subprocess.run([sys.executable, "-c", "from quartermaster import dragon_link, recon; assert dragon_link.grades()["
+                    "'Axon / AB2 / AB3 / AB4 advertised name match'] == recon.LOW"], cwd=app_dir, check=True)

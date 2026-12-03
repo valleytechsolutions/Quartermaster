@@ -1,7 +1,11 @@
 """Bluetooth scanning through BlueZ over D-Bus. It never connects to or pairs with a device."""
 
+import time
+
 from . import faults
 from .wifi import ScanUnavailable
+
+RESTART_SECONDS = 5.0
 
 
 def ble_refusal(name, text=""):
@@ -24,6 +28,7 @@ class BleScanner:
     def __init__(self):
         self.bus = self.adapter = None
         self.started = False
+        self._restarted = None
 
     def open(self):
         """Connect to BlueZ and start LE discovery. Safe to call again after a refusal."""
@@ -67,6 +72,12 @@ class BleScanner:
         except self.dbus.exceptions.DBusException as exc:
             self.close()
             raise ScanUnavailable("Bluetooth service stopped") from exc
+        if not self._discovering(objects):
+            now = time.monotonic()
+            if self._restarted is None or now - self._restarted >= RESTART_SECONDS:
+                self._restarted = now
+                self.close()
+                self.open()
         seen = []
         for path, interfaces in objects.items():
             device = interfaces.get("org.bluez.Device1")
@@ -77,6 +88,11 @@ class BleScanner:
             except Exception:
                 faults.note("Reading a Bluetooth device")
         return seen
+
+    def _discovering(self, objects):
+        """False once BlueZ dropped the scan: the adapter was removed, powered off or stopped discovery."""
+        adapter = objects.get(self.adapter_path, {}).get("org.bluez.Adapter1")
+        return adapter is not None and bool(adapter.get("Powered", True)) and bool(adapter.get("Discovering", True))
 
     @staticmethod
     def _record(device):

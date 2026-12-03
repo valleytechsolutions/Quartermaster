@@ -9,8 +9,9 @@ from tools import render_screens
 
 ROOT = render_screens.ROOT
 STORE = ("home", "nodes")
-README = ("home", "about", "nodes", "node-detail", "flashing", "pairing", "settings", "settings-theme", "node-menu",
-          "biscuit", "biscuit-node", "jcmk", "jcmk-pairing", "jcmk-node")
+README = ("home", "about", "nodes", "node-detail", "flashing", "flashed", "pairing", "settings", "settings-theme", "node-menu",
+          "biscuit", "biscuit-node", "jcmk", "jcmk-pairing", "jcmk-node", "stats", "stats-wigle", "stats-wdgwars",
+          "stats-wardrift", "stats-sign-in", "settings-keys")
 
 
 @pytest.fixture

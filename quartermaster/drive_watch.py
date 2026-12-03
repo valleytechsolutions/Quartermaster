@@ -9,6 +9,7 @@ SquachWatch's detection types, in its order, and then Quartermaster's own.
 """
 
 from collections import OrderedDict, deque
+from datetime import datetime
 from fnmatch import fnmatchcase
 from functools import lru_cache
 import json
@@ -244,7 +245,7 @@ class SsidConflicts:
 
     Several access points with one name are normal, and so are WPA2 and WPA3 side by side."""
 
-    LIMIT = 256
+    LIMIT = 2048
 
     def __init__(self):
         self.aps = OrderedDict()
@@ -344,13 +345,25 @@ class DriveWatch:
             "ignore": ignoring(cfg.get("ignore", ()))}
 
     def start(self, epoch):
-        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(epoch))
+        stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(self.utc(epoch)))
         self.log_path = self.root / "recon" / ("drive_%s.jsonl" % stamp)
         self.started = self.monotonic()
         self._stop.clear()
         if self.threads and self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True, name="drive-alerts")
             self._thread.start()
+
+    def utc(self, fallback=None):
+        """The time from the GPS once it has told it, as the CardputerZero has no battery clock; until then
+        `fallback`, or the system clock."""
+        told = getattr(self.gps, "told", None)
+        told = told() if told is not None else None
+        if told:
+            try:
+                return datetime.fromisoformat(told[0].replace("Z", "+00:00")).timestamp() + time.monotonic() - told[1]
+            except (TypeError, ValueError, AttributeError):
+                pass
+        return self.clock() if fallback is None else fallback
 
     def stop(self):
         self._stop.set()
@@ -445,10 +458,11 @@ class DriveWatch:
             faults.note("Drive alerts, Dragon Detector")
 
     def offer_frames(self, events):
-        """From Deep scan: frames that may come from a Flock camera. Never raises and never waits."""
+        """From Deep scan: frames that may come from a Flock camera or carry a drone's Remote ID. Never raises and
+        never waits."""
         try:
             for event in events:
-                self._put(("frame", event), "flock")
+                self._put(("frame", event), "drone" if event.get("rule") == "drone" else "flock")
         except Exception:
             faults.note("Drive alerts, Deep scan")
 
@@ -546,7 +560,7 @@ class DriveWatch:
     def _burst(self, address, result, item):
         now = self.monotonic()
         apple = (item.get("manufacturer") or {}).get(0x004C)
-        if result.get("category") in TAGS:
+        if result.get("category") in TAGS and result.get("confidence", recon.NONE) >= recon.MEDIUM:
             self._bursts.append((now, address))
         if apple is not None and len(apple) == 27:
             self._pairing.append((now, bytes(apple)))
@@ -613,7 +627,7 @@ class DriveWatch:
         if last is not None and self._age(transport if transport != "dragon" else "wifi", last, now) < quiet:
             return
         alert = category in self.settings["types"] and not self._skipped(address, "", None)
-        record = {"time": self.clock(), "transport": transport, "address": address, "rssi_dbm": rssi, "name": name,
+        record = {"time": self.utc(), "transport": transport, "address": address, "rssi_dbm": rssi, "name": name,
                   "category": category, "label": LABELS[category], "confidence": "medium", "evidence": evidence,
                   "vendor": "", "alert": alert, "source": "dragon" if transport == "dragon" else "scan",
                   "count": 1, "incident": incident}
@@ -670,12 +684,18 @@ class DriveWatch:
                     device.update(notified=False, hits=0, repeats=0, alert=None)
                 if now - device["last"] > RUN_SECONDS:
                     device["hits"] = 0
-            if confidence > device["confidence"] or category == "mine" or category == device["category"]:
+            rid = result.get("remote_id")
+            if confidence > device["confidence"] or category == "mine" or category == device["category"] and (
+                    confidence == device["confidence"] or not device["result"].get("remote_id")):
                 changed = (category, confidence) != (device["category"], device["confidence"])
                 device.update(category=category, confidence=confidence, result=result)
             else:
                 changed = False
                 result, category, confidence = device["result"], device["category"], device["confidence"]
+            if rid:
+                device["remote_id"] = recon._merge_drone(device.get("remote_id"), rid)
+                if device.get("alert") is not None:
+                    device["alert"]["remote_id"] = device["remote_id"]
             if not replay:
                 if device["hits"] == 0:
                     device["run"] = now
@@ -690,7 +710,7 @@ class DriveWatch:
         if fresh or changed or alert or back or improved and (device["logged_at"] is None or
                                                       now - device["logged_at"] >= LOG_INTERVAL):
             device["logged_at"] = now
-            record = {"time": self.clock(), "transport": transport, "address": address, "rssi_dbm": rssi,
+            record = {"time": self.utc(), "transport": transport, "address": address, "rssi_dbm": rssi,
                       "name": name, "category": category, "label": LABELS[category],
                       "confidence": recon.CONFIDENCE_KEYS[confidence], "evidence": result.get("evidence", ""),
                       "vendor": result.get("vendor", ""), "alert": bool(alert), "source": source,
@@ -700,9 +720,10 @@ class DriveWatch:
             for field in ("channel", "frequency", "security"):
                 if item.get(field) not in (None, ""):
                     record[field] = item[field]
-            for field in ("owner", "remote_id"):
-                if result.get(field):
-                    record[field] = result[field]
+            if result.get("owner"):
+                record["owner"] = result["owner"]
+            if device.get("remote_id"):
+                record["remote_id"] = device["remote_id"]
             if ignored:
                 record["ignored"] = True
             if skipped:
@@ -838,7 +859,7 @@ class DriveWatch:
             return False
         self._muted[category] = now
         times.clear()
-        record = {"time": self.clock(), "category": category, "label": LABELS[category], "flood": True,
+        record = {"time": self.utc(), "category": category, "label": LABELS[category], "flood": True,
                   "name": "Flood: %d new %s" % (FLOOD_COUNT + 1, FLOOD_NAMES[category]), "address": "",
                   "confidence": recon.LOW, "rssi": None, "count": 1, "evidence": "Over %d new devices in %d s; "
                   "this kind is muted for %d min" % (FLOOD_COUNT, FLOOD_WINDOW, FLOOD_QUIET // 60)}
@@ -852,7 +873,7 @@ class DriveWatch:
             times.popleft()
         if len(times) < FIRST_FLOOD:
             return
-        record = {"time": self.clock(), "category": category, "label": LABELS[category], "flood": True,
+        record = {"time": self.utc(), "category": category, "label": LABELS[category], "flood": True,
                   "name": "%d %s in 1 min" % (len(times), FLOOD_NAMES[category]), "address": "",
                   "confidence": recon.LOW, "rssi": None, "count": 1,
                   "evidence": "Each one is still listed and logged"}
@@ -860,14 +881,15 @@ class DriveWatch:
         self._show(record, tone=False)
 
     def _raise(self, category, record, rssi):
-        shown = {"time": self.clock(), "seen": self.monotonic(), "category": category,
+        shown = {"time": self.utc(), "seen": self.monotonic(), "category": category,
                  "label": LABELS[category], "name": record.get("name", ""), "address": record.get("address", ""),
                  "transport": record.get("transport", ""), "address_type": record.get("address_type"),
                  "rssi": rssi, "count": 1,
                  "confidence": recon.CONFIDENCE_BY_KEY.get(record.get("confidence"), recon.MEDIUM),
                  "evidence": record.get("evidence", ""), "vendor": record.get("vendor", ""),
                  "owner": record.get("owner"), "source": record.get("source", "scan"),
-                 "receiver": record.get("receiver"), "incident": record.get("incident")}
+                 "receiver": record.get("receiver"), "incident": record.get("incident"),
+                 "remote_id": record.get("remote_id")}
         self._show(shown, tone=True)
         return shown
 
@@ -1024,7 +1046,7 @@ class DriveWatch:
             urgent = any(c in ("flock", "axon", "alpr", "mine") for c, n in self.counts.items() if n)
         return {"alerts": alerts, "urgent": urgent, "dropped": self.dropped, "errors": self.errors,
                 "log": str(self.log_path) if self.log_path else "",
-                "speaker": not (self.no_speaker or self.player.failed)}
+                "speaker": not (self.no_speaker or self.player.failed or getattr(self.player, "unheard", False))}
 
 
 def _rank(category):

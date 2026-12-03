@@ -67,7 +67,7 @@ Deep scan lines (**MON** and **DEEP**) are explained in [Deep scan](deep-scan.md
 
 | Message | Meaning |
 | --- | --- |
-| New node found. Add it under Node > My nodes. | Press **OK** on it in Node > My nodes. |
+| New node found. Node > My nodes to add it. (On the Hardware screen: New node found, then Add it under Node > My nodes.) | Press **OK** on it in Node > My nodes. Right after flashing, **OK** on the flashing screen adds it. |
 | Ready. It scans in the next wardrive or Recon. | All is fine. |
 | Channels (ch 1 6 11 ...) and sweeps | It scans. |
 | Hub for N wireless nodes. It does not scan. | This node is the hub. |
@@ -126,6 +126,34 @@ See the message tables in [Aircraft and LoRa mesh](aircraft-and-lora.md).
 | Cannot write the log: ... | Storage is full or broken. Free some space. |
 | Some files of this wardrive could not be removed | A wardrive was thrown away, but storage kept some of its files. They can come back as a log at the next start. Delete it on the Logs screen. |
 
+## Stats messages
+
+| Message | What it means |
+| --- | --- |
+| No internet connection | The Cardputer is offline. Join Wi-Fi in the CardputerZero settings, then press **R**. The page keeps the numbers it read last. |
+| No answer in time | The site was too slow. Quartermaster asks again after a minute. |
+| The clock is not set yet | The Cardputer's clock is not set yet. Quartermaster asks again after a minute. |
+| WiGLE did not accept the name and token | Check your WiGLE API name and token under **Settings > Keys**. |
+| WDGWars did not accept the key | Check your WDGWars API key under **Settings > Keys**. WiGLE can say the same: check its API name and token. |
+| WiGLE asks to wait a while | WiGLE allows each account only a few questions a day. Quartermaster asks again in 15 minutes. WDGWars and Wardrift can say the same. |
+| WiGLE is busy (503) | The site has a problem of its own. Quartermaster asks again in 5 minutes. WDGWars and Wardrift can say the same. |
+| Wardrift did not accept that username and password | Check both, then press **OK** on the Wardrift page and sign in again. |
+| Wardrift ended the sign-in. Sign in again | Press **OK** on the Wardrift page and sign in again. |
+| Wardrift turned the question away | Wardrift did not answer the question this time. Quartermaster asks again in 5 minutes. |
+| Wardrift turned the sign-in away. Try again later | Wardrift did not take the sign-in this time. It is not about your name or password. Wait a few minutes, then press **OK** on the Wardrift page again. |
+| WiGLE answered 404 | The site answered with an error of its own, here number 404. Quartermaster asks again later. WDGWars and Wardrift can say the same. |
+| WiGLE sent an answer this version cannot read | The site changed what it sends. Look for a newer version with **Settings > Check for updates**. WDGWars and Wardrift can say the same. |
+| Just asked. Try again in a minute | **R** asks each site at most once a minute. After a site asked to wait, it says how long is left, such as "Try again in 14 min" or, at the end, "Try again in a minute". After a try without internet, **R** asks again after 5 seconds, and until then it says "Try again in a moment". |
+| It is asked again in 15 min. | The site asked to be left alone for a while and nothing is saved from it yet. Leave Stats open, or come back later. |
+| Waiting to ask | You changed a key less than a minute after the site was last asked. Leave Stats open: the site is asked with the new key by itself within a minute. |
+| Already signing in | A sign-in to Wardrift is on its way. Wait a few seconds. |
+| Secure connection failed. Will try again | The secure connection to the site could not be made. Check the date and time of the Cardputer, and the Wi-Fi you are on. An upload can say the same. |
+| Connection problem: the site closed the connection | The site, or the network on the way, ended the connection. Quartermaster asks again after a minute. "The answer could not be read" means the same for an answer that came only in part or made no sense. |
+| Storage problem. Wardrift is back after a restart | A sign-out or an erase could not be written to storage, which is full or broken. Free some space, then press **D** on the Wardrift page again. |
+| Add a key under Settings > Keys first | No site is linked yet. See [Stats](stats.md#link-your-sites). |
+
+A site's logo that stays a lettered badge is not a fault. The WiGLE and WDGWars logos are read the first time that site sends your stats, and tried again after an hour when that did not work. A site you have no key for keeps its badge, and so does a site that is busy or does not accept your key. See [Stats](stats.md#the-logos).
+
 ## Common problems
 
 **The wardrive will not start.**
@@ -180,13 +208,15 @@ See also [Troubleshooting](../diy.md#troubleshooting) in the DIY guide.
 | USB power: about X of Y mA. Estimate. Within what the Pi's USB ports give. | All fits. |
 | Connect the Pi and phone to the same network. | The phone setup screen says this while the Pi is not on a network. See [Uploads](uploads.md#on-a-diy-raspberry-pi). |
 
+**Stats messages** are the same on a Pi. To join a network, [log in to the Pi](../diy.md#log-in) and run `sudo nmtui`. To ask a site again, press **K3** and choose **Refresh**.
+
 **Messages that ask you to restart, update or reinstall.** On a Pi, do this:
 
 | Where a message says | What to do on a Pi |
 | --- | --- |
 | Restart the Pi once | Restart the Pi with `sudo reboot`. |
 | Update Quartermaster | Install the newest Pi package, as **Updating** under [Good to know](../diy.md#good-to-know) in the DIY guide shows. Run only step 3 of the manual install, then restart the Pi. |
-| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.10_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
+| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.17_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
 | Radio helper not found. Reinstall the Pi package from GitHub. | Switch the radio helper on with `sudo systemctl enable --now quartermaster-radio.socket`. If the message stays, reinstall the Pi package as the line above shows. |
 
 **Quartermaster closed.** After **Quit** on the menu, Quartermaster stays closed until the Pi starts again. Restart the Pi to open it. If Quartermaster stops because of an error, it opens again by itself after a few seconds.

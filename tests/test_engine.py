@@ -1,5 +1,7 @@
 import csv
+from datetime import datetime, timezone
 import functools
+import gc
 import io
 import os
 import shutil
@@ -8,11 +10,12 @@ import stat
 import subprocess
 import threading
 import time
+import tracemalloc
 import types
 
 import pytest
 
-from quartermaster import engine, gnss, hardware, wigle
+from quartermaster import engine, gnss, hardware, tracker, wigle
 from quartermaster.engine import Wardrive
 from quartermaster.gnss import GPS
 from quartermaster.wifi import parse_iw_scan
@@ -376,6 +379,26 @@ def test_header_only_logs_are_pruned(tmp_path):
     assert wigle.prune_empty(tmp_path) == [empty] and full.exists() and not empty.exists()
 
 
+def test_a_track_log_cut_by_a_power_loss_loses_only_its_half_row_at_the_next_start(tmp_path):
+    path = tmp_path / "quartermaster_20260101-000002.wigle.csv"
+    w = wigle.WigleWriter(path)
+    for n in range(3):
+        w.write("WIFI", {"mac": "AA:BB:CC:DD:EE:%02X" % n, "name": "net %d" % n}, -60, FIX, NOW + n)
+    w.close()
+    whole = path.read_bytes()
+    path.write_bytes(whole[:-30])
+    half = tmp_path / "quartermaster_20260101-000003.wigle.csv"
+    w = wigle.WigleWriter(half)
+    w.write("WIFI", {"mac": "AA:BB:CC:DD:EE:09"}, -60, FIX, NOW)
+    w.close()
+    half.write_bytes(half.read_bytes()[:-10])
+    assert wigle.prune_empty(tmp_path) == [half]
+    kept = path.read_bytes()
+    assert kept.endswith(b"\n") and whole.startswith(kept) and wigle.data_rows(path) == 2
+    assert all(wigle._fields(line + "\n") for line in path.read_text().splitlines()[2:])
+    assert wigle.prune_empty(tmp_path) == [] and path.read_bytes() == kept
+
+
 def test_fleet_adds_and_drops_adapters_live():
     import threading
     from quartermaster.wifi import WifiFleet
@@ -465,7 +488,7 @@ def test_stop_does_not_wait_for_the_wifi_sweep_in_progress_and_keeps_every_row_a
         dumps.append(args)
         if len(dumps) > 2:
             sweeping.set()
-        return subprocess.CompletedProcess(args, 0, SCAN if len(dumps) <= 2 else "", "")
+        return subprocess.CompletedProcess(args, 0, (SCAN if len(dumps) <= 2 else "").encode(), b"")
 
     class Scanner(wifi.AdapterScanner):
         def __init__(self, adapter):
@@ -1444,6 +1467,34 @@ def test_logged_read_while_a_part_ends_and_while_it_is_counted_never_drops(tmp_p
     assert logged == [40, 41, 41, 41] == [40] + [len(whole(first))] * 3
 
 
+def test_the_devices_kept_in_memory_fit_in_about_40_mb_as_the_cardputerzero_has_little_to_spare():
+    for extremes in (False, True):
+        heard = tracker.Tracker(accuracy=wigle.accuracy_m, extremes=extremes)
+        count = 3000
+        gc.collect()
+        tracemalloc.start()
+        try:
+            for i in range(count):
+                mac = "AA:BB:%02X:%02X:%02X:%02X" % (i >> 16 & 255, i >> 8 & 255, i & 255, extremes)
+                for sighting in range(4):
+                    fix = dict(FIX, latitude=FIX["latitude"] + sighting / 1e4, longitude=FIX["longitude"] - i / 1e6)
+                    when = NOW + i + sighting / 4
+                    if i % 2:
+                        heard.observe(tracker.WIFI, mac, -60 - 7 * sighting, when, fix, name="Network %d" % i,
+                                      security="WPA2", capabilities="".join(("[WPA2-PSK-CCMP]", "[ESS]")),
+                                      channel=6, frequency=2437, band="2.4")
+                    else:
+                        heard.observe(tracker.BLE, mac, -60 - 7 * sighting, when, fix, name="Tag %d" % i,
+                                      capabilities="Misc [LE]", extra=76)
+                if i % 100 == 99:
+                    heard.take_extremes()
+            each = tracemalloc.get_traced_memory()[0] / count
+        finally:
+            tracemalloc.stop()
+        cap = min(engine.MAX_TRACKED, engine.MAX_TRACKED_EXTREMES) if extremes else engine.MAX_TRACKED
+        assert 600 < each < 1600 and each * cap < 45e6, (extremes, each, cap)
+
+
 def test_with_closest_and_furthest_fewer_devices_are_kept_in_memory(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "MAX_TRACKED_EXTREMES", 10)
     drive, clock = closest_and_furthest(tmp_path)
@@ -1864,6 +1915,48 @@ def test_the_fix_history_holds_one_fix_per_gps_fix_so_a_line_10_s_late_is_placed
     assert [int(epoch - NOW) for epoch, _ in drive._fixes] == list(range(30))
     when, place = drive._placed({"lag": 10.0}, NOW + 29, drive._position()[2])
     assert (when, place["latitude"], wigle.accuracy_m(place)) == (NOW + 19, gps.latitude(19), 4.0)
+    drive.stop()
+
+
+class Quick(Moving):
+    """The same way north, told ten times a second. A receiver that speaks NMEA names whole seconds only."""
+
+    def __init__(self, whole_seconds):
+        super().__init__()
+        self.whole = whole_seconds
+
+    def snapshot(self):
+        told = datetime.fromtimestamp(NOW + (int(self.second) if self.whole else self.second), timezone.utc)
+        return dict(Moving.snapshot(self), utc=told.isoformat())
+
+
+@pytest.mark.parametrize("whole_seconds, apart, read_at, heard_at, accuracy", [(True, 1.0, 59, 34.0, 4.0),
+                                                                               (False, 0.1, 59.9, 34.9, 4.0)])
+def test_a_gps_that_tells_its_place_ten_times_a_second_leaves_as_many_seconds_of_fixes_as_a_slow_one(
+        tmp_path, whole_seconds, apart, read_at, heard_at, accuracy):
+    gps = Quick(whole_seconds)
+    drive = Wardrive({"ble": False}, gps, root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet, clock=lambda: NOW)
+    drive.start()
+    for tenth in range(600):
+        gps.second = tenth / 10
+        drive._position()
+    epochs = [epoch - NOW for epoch, _ in drive._fixes]
+    assert epochs[-1] - epochs[0] >= engine.FIX_SECONDS - 1 and len(epochs) <= engine.FIX_HISTORY
+    assert {round(later - earlier, 1) for earlier, later in zip(epochs, epochs[1:])} == {apart}
+    when, place = drive._placed({"lag": 25.0}, NOW + read_at, drive._position()[2])
+    assert when == pytest.approx(NOW + read_at - 25) and place["latitude"] == gps.latitude(heard_at)
+    assert wigle.accuracy_m(place) == accuracy
+    drive.stop()
+
+
+def test_fixes_from_another_time_are_dropped_when_the_clock_of_the_gps_steps(tmp_path):
+    gps = Moving()
+    drive = Wardrive({"ble": False}, gps, root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet, clock=lambda: NOW)
+    drive.start()
+    for second in (0, 1, 2, 3600, 3601, 5, 6):
+        gps.second = second
+        drive._position()
+    assert [int(epoch - NOW) for epoch, _ in drive._fixes] == [5, 6]
     drive.stop()
 
 

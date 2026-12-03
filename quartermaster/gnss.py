@@ -94,7 +94,7 @@ def nmea_fix(line):
         return None
     try:
         fields = body.decode("ascii").split(",")
-        if not re.fullmatch(r"G[A-Z](GGA|RMC)", fields[0]):
+        if not re.fullmatch(r"(?:G[A-Z]|BD)(GGA|RMC)", fields[0]):
             return None
         result = {"class": "TPV", "mode": 1}
         if fields[0].endswith("RMC"):
@@ -169,6 +169,7 @@ class GPS:
         self._told = None
         self._height = None
         self._rmc_at = None
+        self._pace = None
         self._undated = None
         self._lock = threading.Lock()
 
@@ -206,12 +207,13 @@ class GPS:
                 self._told = (fix["utc"], now)
 
     def _join(self, fix, value, now):
-        """A receiver that speaks NMEA splits a fix over two sentences: the GGA has the height and the RMC the date.
-        True while the first fix waits for the RMC that dates it. Call this with the lock held."""
+        """A receiver that speaks NMEA splits a fix over two sentences: the GGA has the height and the RMC the date and
+        speed. True while the first fix waits for the RMC that dates it. Call this with the lock held."""
         if value.get("rmc") is True:
             height = self._height
             if height is not None and height[0] is not None and now - height[1] <= SPLIT_SECONDS:
                 fix["altMSL"] = height[0]
+            self._pace = (fix.get("utc"), fix.get("speed"), now)
             return False
         clock = value.get("clock")
         if not isinstance(clock, str) or not re.fullmatch(r"[0-9]{6}", clock):
@@ -234,6 +236,9 @@ class GPS:
         except (ValueError, OverflowError):
             return False
         fix["utc"] = at.isoformat()
+        pace = self._pace
+        if pace is not None and pace[1] is not None and pace[0] == fix["utc"] and now - pace[2] <= SPLIT_SECONDS:
+            fix["speed"] = pace[1]
         return False
 
     def told(self):
@@ -357,6 +362,12 @@ class GPS:
             if stopped.is_set() or self.mode != mode:
                 return
 
+    def _gone(self):
+        """The serial receiver went quiet or away, and what it said of its satellites goes with it."""
+        with self._lock:
+            self._extra = {}
+        self.port, self.source = None, "none"
+
     def _try(self, serial, candidate, mode, stopped):
         """Read one port at each speed in turn. True once a receiver that answered there has gone quiet."""
         path = candidate["path"]
@@ -388,9 +399,12 @@ class GPS:
                             hardware.mark_port(path, None)
                             break  # receiver unplugged or silent: probe again
                     if seen:
-                        self.port, self.source = None, "none"
+                        self._gone()
                         return True
             except (OSError, ValueError):
+                if self.port == path:
+                    hardware.mark_port(path, None)
+                    self._gone()
                 return False  # port busy or gone: next candidate
         if hardware.port_mark(path) is None:
             hardware.mark_port(path, "checked")

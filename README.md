@@ -46,7 +46,7 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 Quartermaster comes in two versions, made from the same code. The CardputerZero version runs on the M5Stack CardputerZero. The DIY version runs on a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. The two versions are installed in different ways, so find the column for your device and follow only that one.
 
-The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.10. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.8 it is a tile on the menu.
+The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.17. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
 <table>
   <tr>
@@ -83,13 +83,13 @@ The two versions have their own releases, so their version numbers can differ. T
   <tr><th colspan="3">What to download</th></tr>
   <tr>
     <td>Nothing with the AppStore. The one command fetches <code>quartermaster.deb</code> by itself.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.10-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.10-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.17-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.17-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
   </tr>
   <tr><th colspan="3">Where it comes from</th></tr>
   <tr>
     <td>The AppStore, or <a href="https://github.com/valleytechsolutions/Quartermaster/releases/latest">the GitHub release with the <b>Latest</b> badge</a>. Its tag starts with <code>v</code>. The package is <code>quartermaster</code>.</td>
-    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.10">Raspberry Pi release pi-v1.4.10</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
+    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.17">Raspberry Pi release pi-v1.4.17</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
   </tr>
   <tr><th colspan="3">How to update</th></tr>
   <tr>
@@ -134,7 +134,7 @@ New to Quartermaster? The [user guide](docs/guide/README.md) explains everything
 
 - [Install and update](docs/guide/install.md) · [First start and the GPS](docs/guide/first-start.md) · [The wardrive screen and keys](docs/guide/wardrive.md) · [Settings](docs/guide/settings.md)
 - [Wi-Fi adapters](docs/guide/wifi-adapters.md) · [Power and USB hubs](docs/guide/power.md) · [Getting the most networks](docs/guide/more-networks.md) · [Deep scan](docs/guide/deep-scan.md)
-- [Drive Alerts and Recon](docs/guide/alerts.md) · [Nodes](docs/guide/nodes.md) · [Biscuit node](docs/guide/biscuit.md) · [JCMK node](docs/guide/jcmk.md) · [Aircraft and LoRa mesh](docs/guide/aircraft-and-lora.md) · [Uploads](docs/guide/uploads.md)
+- [Drive Alerts and Recon](docs/guide/alerts.md) · [Nodes](docs/guide/nodes.md) · [Biscuit node](docs/guide/biscuit.md) · [JCMK node](docs/guide/jcmk.md) · [Aircraft and LoRa mesh](docs/guide/aircraft-and-lora.md) · [Uploads](docs/guide/uploads.md) · [Stats](docs/guide/stats.md)
 - [Files and logs](docs/guide/files.md) · [Troubleshooting](docs/guide/troubleshooting.md) · [License and credits](docs/guide/license.md)
 
 The user guide is written for the CardputerZero. Where the DIY version works differently, a page ends with a part called **On a DIY Raspberry Pi**. To build and install the DIY version, follow the [DIY guide](docs/diy.md).
@@ -177,17 +177,17 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. It only asks the AppStore and GitHub, and never downloads anything.
 
-The AppStore and the one command can give you an older version than 1.4.10. Then some things on this page are not on your Cardputer yet, such as the themes, the **Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have.
+The AppStore and the one command can give you an older version than 1.4.17. Then some things on this page are not on your Cardputer yet, such as the **Stats** tile, the themes, the **Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have.
 
 ### On a DIY Raspberry Pi
 
-The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.4.10 for the Pi is in the release called [Quartermaster 1.4.10 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.10). A new Pi release is marked **Pre-release** until it has been tested.
+The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.4.17 for the Pi is in the release called [Quartermaster 1.4.17 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.17). A new Pi release is marked **Pre-release** until it has been tested.
 
 It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. The easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
 
 1. Install the newest [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer.
-2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.4.10/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
-3. Choose your Pi model, then **Quartermaster 1.4.10**, then the image for your HAT: **Quartermaster 1.4.10 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.4.10 for the Waveshare 1.3inch LCD HAT (240×240)**.
+2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.4.17/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
+3. Choose your Pi model, then **Quartermaster 1.4.17**, then the image for your HAT: **Quartermaster 1.4.17 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.4.17 for the Waveshare 1.3inch LCD HAT (240×240)**.
 4. Choose your microSD card, 8 GB or more. Go through Imager's set-up pages. Give it your Wi-Fi network, and choose your capital city on **Localisation**. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network. Then write the card.
 5. With the Pi off, put the HAT on the 40-pin header and plug in the GPS. On a Zero, plug the GPS into the port marked **USB** and the power into **PWR IN**.
 6. Put the card in the Pi and switch it on. The first start takes a few minutes, and the Pi may restart once. Then the Quartermaster menu shows on the HAT.
@@ -200,8 +200,8 @@ The [DIY guide](docs/diy.md#easiest-way-flash-a-ready-image) has every step in m
 
 | Your HAT | Its image file |
 | --- | --- |
-| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.4.10-waveshare-1.44inch-lcd-hat.img.xz` |
-| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.4.10-waveshare-1.3inch-lcd-hat.img.xz` |
+| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.4.17-waveshare-1.44inch-lcd-hat.img.xz` |
+| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.4.17-waveshare-1.3inch-lcd-hat.img.xz` |
 
 A card written from one of these files has no Wi-Fi network and no Wi-Fi country, because Imager shows no set-up pages for a file you choose yourself. **Flashing an image file yourself** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows how to add them.
 
@@ -222,11 +222,12 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 **Radios**
 
 - **Every supported Wi-Fi adapter at once.** Built-in and any [supported USB adapter](#wi-fi-adapters), single, dual or tri-band, across 2.4, 5 and 6 GHz. On any USB port, through a hub or not. Plug one in or pull one out in the middle of a wardrive and it joins or leaves.
+- **Each sweep is read the moment it ends.** Linux tells Quartermaster when a radio has finished a sweep. Quartermaster then reads what it heard and asks for the next sweep, as soon as NetworkManager allows. Everything heard in between goes into the log. See [Getting the most networks](docs/guide/more-networks.md#how-fast-an-adapter-scans).
 - **Bluetooth beside it.** The built-in radio logs Bluetooth LE and classic devices in every wardrive.
 - **No adapter needed.** The built-in Wi-Fi radio, Bluetooth and a GPS make a full wardriver.
 - **Nodes.** Small ESP32-C5, C3, C6 and S3 boards scan Wi-Fi beside your adapters. Quartermaster shares the channels out between them.
 - **Wireless nodes.** One node stays plugged in as a hub. Up to 17 more run on a battery and send what they hear to it by radio, through each other when the hub is out of reach.
-- **A 6 GHz node for a Biscuit or a Dual Band Wardriver.** With a 6 GHz USB adapter, Quartermaster can be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra, which it joins as a Pager node. It can also be the 6 GHz node of JustCallMeKoko's ESP32 Dual Band Wardriver in Core mode, which it joins as an external 6 GHz node, as his Pager node does. Both are on the **Node** tile of the menu. See [Biscuit node](docs/guide/biscuit.md) and [JCMK node](docs/guide/jcmk.md).
+- **A 6 GHz node for a Biscuit or a Dual Band Wardriver.** With a 6 GHz USB adapter, Quartermaster can be the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra, which it joins as a Pager node, as the Biscuit Pager node by GSHD and CodeHedge does. It can also be the 6 GHz node of JustCallMeKoko's ESP32 Dual Band Wardriver in Core mode, which it joins as an external 6 GHz node, as his Pager node does. Both are on the **Node** tile of the menu. See [Biscuit node](docs/guide/biscuit.md) and [JCMK node](docs/guide/jcmk.md).
 - **Aircraft.** Plug in an RTL-SDR stick and the aircraft around you are logged. The aircraft viewer lists them live, shows the route each one flew and saves captures.
 - **LoRa mesh.** On the CardputerZero, fit the Cap LoRa-1262 and the Meshtastic and MeshCore nodes around you are logged. It only listens, and never sends.
 - **GPS from anything.** A USB receiver or gpsd, and on the CardputerZero also the Cap LoRa-1262 or a Grove GPS unit, found by itself.
@@ -237,6 +238,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 - **Logs WiGLE accepts.** WigleWifi-1.6 CSV, written only with a fresh GPS fix and a real clock, split into files every upload site takes.
 - **Uploads by themselves.** Wi-Fi and Bluetooth go to WiGLE, WDGWars and Wardrift. Aircraft and mesh nodes go to WDGWars and Wardrift. Every log shows what each site did with it.
 - **Keys from your phone.** Scan a QR code, enter the PIN, paste your keys. Or type them on the keyboard, and test each one from the device.
+- **Your stats.** The **Stats** tile shows your own numbers and ranks on WiGLE, WDGWars and Wardrift, with a full page for each site. See [Stats](#stats).
 
 **And more**
 
@@ -274,7 +276,7 @@ For aircraft and mesh nodes, restart the Cardputer once after the first install.
 These still need a press:
 
 - **Starting a wardrive.** Press **W**, then **OK** to stop it. On a DIY Pi, choose **Wardrive** and press **OK**.
-- **Nodes.** Flash the board, then add it with **OK** in **Node > My nodes**. Wireless nodes are added there too. See [Nodes](#nodes).
+- **Nodes.** Flash the board in **Node > Flash a node**, and press **OK** when it is back as a node to add it. A board that already runs the node firmware is added with **OK** in **Node > My nodes**. Wireless nodes are added there too. See [Nodes](#nodes).
 - **Upload keys.** Enter them once. See [Upload keys](#upload-keys).
 - **Country.** Set it once if you use nodes or the Cap LoRa-1262. With the cap, the first wardrive asks.
 
@@ -368,6 +370,16 @@ If the fix is lost later in the drive, logging pauses and the screen says so, bu
     <td align="center">JCMK Node, scanning 6 GHz</td>
     <td align="center">The Theme setting</td>
   </tr>
+  <tr>
+    <td><img src="docs/screens/stats.png" width="270" alt="Stats, the first page: WiGLE, WDGWars and Wardrift, each with its main number and how much it grew this week"></td>
+    <td><img src="docs/screens/stats-wigle.png" width="270" alt="Stats, the WiGLE page: 48,211 Wi-Fi networks, the world and month ranks, this month against last month and six more numbers"></td>
+    <td><img src="docs/screens/stats-wardrift.png" width="270" alt="Stats, the Wardrift page: 41,077 networks, level 17, 640 exp to go to level 18 and six more numbers"></td>
+  </tr>
+  <tr>
+    <td align="center">Stats, all three sites</td>
+    <td align="center">Stats, the WiGLE page</td>
+    <td align="center">Stats, the Wardrift page</td>
+  </tr>
 </table>
 
 ### DIY Raspberry Pi
@@ -429,11 +441,29 @@ The DIY version has its own layout for the small square screens. In each pair be
     <td align="center">The aircraft viewer</td>
     <td align="center">Recon in the CardputerZero layout. <b>Pan details</b> shows the rest.</td>
   </tr>
+  <tr>
+    <th>1.44inch<br>HAT</th>
+    <td><img src="docs/screens/diy/128/stats.png" width="210" alt="Stats on the 1.44inch HAT, the first page: WiGLE, WDGWars and Wardrift with their main numbers"></td>
+    <td><img src="docs/screens/diy/128/stats-wigle.png" width="210" alt="Stats on the 1.44inch HAT, the WiGLE page: 48,211 Wi-Fi networks, then the ranks in a list to scroll"></td>
+    <td><img src="docs/screens/diy/128/stats-wardrift.png" width="210" alt="Stats on the 1.44inch HAT, the Wardrift page: 41,077 networks, then the class, the faction and the next level"></td>
+  </tr>
+  <tr>
+    <th>1.3inch<br>HAT</th>
+    <td><img src="docs/screens/diy/240/stats.png" width="210" alt="Stats on the 1.3inch HAT, the first page: the three sites with their main numbers and how much each grew this week"></td>
+    <td><img src="docs/screens/diy/240/stats-wigle.png" width="210" alt="Stats on the 1.3inch HAT, the WiGLE page: 48,211 Wi-Fi networks, the ranks, this month against last month and more numbers"></td>
+    <td><img src="docs/screens/diy/240/stats-wardrift.png" width="210" alt="Stats on the 1.3inch HAT, the Wardrift page: 41,077 networks, the class, the faction, the next level and more numbers"></td>
+  </tr>
+  <tr>
+    <td></td>
+    <td align="center">Stats, all three sites</td>
+    <td align="center">Stats, the WiGLE page</td>
+    <td align="center">Stats, the Wardrift page</td>
+  </tr>
 </table>
 
 ## Upload keys
 
-Each site gives you a key on its own website. Quartermaster never asks for your password.
+Each site gives you a key on its own website. Uploads never need your password. Only [Stats](#stats) asks for one, once, to sign in to your Wardrift account. The password is never saved.
 
 | Site | Where to find the key |
 | --- | --- |
@@ -441,13 +471,40 @@ Each site gives you a key on its own website. Quartermaster never asks for your 
 | [WDGWars](https://wdgwars.pl) | Profile, then **Generate API key**. |
 | [Wardrift](https://wardrift.net) | Dashboard, then **API Keys**. |
 
-**From your phone or PC (easiest).** From the menu, press **K**, then **OK** on the first row. On a DIY Pi, open **Keys** and press **OK** on **Phone / PC setup**. Scan the QR code, or open the address on the screen in a browser, and enter the PIN. On a DIY Pi, the screen shows the QR code and the PIN. To see the address, press **K3** and choose **Address and PIN**. Paste your keys and press **Save keys**. The page also lets you download logs and paste a list of networks to leave out. It only exists while that screen is open, on your own network, and it never shows a saved key in full, only its last four characters.
+**Where the keys are.** **Keys** is in **Settings**, the line above **About**. From the menu, press **S**, move up twice and press **OK**. On a DIY Pi, open **Settings**, move the joystick up twice and press **OK**. In versions before 1.4.17, Keys is a tile on the menu, with the key **K**.
 
-**On the Cardputer.** From the menu, press **K**, pick a key, press **OK** and type it. Press **T** to test it. A symbol is typed with **Sym** and the key it is printed on, or picked from the list that **Tab** opens.
+**From your phone or PC (easiest).** Open **Settings > Keys** and press **OK** on the first row. On a DIY Pi, that row is **Phone / PC setup**. Scan the QR code, or open the address on the screen in a browser, and enter the PIN. On a DIY Pi, the screen shows the QR code and the PIN. To see the address, press **K3** and choose **Address and PIN**. Paste your keys and press **Save keys**. The page also lets you download logs and paste a list of networks to leave out. It only exists while that screen is open, on your own network, and it never shows a saved key in full, only its last four characters.
 
-**On a DIY Pi.** Open **Keys**, move to a key and press **OK**. Press **K3** for the keyboard on the screen, or type on a USB keyboard. In the list of keys, **K3** on a key also offers **Test** and **Remove**.
+**On the Cardputer.** Open **Settings > Keys**, pick a key, press **OK** and type it. Press **T** to test it. A symbol is typed with **Sym** and the key it is printed on, or picked from the list that **Tab** opens.
+
+**On a DIY Pi.** Open **Settings > Keys**, move to a key and press **OK**. Press **K3** for the keyboard on the screen, or type on a USB keyboard. In the list of keys, **K3** on a key also offers **Test** and **Remove**.
 
 Use any one site, or all three. Keys are stored on the device in a file that only the account running Quartermaster can read.
+
+## Stats
+
+The **Stats** tile, **T** on the menu, shows your own numbers and ranks on WiGLE, WDGWars and Wardrift. It has four pages. The first has all three sites, each with its main number and how much it grew this week. **Z** and **C**, or the left and right arrows, go through one full page per site: its logo, who you are there, the main number, your ranks, the bar that matters most on that site and six more numbers.
+
+<table>
+  <tr>
+    <td><img src="docs/screens/stats.png" width="270" alt="Stats, the first page: WiGLE with 48,211 Wi-Fi networks, WDGWars with 39,174 found and Wardrift with 41,077 networks"></td>
+    <td><img src="docs/screens/stats-wdgwars.png" width="270" alt="Stats, the WDGWars page: 39,174 found, the gang, the badges, the new access points of today and six more numbers"></td>
+    <td><img src="docs/screens/stats-sign-in.png" width="270" alt="Stats, the Wardrift page before you sign in, with the button Press OK to sign in"></td>
+  </tr>
+  <tr>
+    <td align="center">All three sites</td>
+    <td align="center">The WDGWars page</td>
+    <td align="center">Wardrift asks you to sign in once</td>
+  </tr>
+</table>
+
+- **WiGLE and WDGWars** answer with the keys you already use for uploads. There is nothing more to set up.
+- **Wardrift** asks you to sign in once with your Wardrift account, because its upload key cannot read stats. Press **OK** on the Wardrift page. Your password goes to Wardrift only and is never saved. **D** on that page signs out and erases the sign-in.
+- **R** asks the sites again. The sites are asked only while Stats is open: WiGLE every 3 hours, the other two every 30 minutes, and **R** at most once a minute for each site.
+- **Without internet,** the last numbers stay on the screen, with how old they are.
+- **The logos.** The Wardrift logo comes with Quartermaster. The WiGLE and WDGWars logos are read from the two sites, each the first time that site sends your stats, and are then kept on the device. Until then, a badge with the first two letters of the site stands in, as in these pictures. A site you have no key for is never asked, so it keeps its badge, and so does a site that is busy or does not accept your key.
+
+On a DIY Pi, choose **Stats** in the menu. The joystick goes left and right through the pages, and up and down through the numbers of a site. **K3** offers **Refresh** and, on the Wardrift page, **Sign out**. [Stats](docs/guide/stats.md) in the user guide explains every number.
 
 ## Hardware
 
@@ -545,7 +602,7 @@ When power is fine, Power guard changes nothing: every adapter scans and is tune
 
 ## Nodes
 
-Nodes work on both versions. On a DIY Pi, the Node menu and both node modes have their own layout, and the screens of your nodes and of the flasher show the CardputerZero layout, as [Nodes on a Pi](docs/guide/nodes.md#on-a-diy-raspberry-pi) explains.
+Nodes work on both versions. On a DIY Pi, every node screen has its own layout, as [Nodes on a Pi](docs/guide/nodes.md#on-a-diy-raspberry-pi) explains.
 
 Everything about nodes is on the **Node** tile of the menu, the last one, with the Biscuit Shop and JCMK logos. Press **N** on the menu to open it. It has four parts:
 
@@ -554,7 +611,7 @@ Everything about nodes is on the **Node** tile of the menu, the last one, with t
 - **Biscuit node**: Quartermaster becomes the 6 GHz node of a Biscuit. See [Biscuit node](docs/guide/biscuit.md).
 - **JCMK node**: Quartermaster becomes the 6 GHz node of a Dual Band Wardriver. See [JCMK node](docs/guide/jcmk.md).
 
-The line under the tile says what runs: the state of a node mode while one runs, new nodes to add, or how many nodes you have. In versions before 1.4.10, **Nodes**, **Flash a node** and **Biscuit node** are in **Settings**, and the last tile is **Biscuit Node**.
+The line under the tile says what runs: the state of a node mode while one runs, new nodes to add, or how many nodes you have. In versions before 1.4.10, **Nodes**, **Flash a node** and **Biscuit node** are in **Settings**. From 1.4.0 to 1.4.8 the last tile is **Biscuit Node**.
 
 A Quartermaster Node is a small ESP32 board on USB that scans Wi-Fi, and Bluetooth when you ask, beside your adapters. Quartermaster shares the channels out between the nodes, so with more nodes each channel is heard more often. An ESP32-C5 scans 2.4 and 5 GHz. An ESP32-C3, C6 or S3 scans 2.4 GHz only, so Quartermaster gives those the 2.4 GHz channels and the C5s are free for the many 5 GHz channels. Up to 20 nodes can be used at once, in any mix of chips: up to 8 plugged in and up to 17 wireless.
 
@@ -573,8 +630,8 @@ These boards are supported:
 
 Other boards with one of these chips and 4 MB of flash or more may work too. An ESP32-C3 needs a chip of revision v0.3 or later.
 
-1. Plug the board in. If it already runs the node firmware, Quartermaster says **New node found**. If not, flash it first (see below).
-2. Open **Node > My nodes** and press **OK** on the new node to add it. It scans in every wardrive and in Recon from then on.
+1. Plug the board in. If it already runs the node firmware, Quartermaster says **New node found**. If not, flash it in **Node > Flash a node** (see below). When flashing is done and the board is back as a node, press **OK** to add it, and **My nodes** opens with it.
+2. A board that already ran the node firmware is added in **Node > My nodes**: press **OK** on the new node. It scans in every wardrive and in Recon from then on.
 3. Press **OK** on a node to rename it, turn its Bluetooth on (that halves its time for Wi-Fi), tell it which light the board has, blink that light, update its firmware or remove it. A node uses no light until you choose one.
 
 Set **Settings > Country** to where you are: the nodes only use the Wi-Fi channels allowed there, and the Cap LoRa-1262 the LoRa band. Quartermaster asks the first time you open **Node > My nodes**, or start a wardrive with the cap fitted. Until then it uses United States. The Hardware screen has a card for each node with the channels it scans.
@@ -593,13 +650,13 @@ Wireless nodes start and stop with every wardrive and Recon. A wireless node's s
 
 A wireless node is somewhere within radio range of the hub, not at the Cardputer. So its rows get the Cardputer's position from when the node heard the device, with an accuracy 50 m wider. They are never used as a device's furthest row.
 
-A wireless node that cannot reach the hub reaches it through other wireless nodes, up to 3 hops. It picks the path with the fewest hops and the strongest weakest link, and goes back to the hub as soon as the hub answers it again. Its screen says which node it is heard through, and it gets a slightly smaller share of the channels, as it has further to send. Relaying, and 17 wireless nodes on one hub, need node firmware 1.2.0. A node with 1.1.x keeps working, and a hub with 1.1.x takes 8 wireless nodes. Update them from **Node > Flash a node**.
+A wireless node that cannot reach the hub reaches it through other wireless nodes, up to 3 hops. It picks the path with the fewest hops and the strongest weakest link, and goes back to the hub as soon as the hub answers it again. Its screen says which node it is heard through, and it gets a slightly smaller share of the channels, as it has further to send. Relaying, and 17 wireless nodes on one hub, need node firmware 1.2.0 or newer. A node with 1.1.x keeps working, and a hub with 1.1.x takes 8 wireless nodes. Update them from **Node > Flash a node**.
 
-The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in node mode with encryption off, and Hamspiced's [Piglet](https://github.com/Hamspiced/piglet) mesh nodes. They show up while pairing is open, named **C5 Wardriver** or **Piglet**, and are added like any wireless node. Quartermaster gives each one a range of channels to scan. They keep their own lights and settings, they do not relay, and they count towards the 17 wireless nodes. The hub needs node firmware 1.2.0 for them. Like every wireless node, they talk to the hub on 2.4 GHz channel 6.
+The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in node mode with encryption off, and Hamspiced's [Piglet](https://github.com/Hamspiced/piglet) mesh nodes. They show up while pairing is open, named **C5 Wardriver** or **Piglet**, and are added like any wireless node. Quartermaster gives each one a range of channels to scan. They keep their own lights and settings, they do not relay, and they count towards the 17 wireless nodes. The hub needs node firmware 1.2.0 or newer for them. Like every wireless node, they talk to the hub on 2.4 GHz channel 6.
 
 ### Flashing a node
 
-**From the Cardputer or the Pi.** Plug the board in and open **Node > Flash a node**. Pick the board. Quartermaster finds out which chip it has and writes that chip's firmware. A board without the node firmware gets **Install**, which erases it. A node you already have can choose **Update**, which keeps its settings, or **First install**. A progress bar shows how far it is. A node whose firmware is older than the one that came with Quartermaster also shows **Update firmware** on its screen in **Node > My nodes**.
+**From the Cardputer or the Pi.** Plug the board in and open **Node > Flash a node**. Pick the board. Quartermaster finds out which chip it has and writes that chip's firmware. A board without the node firmware gets **Install**, which erases it. A node you already have can choose **Update**, which keeps its settings, or **First install**. A progress bar shows how far it is. When it is done, the board starts again as a node. A board you have not added yet is offered right there: press **OK** to add it, and **My nodes** opens with it chosen. If it has not come back after 30 seconds, unplug it and plug it in again, and it shows up in **My nodes**. A node whose firmware is older than the one that came with Quartermaster also shows **Update firmware** on its screen in **Node > My nodes**.
 
 **From a computer or a phone.** The [flasher web page](https://valleytechsolutions.github.io/Quartermaster/flasher/) works in Chrome or Edge on a computer, or Chrome on Android. Plug the board in, press **First install** for a new board, or **Update, keep settings** for a board that already runs Quartermaster Node, and pick the board in the list. Its files are in [docs/flasher](docs/flasher/). Safari and the browsers on iPhone and iPad cannot flash a board.
 
@@ -611,24 +668,45 @@ Flashing from the Cardputer waits until no wardrive or Recon runs. If a board do
 
 <table>
   <tr>
-    <td><img src="docs/screens/nodes.png" width="270" alt="Nodes"></td>
+    <td><img src="docs/screens/nodes.png" width="270" alt="My nodes"></td>
     <td><img src="docs/screens/node-detail.png" width="270" alt="A node"></td>
     <td><img src="docs/screens/flashing.png" width="270" alt="Flashing a node"></td>
   </tr>
   <tr>
-    <td align="center">Nodes</td>
+    <td align="center">My nodes</td>
     <td align="center">A node</td>
     <td align="center">Flashing a node</td>
   </tr>
   <tr>
+    <td><img src="docs/screens/flashed.png" width="270" alt="Flashing done: OK adds the node"></td>
     <td><img src="docs/screens/pairing.png" width="270" alt="Adding a wireless node"></td>
   </tr>
   <tr>
+    <td align="center">Done: OK adds it</td>
     <td align="center">Adding a wireless node</td>
   </tr>
 </table>
 
 The firmware, the boards it runs on and the serial protocol are described in [firmware/README.md](firmware/README.md).
+
+### Quartermaster as a 6 GHz node
+
+With a 6 GHz USB adapter, such as the ALFA AWUS036AXM, Quartermaster can itself be the 6 GHz node of another wardriver. That wardriver runs the wardrive and logs everything with its own GPS, and Quartermaster adds the 6 GHz band, which its own radios cannot hear. Both modes are on the **Node** tile, and the Hak5 Pager version of Quartermaster has Biscuit node mode too.
+
+| | Biscuit node | JCMK node |
+| --- | --- | --- |
+| For | A Biscuit, Biscuit Pro or Biscuit Ultra from [BiscuitShop](https://biscuitshop.us), firmware v1.7.0 or newer | justcallmekoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), firmware v2.4.1 or newer |
+| Set it to | **Extended** node mode | **Core** mode, with ESP-NOW encryption off |
+| It joins as | A Hak5 Pager node, as the Pager node by GSHD and [CodeHedge](https://github.com/CodeHedge) does | An external 6 GHz node, shown as **6G EXT**, as justcallmekoko's Pager node does |
+| Pairing | On the Biscuit: add it from a node search | On Quartermaster: pick your core from the list once |
+| Guide | [Biscuit node](docs/guide/biscuit.md) | [JCMK node](docs/guide/jcmk.md) |
+
+1. Plug in the 6 GHz adapter and set the other wardriver as the table says.
+2. Press **N** on the menu and choose **Biscuit node** or **JCMK node**. Press **OK** to open it and **OK** again to start.
+3. Pair it: add Quartermaster from a node search in the Biscuit manager app, or pick your Dual Band Wardriver core from the list.
+4. Start the wardrive on the other wardriver. The screen says **Scanning** and counts the 6 GHz networks heard and sent.
+
+It scans 6 GHz only, and goes back to 2.4 GHz channel 6 for a moment every second or two to talk to the other wardriver. One node mode runs at a time, and a wardrive and Recon wait while it runs. Both modes work the same on a DIY Pi. Thanks to justcallmekoko and CodeHedge, whose Pager nodes showed how.
 
 ## Aircraft
 
@@ -762,7 +840,7 @@ What is not there yet: Quartermaster listens on one uplink channel and one data 
 | **OK** (Enter) | Open or confirm |
 | **Esc** | Back |
 | **Space** | Start or stop a wardrive from the menu |
-| **W R L U H S K N** | From the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Keys, Node |
+| **W R L U H S T N** | From the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Stats, Node |
 | **Tab** | On the wardrive screen: show Wi-Fi, Bluetooth or both. In a text box: list every symbol |
 | **A** | On the wardrive screen: the alerts of this wardrive |
 | **N** | On an alert's details (OK on an alert in that list, then N): no more alerts for that device |
@@ -784,7 +862,7 @@ Every screen shows its own keys along the bottom.
 - **A letter key on the CardputerZero** is an action in the **K3** list on a DIY Pi, under the name of what it does. **Space** and **Tab** are there too. For example, **A** on the wardrive screen is **Alerts**, and **Space** in Recon is **Start**. Move to an action and press **OK**. **K2** or **K3** closes the list.
 - **The menu** is a list on a DIY Pi, so it needs no letters. Move to an item and press **OK**. **K3** on the menu offers **Start wardrive**, or **Stop wardrive** while one runs.
 - **While an alert shows,** the **K3** list also has **Dismiss alert**, which is **Del** on the CardputerZero. For a Drive Alert it also has **Quiet 10 min**, which is **Q**.
-- **Pan details.** Some screens, such as Recon, Uploads and the summary of a wardrive, show a part of the CardputerZero screen at its real size. Press **K3** and choose **Pan details**, then move the joystick to look across the whole screen. **K2** ends it. On the other screens, **Pan details** shows what only the CardputerZero layout has, such as the band counts of a wardrive.
+- **Pan details.** Some screens, such as Recon, Uploads and the alert list, show a part of the CardputerZero screen at its real size. Press **K3** and choose **Pan details**, then move the joystick to look across the whole screen. **K2** ends it. On the other screens, **Pan details** shows what only the CardputerZero layout has, such as the band counts of a wardrive.
 - **Typing.** In a text box, press **K3** for the keyboard on the screen. Move to a character and press **OK** to type it. **⌫** erases a character and **✓** saves. **K3** or **K2** closes the keyboard.
 - **A USB keyboard** works too, with the same keys as on the CardputerZero. **Tab** and the keys for up and down work differently, to match the HAT. Its **Tab** does what **K3** does. Up and down, on the arrow keys or on **F** and **X**, do what the joystick does. So in a question, such as "Stop the wardrive?", they show more of the text, and only left and right change the choice. Plug the keyboard in before you switch the Pi on, because Quartermaster looks for a keyboard only when it starts.
 
@@ -844,7 +922,8 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Live list shows | Wi-Fi + BLE, Wi-Fi, Bluetooth | Wi-Fi + BLE |
 | | Start wardrive on launch | No, Yes | No |
 | | Boot animation | On, Off | On |
-| About | Check for updates | Asks the AppStore and GitHub. A DIY Pi asks GitHub only | |
+| Keys and About | Check for updates | Asks the AppStore and GitHub. A DIY Pi asks GitHub only | |
+| | Keys | Your WiGLE, WDGWars and Wardrift keys, and the setup page for a phone or PC. See [Upload keys](#upload-keys) | |
 | | About | The version, who made Quartermaster, its license, the thanks and the tips | |
 
 ### Themes
@@ -876,10 +955,12 @@ A theme changes colors only. Every screen keeps its layout and takes the same ti
 
 Everything is kept in the `quartermaster` folder in your home directory. On a DIY Pi made from a ready image, Quartermaster runs as its own user, `_quartermaster`, so the folder is `/var/lib/quartermaster/quartermaster`. Your login reaches it as `~/quartermaster`. A DIY Pi makes no mesh files.
 
+On a very long drive, Quartermaster keeps at most 25,000 devices in memory, or 35,000 with **Full track**. Then a device that has not been heard for 2 minutes is let go. It stays in the log and the summary. If it is heard again later, it counts as a new device, so the counters and the summary can list it twice.
+
 | File | What it is |
 | --- | --- |
 | `logs/quartermaster_<date>-<time>.wigle.csv` | The wardrive in WigleWifi-1.6 format, ready for WiGLE, WDGWars and Wardrift. |
-| `logs/quartermaster_<date>-<time>.summary.csv` | One line per device: name, security, channel, first and last seen, and the strongest and weakest sighting with position and time. |
+| `logs/quartermaster_<date>-<time>.summary.csv` | One line per device (see [Logs](#logs) for very long drives): name, security, channel, first and last seen, and the strongest and weakest sighting with position and time. |
 | `logs/quartermaster_<date>-<time>.aircraft.json.gz` | The aircraft of the wardrive, each at its closest position, for WDGWars and Wardrift. |
 | `logs/quartermaster_<date>-<time>.aircraft.csv` | One line per aircraft: callsign, squawk, first and last seen, signal, and the closest and furthest position with height, speed and time. |
 | `logs/quartermaster_<date>-<time>.mesh.json.gz` | The Meshtastic and MeshCore nodes of the wardrive, each with its closest and furthest sighting, for WDGWars and Wardrift. |
@@ -892,7 +973,7 @@ Everything is kept in the `quartermaster` folder in your home directory. On a DI
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.4.10,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.4.17,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
@@ -974,8 +1055,9 @@ While you wardrive, Quartermaster can warn you about the devices you pick, from 
 Deep scan is off until you turn it on in **Settings > Deep scan**. With it on, one spare USB Wi-Fi adapter stops scanning and listens in monitor mode while a wardrive or Recon runs. It only listens: it never sends a frame. Deep scan works on both versions, because the Pi package and the ready Pi images have the radio helper too.
 
 - **Every network it hears goes into the log.** Beacons and probe responses become the same WiGLE rows a normal scan writes, with the same columns. A network also found by a normal scan is still one device. Deep scan only adds to the wardrive.
-- **Flock cameras from their probes.** Flock cameras send probe requests as they hop between channels, even with no network of their own. Deep scan uses the rules of flock-you: a probe from a Flock address prefix with the Flock fingerprint is medium evidence and alerts. Without the fingerprint it is a weak hint, unless the same sender probes on two channels that are far apart (such as 1 and 6) within 3 seconds, as Flock cameras do when they hop; then it alerts too. Probes heard on neighbouring channels do not count, because one radio can be heard a channel or two away. Frames from or to a Flock prefix are weak hints. Espressif prefixes are left out on purpose, as SquachWatch does, because your own nodes and many smart plugs use them.
+- **Flock cameras from their probes.** Flock cameras send probe requests as they hop between channels, even with no network of their own. Deep scan uses the rules of flock-you: a probe from a Flock address prefix with the Flock fingerprint is medium evidence and alerts. Without the fingerprint it is a weak hint, unless the same sender probes on two channels that are far apart (such as 1 and 6) within 3 seconds, as Flock cameras do when they hop; then it alerts too. Probes heard on neighboring channels do not count, because one radio can be heard a channel or two away. Frames from or to a Flock prefix are weak hints. Espressif prefixes are left out on purpose, as SquachWatch does, because your own nodes and many smart plugs use them.
 - **Disconnect floods.** Within 3 seconds, 12 disconnect frames from one sender, or 6 to everyone from one sender, or 24 to everyone from any senders, alert as a deauth flood (SquachWatch's rule).
+- **Drones over Wi-Fi.** Drones that send Remote ID in Wi-Fi beacons or Wi-Fi NAN frames are heard, with their ID and position, in Recon and Drive Alerts.
 - **Evil twins.** Raw beacons feed the evil twin check. Two access points from the same maker are never called twins. One access point heard on two channels at once, or both open and protected, is added to an evil twin alert as evidence.
 - **Listen pattern.** Balanced listens on channels 11, 6 and 1 for 250 ms each, as flock-you does, then the other 2.4 GHz channels by how busy they are, then the busy 5 GHz channels. Flock first stays on 11, 6 and 1, with a pass over the other 2.4 GHz channels every fourth round.
 - **Which adapter listens.** Never the built-in radio, never an adapter that is connected to a network, and never the only adapter that can scan 6 GHz. Every band of the listening adapter must still be covered: 6 GHz by another adapter that scans normally, 2.4 and 5 GHz by another adapter or by nodes. With an ALFA AWUS036AXM and a second USB adapter, the second one listens and the ALFA keeps 2.4, 5 and 6 GHz. With only the ALFA, Deep scan is not available and everything scans as before. **Monitor adapter** can pick one adapter instead of Auto. The Hardware screen shows which adapter listens and why the others do not.
@@ -1023,8 +1105,9 @@ Recon and Drive Alerts build on this work and research:
 - [nyanBOX](https://github.com/jbohack/nyanBOX) by jbohack, MIT: AirTag and Find My adverts.
 - [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) by justcallmekoko, MIT: Pwnagotchi and DULT details, the maker ID check of its Flock Sniff for the batteries of Flock cameras, and the Remote ID element that Parrot drones send.
 - The device list of [buttplug.io](https://github.com/buttplugio/buttplug), Copyright (c) 2016-2023 Nonpolynomial Labs, LLC, BSD-3-Clause: the Bluetooth names and the Lovense-type service of the 18+ kind.
-- The Biscuit Pager node for the Hak5 Pager by GSHD and CodeHedge: what a Pager node says to a Biscuit. The Biscuit Shop logo on the Node tile belongs to [BiscuitShop](https://biscuitshop.us).
-- The Pager node of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in his [Hak5 Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads): what an external 6 GHz node says to a Dual Band Wardriver core. The JCMK logo on the Node tile belongs to justcallmekoko.
+- The [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) for the Hak5 Pager by GSHD and [CodeHedge](https://github.com/CodeHedge): what a Pager node says to a Biscuit, which Biscuit node mode follows. The Biscuit Shop logo on the Node tile belongs to [BiscuitShop](https://biscuitshop.us).
+- The [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver) by [justcallmekoko](https://github.com/justcallmekoko), MIT, and the Pager node in his [Hak5 Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads): what an external 6 GHz node says to a Dual Band Wardriver core, which JCMK node mode follows, and how a core shares channels out between its nodes, which Quartermaster's own nodes do too. The JCMK logo on the Node tile belongs to justcallmekoko.
+- The Wardrift logo on the Stats pages belongs to [Wardrift](https://wardrift.net). The WiGLE and WDGWars logos, which the Stats pages read from the two sites, belong to [WiGLE](https://wigle.net) and [WDGWars](https://wdgwars.pl).
 - The IEEE registration authority (address prefixes), the Bluetooth SIG assigned numbers, the Google Find Hub specification and OpenDroneID (ASTM F3411).
 
 ### Thanks

@@ -4,7 +4,7 @@ The serial line is described in firmware/PROTOCOL.md. A NodeManager finds the no
 open per node, and shares the Wi-Fi channels between the nodes in use while a wardrive or Recon runs. What a node
 hears reaches the wardrive in the same shape as a sweep of an adapter, a batch at a time.
 
-One node on USB may be the hub of up to 8 wireless nodes. It scans nothing: it passes their lines on in @R lines,
+One node on USB may be the hub of up to 17 wireless nodes. It scans nothing: it passes their lines on in @R lines,
 which an AirLink per wireless node reads as a NodeLink reads its port, and their commands go out through it as #TO.
 """
 
@@ -77,7 +77,7 @@ _AUTH_PARTS = {
     "WPA3_PSK": ("[RSN-SAE-%s]",), "WPA2_WPA3_PSK": ("[WPA2-PSK-%s]", "[RSN-SAE-%s]"), "WAPI_PSK": ("[WEP]",),
     "OWE": ("[RSN-OWE-%s]",), "WPA3_ENT_192": ("[WPA2-EAP-%s]",), "WPA3_EXT_PSK": ("[RSN-SAE-%s]",),
     "WPA3_EXT_PSK_MIXED_MODE": ("[RSN-SAE-%s]",), "DPP": ("[RSN-DPP-%s]",), "WPA3_ENTERPRISE": ("[WPA2-EAP-%s]",),
-    "WPA2_WPA3_ENTERPRISE": ("[WPA2-EAP-%s]",), "WPA_ENTERPRISE": ("[WPA-EAP-%s]",), "UNKNOWN": (),
+    "WPA2_WPA3_ENTERPRISE": ("[WPA2-EAP-%s]",), "WPA_ENTERPRISE": ("[WPA-EAP-%s]",), "UNKNOWN": ("[RSN-%s]",),
 }
 CIPHERS = {3: "TKIP", 4: "CCMP", 5: "CCMP+TKIP", 8: "GCMP", 9: "GCMP-256"}
 _security = {}
@@ -607,6 +607,10 @@ class NodeManager:
                 if port["path"] in self.lent and real not in self.away:
                     self.away[real] = self.lent[port["path"]]
                     hardware.hold_port(real, "node")
+            for link in self.links.values():
+                port = self.ports.get(link.real)
+                if port is not None:
+                    link.path = port["path"]
             busy = {link.real for link in self.links.values()} | set(self.away) | set(self.twins) | set(self.dragons)
         for real, port in sorted(self.ports.items(), key=lambda item: item[1]["usb_id"] != hardware.NODE_NATIVE):
             native = port["usb_id"] == hardware.NODE_NATIVE

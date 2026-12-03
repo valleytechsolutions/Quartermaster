@@ -23,6 +23,8 @@ Everything Quartermaster writes is in the `quartermaster` folder in your home fo
 
 Files whose name starts with a dot in `logs` are wardrives still being written. After a crash or a power cut, Quartermaster finishes that log the next time it opens and says "Finished the log of your last wardrive."
 
+On a very long drive, Quartermaster keeps at most 25,000 devices in memory, or 35,000 with **Full track**. Then a device that has not been heard for 2 minutes is let go. It stays in the log and the summary. If it is heard again later, it counts as a new device, so the counters and the summary can list it twice.
+
 A log is split into parts at 8 MB, so that every site accepts it. Each new part is a new file, named after the time of its first row. A `-1`, `-2` and so on is only added when that name is already taken, for example when two files start in the same second.
 
 ## How rows are chosen
@@ -37,6 +39,8 @@ Every row needs a fresh GPS fix and a set clock, so WiGLE accepts every row.
 | --- | --- |
 | `~/.config/quartermaster/config.json` | Your settings. |
 | `~/.config/quartermaster/accounts.json` | Your upload keys. Only your user can read it. |
+| `~/.config/quartermaster/stats.json` | What [Stats](stats.md) read last from each site, one number a day for the growth, and your Wardrift sign-in. Never your password. Only your user can read it. |
+| `~/.config/quartermaster/logos` | The WiGLE and WDGWars logos that Stats read from the two sites. |
 
 ## Copying logs off the Cardputer
 
@@ -56,7 +60,7 @@ To end a wardrive and keep none of it, choose **Stop, don't save** when you stop
 | What | Where on a ready image |
 | --- | --- |
 | Logs, Recon and Drive Alert files, aircraft captures, `uploads.json` and `errors.log` | `/var/lib/quartermaster/quartermaster` |
-| Your settings and upload keys | `/var/lib/quartermaster/.config/quartermaster` |
+| Your settings, your upload keys and what Stats read last | `/var/lib/quartermaster/.config/quartermaster` |
 
 Your login has a link called `quartermaster` in its home folder. So `~/quartermaster/logs`, `~/quartermaster/recon` and `~/quartermaster/aircraft` are the folders above, and your login may read the files in them. The settings, the keys and `errors.log` can only be read with `sudo`, for example `sudo cat ~/quartermaster/errors.log`.
 

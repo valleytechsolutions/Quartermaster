@@ -44,6 +44,8 @@ SCREEN_WORDS = (
     ("Captures", "quartermaster/ui/sky_screens.py", "L"),
     ("Stop + save", "quartermaster/ui/app.py", None),
     ("Stop, don't save", "quartermaster/ui/app.py", None),
+    ("Refresh", "quartermaster/ui/stats_screen.py", "R"),
+    ("Sign out", "quartermaster/ui/stats_screen.py", "D"),
 )
 OPENINGS = (
     ("## What it does", "CardputerZero"),

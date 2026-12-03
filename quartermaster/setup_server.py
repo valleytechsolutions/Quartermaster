@@ -6,10 +6,8 @@ characters are sent back to the browser.
 """
 
 import hmac
-import html
-from http import cookies
-import http.server
 import json
+import os
 from pathlib import Path
 import re
 import secrets
@@ -21,6 +19,7 @@ from . import __version__, accounts as keys, uploads, wigle
 PORT = 8642
 MAX_BODY = 32 * 1024
 MAX_WRONG_PINS = 5
+MAX_CONNECTIONS = 16
 LOG_NAME = re.compile(r"quartermaster_[0-9]{8}-[0-9]{6}(-[0-9]+)?\.(wigle|summary)\.csv")
 HINTS = {
     "wigle": "On wigle.net open Account, then Show My Token. Paste the API Name and API Token, "
@@ -113,12 +112,17 @@ def _same(a, b):
     return hmac.compare_digest(str(a).encode("utf-8"), str(b).encode("utf-8"))
 
 
+def _escape(text):
+    import html
+    return html.escape(text)
+
+
 def _page(title, body, script=""):
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             "<title>%s</title><style>%s</style></head><body><main><h1>QUARTERMASTER</h1>"
             "<p class=\"sub\">Setup page, version %s</p>%s</main>%s</body></html>"
-            % (html.escape(title), STYLE, html.escape(__version__), body,
+            % (_escape(title), STYLE, _escape(__version__), body,
                "<script>%s</script>" % script if script else "")).encode("utf-8")
 
 
@@ -146,10 +150,30 @@ class SetupServer:
         return self.wrong_pins >= MAX_WRONG_PINS
 
     def start(self):
+        import http.server
         handler = _handler(self)
+        slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+        class Server(http.server.ThreadingHTTPServer):
+            def process_request(self, request, client_address):
+                if not slots.acquire(blocking=False):
+                    self.shutdown_request(request)
+                    return
+                try:
+                    super().process_request(request, client_address)
+                except BaseException:
+                    slots.release()
+                    raise
+
+            def process_request_thread(self, request, client_address):
+                try:
+                    super().process_request_thread(request, client_address)
+                finally:
+                    slots.release()
+
         for port in (self.port, 0):
             try:
-                self.server = http.server.ThreadingHTTPServer((self.host, port), handler)
+                self.server = Server((self.host, port), handler)
                 break
             except OSError:
                 if port == 0:
@@ -167,37 +191,37 @@ class SetupServer:
 
     def unlock_page(self, wrong=False):
         if self.locked:
-            body = "<div class=\"banner bad\">%s</div>" % html.escape(self.words["locked"])
+            body = "<div class=\"banner bad\">%s</div>" % _escape(self.words["locked"])
             return _page("Quartermaster setup", body)
         body = ("%s<form class=\"card\" method=\"post\" action=\"/unlock\"><h2>Enter the PIN</h2>"
                 "<p class=\"hint\">%s</p>"
                 "<input class=\"pin\" id=\"pin\" name=\"pin\" inputmode=\"numeric\" maxlength=\"6\" "
                 "autocomplete=\"off\" autofocus><button class=\"primary\">Open setup</button></form>"
                 % ("<div class=\"banner bad\">That PIN is not right.</div>" if wrong else "",
-                   html.escape(self.words["pin"])))
+                   _escape(self.words["pin"])))
         return _page("Quartermaster setup", body, UNLOCK_SCRIPT)
 
     def main_page(self, notice=""):
         accounts = keys.load(self.accounts_path)
-        hidden = "<input type=\"hidden\" name=\"csrf\" value=\"%s\">" % html.escape(self.csrf)
+        hidden = "<input type=\"hidden\" name=\"csrf\" value=\"%s\">" % _escape(self.csrf)
 
         def field(name, label, secret=True):
             saved = keys.masked(accounts.get(name, ""))
             return ("<label>%s<input name=\"%s\" type=\"%s\" placeholder=\"%s\" autocomplete=\"off\" "
                     "autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"%d\"></label>"
-                    % (html.escape(label), name, "password" if secret else "text",
-                       html.escape("Saved: " + saved if saved else "Not set"), keys.MAX_LENGTH))
+                    % (_escape(label), name, "password" if secret else "text",
+                       _escape("Saved: " + saved if saved else "Not set"), keys.MAX_LENGTH))
 
         def site(service, fields):
             state = "Key saved" if keys.configured(accounts, service) else "No key yet"
             return ("<section><h2>%s</h2><p class=\"hint\">%s</p>%s<div class=\"row\">"
                     "<button type=\"button\" data-test=\"%s\">Save and test</button>"
                     "<span class=\"note\" id=\"result-%s\">%s</span></div></section>"
-                    % (keys.SERVICE_NAMES[service], html.escape(HINTS[service]), fields, service, service, state))
+                    % (keys.SERVICE_NAMES[service], _escape(HINTS[service]), fields, service, service, state))
 
         parts = []
         if notice:
-            parts.append("<div class=\"banner\">%s</div>" % html.escape(notice))
+            parts.append("<div class=\"banner\">%s</div>" % _escape(notice))
         parts.append("<form method=\"post\" action=\"/save\">%s%s%s%s"
                      "<button class=\"primary\">Save keys</button>"
                      "<p class=\"hint\">Leave a box empty to keep the key that is already saved.</p></form>"
@@ -211,7 +235,7 @@ class SetupServer:
                      "<p class=\"hint\">One Wi-Fi name or MAC address per line, such as your home network or "
                      "phone hotspot. They still show on the screen but are never logged or uploaded.</p>"
                      "<textarea name=\"ignore\" spellcheck=\"false\">%s</textarea><button>Save list</button></form>"
-                     % (hidden, html.escape(ignore)))
+                     % (hidden, _escape(ignore)))
         rows = []
         logs = [p for p in sorted(self.logs_dir.glob(wigle.LOG_GLOB), reverse=True) if LOG_NAME.fullmatch(p.name)]
         for path in logs[:60]:
@@ -221,7 +245,7 @@ class SetupServer:
             extra = " · <a href=\"/log/%s\">summary</a>" % summary if (self.logs_dir / summary).exists() else ""
             rows.append("<tr><td><a href=\"/log/%s\">%s</a>%s</td><td>%d KB</td><td>%s</td></tr>"
                         % (path.name, path.name[14:29], extra, max(1, path.stat().st_size // 1024),
-                           html.escape(sent)))
+                           _escape(sent)))
         parts.append("<section><h2>Logs</h2><p class=\"hint\">Tap a log to download it. Times are UTC.</p>"
                      "<table>%s</table><form method=\"post\" action=\"/upload\">%s<button>Upload now</button>"
                      "</form></section>" % ("".join(rows) or "<tr><td>No wardrives saved yet</td></tr>", hidden))
@@ -267,10 +291,13 @@ class SetupServer:
 
 
 def _handler(setup):
+    from http import cookies
+    import http.server
+
     class Handler(http.server.BaseHTTPRequestHandler):
         server_version = "Quartermaster"
         sys_version = ""
-        timeout = 15
+        timeout = 5
 
         def log_message(self, *args):
             pass
@@ -283,14 +310,21 @@ def _handler(setup):
                 return False
             return "qm" in jar and _same(jar["qm"].value, setup.token)
 
-        def reply(self, status, body, content_type="text/html; charset=utf-8", extra=None):
+        def reply(self, status, body, content_type="text/html; charset=utf-8", extra=None, length=None):
             self.send_response(status)
             for name, value in dict(SECURITY_HEADERS, **(extra or {})).items():
                 self.send_header(name, value)
             self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Length", str(len(body) if length is None else length))
             self.end_headers()
-            self.wfile.write(body)
+            if length is None:
+                self.wfile.write(body)
+            while length:
+                chunk = body.read(min(length, 65536))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                length -= len(chunk)
 
         def redirect(self, where, extra=None):
             self.reply(303, b"", extra=dict({"Location": where}, **(extra or {})))
@@ -318,9 +352,10 @@ def _handler(setup):
                 name = path.path[5:]
                 target = setup.logs_dir / name
                 if LOG_NAME.fullmatch(name) and target.is_file():
-                    data = target.read_bytes()
-                    return self.reply(200, data, "text/csv; charset=utf-8",
-                                      {"Content-Disposition": "attachment; filename=\"%s\"" % name})
+                    with open(target, "rb") as data:
+                        return self.reply(200, data, "text/csv; charset=utf-8",
+                                          {"Content-Disposition": "attachment; filename=\"%s\"" % name},
+                                          length=os.fstat(data.fileno()).st_size)
             self.reply(404, _page("Not found", "<div class=\"banner bad\">Nothing here.</div>"))
 
         def do_POST(self):

@@ -37,6 +37,7 @@ MAX_MESSAGE = 4096
 MAX_CLIENTS = 2
 MAX_MONITORS = 6
 MAX_SCANS = 4
+SCAN_THREADS = 2 * MAX_SCANS
 MAX_ID = 2 ** 31 - 1
 MAX_PLAN = 64
 MIN_DWELL, MAX_DWELL, IW_DWELL = 60, 1000, 250
@@ -505,7 +506,10 @@ class Session:
         self.tuned = {}
         self.monitors = {}
         self.scanning = set()
+        self.scan_threads = 0
+        self.closed = False
         self.lock = threading.Lock()
+        self.busy = threading.Lock()
 
     def send(self, kind, payload):
         with self.lock:
@@ -534,6 +538,13 @@ class Session:
         except OSError:
             pass
 
+    def scan_quietly(self, raw):
+        try:
+            self.answer_quietly(raw)
+        finally:
+            with self.helper.lock:
+                self.scan_threads -= 1
+
     def handle(self, raw):
         rid = request_id(raw)
         try:
@@ -548,7 +559,13 @@ class Session:
 
     def command(self, request):
         cmd = request["cmd"]
-        return getattr(self, "do_" + cmd)(**{k: v for k, v in request.items() if k not in ("cmd", "id")})
+        args = {k: v for k, v in request.items() if k not in ("cmd", "id")}
+        if cmd == "scan":
+            return self.do_scan(**args)
+        with self.busy:
+            if self.closed:
+                raise Refused("the helper is stopping")
+            return getattr(self, "do_" + cmd)(**args)
 
     def do_hello(self):
         return {"version": VERSION, "caps": sorted(COMMANDS), "regdom": self.system.regdom()}
@@ -556,7 +573,7 @@ class Session:
     def do_adapters(self):
         found = []
         for iface in self.system.wireless():
-            if _ANSWERER.fullmatch(iface):
+            if _VIF.fullmatch(iface) or _ANSWERER.fullmatch(iface):
                 continue
             phy = self.system.phy(iface)
             info = self.system.phy_info(phy) if phy else {"monitor": False, "freqs": {}}
@@ -577,14 +594,14 @@ class Session:
     def do_scan(self, iface, freqs=None):
         iface = self._external(iface)
         words = ["dev", iface, "scan"]
-        if freqs is not None:
-            allowed = self.system.phy_info(self.system.phy(iface))["freqs"]
-            words += ["freq"] + [str(f) for f in check_freqs(freqs, allowed)]
         with self.helper.lock:
             if iface in self.scanning or len(self.scanning) >= MAX_SCANS:
                 raise Refused("busy: a scan is running")
             self.scanning.add(iface)
         try:
+            if freqs is not None:
+                allowed = self.system.phy_info(self.system.phy(iface))["freqs"]
+                words += ["freq"] + [str(f) for f in check_freqs(freqs, allowed)]
             code, out, err = self.system.run("iw", *words, timeout=SCAN_TIMEOUT)
         finally:
             with self.helper.lock:
@@ -792,7 +809,13 @@ class Session:
         self.helper.remember()
 
     def restore(self):
-        """Put back everything this connection changed, newest first: monitors, then tuning."""
+        """Put back everything this connection changed, newest first: monitors, then tuning. A request that is
+        running finishes first, and none starts after."""
+        with self.busy:
+            self.closed = True
+            self._restore()
+
+    def _restore(self):
         for vif in list(self.monitors)[::-1]:
             try:
                 self._monitor_stop(vif)
@@ -1215,6 +1238,8 @@ class SixGhzNode(threading.Thread):
             if self.tune(5950 + 5 * channel):
                 self.channel = channel
                 self.listen(NODE_DWELL)
+            else:
+                self.listen(0.05)
 
     def frame(self, raw):
         raise NotImplementedError
@@ -1338,7 +1363,6 @@ class BiscuitNode(SixGhzNode):
         self.state = "searching"
 
     def home(self, seconds):
-        self.channel = None
         if not self.tune(BISCUIT_HOME):
             self.listen(seconds)
             return
@@ -1392,7 +1416,8 @@ class BiscuitNode(SixGhzNode):
         return {"state": self.state, "biscuit": mac_text(self.core),
                 "name": self.name, "ap6": self.ap6, "role": self.role, "heard": len(self.heard), "sent": len(self.sent_ids),
                 "updates": self.sent, "queued": sum(len(ids) for _, ids in self.outbox), "acks": self.acks,
-                "tx_errors": self.tx_errors, "channel": self.channel, "sweeps": self.sweeps,
+                "tx_errors": self.tx_errors, "channel": self.channel if self.state == "scanning" else None,
+                "sweeps": self.sweeps,
                 "heard_ago": round(self.clock() - self.last_heard, 1) if self.last_heard is not None else None,
                 "tune_failures": self.tune_failures, "firmware": self.firmware.decode("ascii"), "final": final}
 
@@ -1511,7 +1536,6 @@ class JcmkNode(SixGhzNode):
             self.dropped += 1
 
     def home(self):
-        self.channel = None
         if not self.tune(BISCUIT_HOME):
             self.listen(0.25)
             return
@@ -1524,6 +1548,7 @@ class JcmkNode(SixGhzNode):
             self.send(BROADCAST if self.core is None else self.core, enow(CORE_REQUEST, 0, JCMK_CAPABILITY))
             self.next["ask"] = now + (JCMK_HEARTBEAT_GAP if self.secure(now) else JCMK_ASK_GAP)
         if not linked:
+            self.channel = None
             self.listen(0.25)
             return
         if now >= self.next["heartbeat"]:
@@ -1846,7 +1871,14 @@ class Helper:
                 if not raw:
                     break
                 if is_scan(raw):
-                    threading.Thread(target=session.answer_quietly, args=(raw,), daemon=True, name="scan").start()
+                    with self.lock:
+                        room = session.scan_threads < SCAN_THREADS
+                        session.scan_threads += room
+                    if room:
+                        threading.Thread(target=session.scan_quietly, args=(raw,), daemon=True, name="scan").start()
+                    else:
+                        answer, rid = {"ok": False, "error": "busy: a scan is running"}, request_id(raw)
+                        session.reply(answer if rid is None else dict(answer, id=rid))
                 else:
                     session.answer(raw)
         except OSError:
@@ -1855,12 +1887,14 @@ class Helper:
             self.close_session(session)
             conn.close()
 
-    def serve(self, listener):
+    def serve(self, listener, own=__file__):
         listener.settimeout(1.0)
         threads = []
+        installed = _stamp(own)
         while True:
             threads = [t for t in threads if t.is_alive()]
-            if not threads and time.monotonic() - self.last_client > IDLE_EXIT and not self.resetting():
+            if not threads and not self.resetting() and (time.monotonic() - self.last_client > IDLE_EXIT or
+                                                          _stamp(own) != installed):
                 return
             try:
                 conn, _ = listener.accept()
@@ -1870,6 +1904,14 @@ class Helper:
             thread = threading.Thread(target=self.serve_connection, args=(conn,), daemon=True)
             thread.start()
             threads.append(thread)
+
+
+def _stamp(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_ino, st.st_mtime_ns, st.st_size
 
 
 def _quiet_send(conn, data):
@@ -1900,7 +1942,6 @@ def main():
     helper.recover()
 
     def finish(*_):
-        helper.restore_all()
         sys.exit(0)
     signal.signal(signal.SIGTERM, finish)
     signal.signal(signal.SIGINT, finish)

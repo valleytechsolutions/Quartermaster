@@ -25,13 +25,14 @@ def main(argv=None):
     path = [d for d in os.environ.get("PATH", "/usr/bin:/bin").split(os.pathsep) if d]
     os.environ["PATH"] = os.pathsep.join(path + [d for d in ("/usr/sbin", "/sbin") if d not in path])
 
-    from . import __version__, config, hardware, lora
+    from . import __version__, config
     if args.version:
         print(__version__)
         return 0
     cardputer = args.display == "cardputer"
-    gps_ports = partial(hardware.gps_candidates, cardputer=cardputer)
     if args.probe:
+        from . import hardware, lora
+        gps_ports = partial(hardware.gps_candidates, cardputer=cardputer)
         print("display  %s" % args.display)
         for adapter in hardware.wifi_adapters():
             print("wifi  %(interface)s  %(label)s  bands=%(bands)s  usb=%(usb_id)s  driver=%(driver)s" % adapter)
@@ -47,21 +48,14 @@ def main(argv=None):
             print("lora  Cap LoRa-1262: %s" % ("found" if cap.found else lora.WORDS.get(cap.state, cap.state)))
         return 0
 
-    from . import faults, updates_check, wigle
-    from .engine import DEFAULT_ROOT
-    from .gnss import GPS
-    from .power import Rails
-    from .ui.app import App, HardwareWatch
-    from .ui.display import FramebufferDisplay
-    from .ui.keys import EvdevInput
-
-    faults.path = DEFAULT_ROOT / "errors.log"
     cfg = config.load()
     if not cardputer and cfg.get("gps_source") == "/dev/ttyS0":
         cfg["gps_source"] = "auto"  # A setting carried over from a Cardputer's Cap / Grove connector.
     with ExitStack() as cleanup:
         try:
             if cardputer:
+                from .ui.display import FramebufferDisplay
+                from .ui.keys import EvdevInput
                 display = FramebufferDisplay()
                 cleanup.callback(display.close)
                 keyboard = EvdevInput()
@@ -82,7 +76,20 @@ def main(argv=None):
         except (OSError, ImportError) as exc:
             print("Cannot open %s display or controls: %s" % (args.display, exc), file=sys.stderr)
             return 2
+        intro = None
+        if not args.no_splash and cfg.get("splash", True):
+            from .ui.splash import Intro
+            intro = Intro(display, None if cardputer else display.width)
+            cleanup.callback(intro.stop)
 
+        from . import faults, hardware, lora, selfupdate, updates_check, wigle
+        from .ui.gfx import GREEN
+        from .engine import DEFAULT_ROOT
+        from .gnss import GPS
+        from .power import Rails
+        from .ui.app import App, HardwareWatch
+        faults.path = DEFAULT_ROOT / "errors.log"
+        gps_ports = partial(hardware.gps_candidates, cardputer=cardputer)
         rails = Rails() if cardputer else Rails(())
         cleanup.callback(rails.restore_all)
         gps = GPS(cfg.get("gps_source", "auto"), candidates=gps_ports, rails=rails, power=cfg.get("gps_power", True))
@@ -91,7 +98,7 @@ def main(argv=None):
         worker.start()
         cleanup.callback(worker.join, 3)
         cleanup.callback(stopped.set)
-        app = App(display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=not args.no_splash,
+        app = App(display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=not args.no_splash, intro=intro,
                   hw=HardwareWatch(gps_ports=gps_ports), cap=lora.Cap(rails, cardputer=cardputer),
                   updates=updates_check.check if cardputer else updates_check.check_pi)
         wigle.prune_empty(app.logs_dir)
@@ -101,7 +108,12 @@ def main(argv=None):
             stopped.set()
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, stop)
+        replaced = selfupdate.updated_from()
+        if replaced and replaced != __version__:
+            app.toast("Updated from %s to %s." % (replaced, __version__), GREEN, 6)
         app.run()
+    if isinstance(getattr(app, "restart_for", None), str):
+        selfupdate.restart()
     return 0
 
 

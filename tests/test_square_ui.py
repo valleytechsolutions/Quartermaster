@@ -1,9 +1,13 @@
 import pytest
 
-from quartermaster import drive_watch
-from quartermaster.ui import recon_screens, screens
+from quartermaster import accounts, drive_watch, powerguard, recon, uploads
+from quartermaster.ui import gfx, recon_screens, screens
+from quartermaster.ui.keys import Key
 from tests.fakes import Display, NO_FIX
-from tests.test_ui import make_app, press, screen_text, typed
+from tests.test_core import NOW
+from tests.test_ui import make_app, press, screen_text, settle, typed
+from tests.test_uploads import KEYS
+from tools import render_screens
 
 
 @pytest.fixture(params=[128, 240])
@@ -12,6 +16,26 @@ def app(request, monkeypatch, tmp_path):
     monkeypatch.setattr(Display, "width", request.param, raising=False)
     monkeypatch.setattr(Display, "height", request.param, raising=False)
     return make_app(tmp_path)
+
+
+def on_hat(app, monkeypatch):
+    """Each text the HAT draws now, as (text, left edge, right edge, color). The wider panel that a HAT crops
+    is left out."""
+    found, put = [], gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        if canvas.image.size == (app.display.width, app.display.width):
+            found.append((text,) + canvas.ink(xy, text, f, anchor) + (fill,))
+        return put(canvas, xy, text, f, fill, anchor)
+    with monkeypatch.context() as patch:
+        patch.setattr(gfx.Canvas, "put", record)
+        app.compose()
+    assert all(0 <= left and right <= app.display.width for _, left, right, _ in found), found
+    return found
+
+
+def words(found):
+    return " ".join(text for text, *_ in found)
 
 
 def test_hat_menu_and_native_frames(app):
@@ -117,6 +141,16 @@ def test_pi_hardware_choices_and_gps_help(app, drawn):
     assert "2.4 / 5 GHz" in screen_text(app, drawn)
 
 
+def test_hat_ok_starts_recon_from_its_start_screen(app):
+    app.open("Recon")
+    assert isinstance(app.screen, recon_screens.Recon) and not app.recon_running
+    press(app, "ENTER")
+    assert app.recon_running
+    press(app, "ENTER")
+    assert app.recon_running
+    app.stop_recon()
+
+
 def test_hat_can_pan_the_entire_detail_view(app):
     press(app, "H", "TAB", "ENTER")
     assert app.square.mode == "pan"
@@ -140,7 +174,8 @@ def test_hat_text_entry_without_an_external_keyboard(app):
 
 
 def test_hat_masks_keys_while_typing(app, drawn):
-    press(app, "K", "DOWN", "DOWN", "ENTER")
+    app.open("Keys")
+    press(app, "DOWN", "DOWN", "ENTER")
     assert isinstance(app.screen, screens.TextInput) and app.screen.secret
     typed(app, "secret-token")
     rendered = screen_text(app, drawn)
@@ -162,3 +197,199 @@ def test_the_picture_of_both_hats_in_the_diy_guide_comes_from_the_screenshot_too
             tile = picture.crop((column * 258, line * 275, column * 258 + shown, line * 275 + shown))
             assert len(tile.getcolors(100000)) > 8 and tile.getpixel((2, 2)) != render_screens.HAT_GROUND
             assert picture.getpixel((column * 258 + 257, line * 275 + 100)) == render_screens.HAT_GROUND
+
+
+def test_k3_quiet_and_dismiss_work_after_the_banner_has_gone_and_never_reach_the_screen(app, monkeypatch):
+    from quartermaster.ui import app as app_module
+    monkeypatch.setattr(app_module, "BANNER_GRACE", 0.0)
+    press(app, "ENTER", "ESC")
+    assert app.wardriving and isinstance(app.screen, screens.Home)
+    watch, clock = app.drive.watch, app.drive.watch.monotonic
+    render_screens.flock(app)
+    press(app, "TAB")
+    labels = [label for label, _ in app.square.actions]
+    assert labels[-2:] == ["Dismiss alert", "Quiet 10 min"]
+    monkeypatch.setattr(watch, "monotonic", lambda: clock() + 30)
+    app.compose()
+    assert not app.banners()
+    press(app, *["DOWN"] * labels.index("Quiet 10 min"), "ENTER")
+    assert isinstance(app.screen, screens.Home) and watch.quiet_left() > 0
+    assert app.toast_text == "Quiet for 10 min. Alerts are still listed."
+    watch.quiet()
+    render_screens.flock(app)
+    press(app, "TAB")
+    labels = [label for label, _ in app.square.actions]
+    press(app, *["DOWN"] * labels.index("Dismiss alert"), "ENTER")
+    assert isinstance(app.screen, screens.Home) and recon_screens.drive_alert(app) is None
+    assert watch.quiet_left() == 0 and app.running
+    press(app, "TAB")
+    assert "Dismiss alert" not in [label for label, _ in app.square.actions]
+
+
+def test_the_hat_wardrive_says_once_what_the_power_guard_did_and_that_no_speaker_was_found(app, drawn):
+    press(app, "ENTER")
+    app.drive.guard.notice = {"id": 1, "kind": "over", "text": powerguard.WORDS["over"]}
+    assert powerguard.WORDS["over"] in screen_text(app, drawn).replace("\n", " ")
+    app.toast_until = 0
+    app.drive.watch.no_speaker = True
+    assert "No speaker found: alerts show on screen only" in screen_text(app, drawn).replace("\n", " ")
+    app.toast_until = 0
+    text = screen_text(app, drawn).replace("\n", " ")
+    assert "No speaker" not in text and "Too many adapters" not in text
+
+
+def test_hat_keys_say_which_are_saved_and_what_the_last_test_said(app, monkeypatch):
+    app.open("Keys")
+    assert "Scan a QR code, then paste all your keys in a web page." in words(on_hat(app, monkeypatch))
+    press(app, "DOWN")
+    assert ("Not set", gfx.MUTED) in [(text, fill) for text, _, _, fill in on_hat(app, monkeypatch)]
+    assert "Press K3 and choose Test to check it." in words(on_hat(app, monkeypatch))
+    app.save_key("wigle_name", "AID0f1e2d3c4b5a6978")
+    app.save_key("wigle_token", "5a4b3c2d1e0f")
+    press(app, "TAB")
+    labels = [label for label, _ in app.square.actions]
+    press(app, *["DOWN"] * labels.index("Test"), "ENTER")
+    settle(app)
+    app.toast_until = 0
+    found = [(text, fill) for text, _, _, fill in on_hat(app, monkeypatch)]
+    assert (accounts.masked("AID0f1e2d3c4b5a6978"), gfx.GREEN) in found
+    assert "Signed in to wigle" in " ".join(text for text, fill in found if fill == gfx.GREEN)
+
+
+def test_hat_details_wrap_to_the_screen_in_the_colors_of_their_rows(tmp_path, app, monkeypatch, drawn):
+    render_screens.old_logs(tmp_path / "logs app")
+    app = make_app(tmp_path / "logs app", keys=KEYS)
+    app.open("Logs")
+    press(app, "DOWN", "ENTER")
+    assert isinstance(app.screen, screens.LogDetail)
+    found = []
+    for _ in range(12):
+        found += on_hat(app, monkeypatch)
+        press(app, "DOWN")
+    refused = " ".join(text for text, _, _, fill in found if fill == gfx.RED)
+    assert "WDGWars refused the file (400): bad header" in refused
+    assert "quartermaster_" in words(found) and "↕ scroll · K3 actions" in words(found)
+    app.push(screens.Tips())
+    assert "↕ scroll · K2 back" in words(on_hat(app, monkeypatch))
+    app.start_wardrive()
+    render_screens.flock(app)
+    app.push(recon_screens.DriveAlertDetail(app.drive.watch.alert_list()[0]))
+    found = on_hat(app, monkeypatch)
+    assert ("Kind: Flock camera", gfx.RED) in [(text, fill) for text, _, _, fill in found]
+    assert "↕ scroll · K3 actions" in words(found)
+    app.stop_wardrive()
+
+
+def heard_closer(app, monkeypatch, beacon=None):
+    """A camera heard twelve times in 24 seconds, each time a little stronger."""
+    app.start_recon()
+    r, now = app.recon, app.recon.clock()
+    for step in range(12):
+        r.observe("wifi", {"bssid": "B4:1E:52:3A:10:07", "ssid": "Flock-3A1007", "rssi": -74 + step * 2, "channel": 6,
+                           "frequency": 2437, "security": "WPA2", "band": "2.4"}, now=now - 24 + step * 2)
+    if beacon:
+        device = r.device
+        monkeypatch.setattr(r, "device", lambda *key: dict(device(*key), beacon=beacon))
+    return recon_screens.Finder("wifi", "B4:1E:52:3A:10:07")
+
+
+def test_the_hat_finder_shows_the_trend_the_peak_and_a_rough_distance(app, monkeypatch):
+    app.push(heard_closer(app, monkeypatch, beacon={"measured_power": -59}))
+    found = on_hat(app, monkeypatch)
+    shown = {text: fill for text, _, _, fill in found}
+    assert shown["WARMER"] == gfx.GREEN and shown["-52"] == gfx.GREEN and "peak -52 dBm" in shown
+    assert any(text.startswith("≈ ") and text.endswith(" (rough)") for text in shown)
+    assert "Flock-3A1007" in shown and "K2 back · K3 actions" in shown
+    monkeypatch.setattr(app.recon, "device", lambda *key: None)
+    assert "Device lost It has not been heard for a while." in words(on_hat(app, monkeypatch))
+
+
+def test_the_cardputer_finder_still_draws_what_it_drew_before(tmp_path, monkeypatch):
+    app = make_app(tmp_path / "cardputer")
+    assert app.square is None
+    app.push(heard_closer(app, monkeypatch, beacon={"measured_power": -59}))
+    texts = {}
+    put = gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        texts[text] = (xy, fill, anchor)
+        return put(canvas, xy, text, f, fill, anchor)
+    monkeypatch.setattr(gfx.Canvas, "put", record)
+    app.compose()
+    y = screens.TOP + 18
+    assert texts["WARMER"] == ((gfx.W - 10, y + 4), gfx.GREEN, "ra")
+    assert texts["peak -52 dBm"] == ((gfx.W - 10, y + 24), gfx.MUTED, "ra")
+    rough = "≈ %s (rough)" % gfx.human_distance(recon.distance_from_rssi(-52, -59))
+    assert texts[rough] == ((gfx.W - 10, y + 36), gfx.FAINT, "ra")
+
+
+def test_the_hat_summary_shows_every_number_and_where_the_log_goes(app, monkeypatch):
+    press(app, "ENTER", "ENTER", "ENTER")
+    assert isinstance(app.screen, screens.Summary)
+    app.screen.s.update(aircraft=23, files=3)
+    found = []
+    for _ in range(12):
+        found += on_hat(app, monkeypatch)
+        press(app, "DOWN")
+    text = words(found)
+    for label, value in app.screen.rows():
+        assert label in text and value.replace("  ", " ") in text.replace("  ", " "), (label, value)
+    assert app.screen.sentence(app)[0] in text and "OK menu · K3 actions" in text
+    press(app, *["UP"] * 12)
+    assert app.square.detail_line == 0
+
+
+@pytest.mark.parametrize("make", [screens.IgnoreList, recon_screens.MyAlerts, recon_screens.SkipList])
+def test_an_empty_list_on_a_hat_says_all_of_what_it_says_on_the_cardputer(app, monkeypatch, make):
+    app.cfg.update(ignore=[], drive_watch=[], drive_alert_skip=[])
+    app.push(make())
+    plain = gfx.Canvas()
+    app.screen.render(plain, app)
+    title, detail = plain.empty
+    assert "%s %s K2 back" % (title, detail) in words(on_hat(app, monkeypatch))
+
+
+def test_every_pi_setting_says_all_of_its_help_on_a_hat(app, drawn):
+    app.open("Settings")
+    for index, (key, _, _, help_text) in enumerate(app.screen.items):
+        if key is not None:
+            app.screen.index = index
+            assert help_text in screen_text(app, drawn).replace("\n", " "), key
+
+
+def test_the_hat_logs_tell_an_aircraft_log_from_a_wardrive_and_say_when_an_upload_was_refused(tmp_path, app,
+                                                                                              monkeypatch):
+    app = make_app(tmp_path / "logs app", keys=KEYS)
+    app.logs_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("quartermaster_20261118-110640.wigle.csv", "quartermaster_20261118-110640.aircraft.json.gz"):
+        (app.logs_dir / name).write_bytes(b"x" * 4096)
+    app.uploader.ledger.record("quartermaster_20261118-110640.wigle.csv", "wdgwars",
+                               uploads.Outcome(uploads.REJECTED, "WDGWars refused the file: bad header"), NOW)
+    app.open("Logs")
+    found = [(text, fill) for text, _, _, fill in on_hat(app, monkeypatch)]
+    assert ("refused", gfx.RED) in found and ("AIR", gfx.GOLD) not in found
+    press(app, "DOWN")
+    found = [(text, fill) for text, _, _, fill in on_hat(app, monkeypatch)]
+    assert ("AIR", gfx.GOLD) in found and ("waiting", gfx.AMBER) in found and ("refused", gfx.RED) not in found
+
+
+def test_up_scrolls_a_long_question_back_at_once_however_far_down_was_pressed(app, drawn):
+    app.confirm("Delete this log?", "The file is removed from this device. Sites that already have it keep their "
+                "copy. " * 6, "Delete", lambda: None, danger=True)
+    first = screen_text(app, drawn)
+    press(app, *["DOWN"] * 30)
+    bottom = screen_text(app, drawn)
+    press(app, "UP")
+    assert screen_text(app, drawn) not in (first, bottom)
+    press(app, *["UP"] * 30)
+    assert screen_text(app, drawn) == first
+
+
+def test_holding_the_stick_moves_on_but_a_held_key_never_opens_the_k3_choice(app):
+    app.keyboard.queue.extend([Key("DOWN"), Key("DOWN", repeat=True), Key("DOWN", repeat=True)])
+    press(app)
+    assert app.screen.index == 3 and isinstance(app.screen, screens.Home)
+    press(app, "TAB")
+    app.keyboard.queue.extend([Key("ENTER", repeat=True)])
+    press(app)
+    assert app.square.mode == "actions"

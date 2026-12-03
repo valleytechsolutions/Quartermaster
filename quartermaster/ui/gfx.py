@@ -190,6 +190,7 @@ class Canvas:
         self.image = Image.new("RGB", size, self.hue(BG))
         self.draw = ImageDraw.Draw(self.image) if self.plain else _ThemeDraw(self.image)
         self.selected_row = None
+        self.empty = None
 
     def hue(self, color):
         """The colour as this canvas draws it."""
@@ -287,10 +288,10 @@ class Canvas:
         self.rect((x0, y, x1, y + height), fill=SURFACE_2, radius=3)
         self.rect((x0, y + 2, x0 + 1, y + height - 2), fill=GOLD)
 
-    def pill(self, x, y, text, f, fg, bg, pad=4, height=None):
+    def pill(self, x, y, text, f, fg, bg, pad=4, height=None, radius=None):
         w = int(self.text_width(text, f)) + pad * 2
         h = height or (f.size + 4)
-        self.rect((x, y, x + w, y + h), fill=bg, radius=h // 2)
+        self.rect((x, y, x + w, y + h), fill=bg, radius=h // 2 if radius is None else radius)
         self.put((x + pad, y + h / 2), text, f, fg, "lm")
         return w
 

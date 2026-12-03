@@ -6,14 +6,13 @@ site accepts it or says it already has it. Anything else is kept and tried again
 later. Aircraft and mesh files go to WDGWars and Wardrift only.
 """
 
-import http.client
+import fnmatch
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import socket
-import ssl
 import threading
 import time
 import urllib.parse
@@ -35,6 +34,16 @@ DONE, DUPLICATE, REJECTED, AUTH, RETRY, NOTHING = "done", "duplicate", "rejected
 SETTLED = (DONE, DUPLICATE, REJECTED, NOTHING)
 BACKOFF = (60, 120, 300, 600, 900)
 IDLE_CHECK = 60
+_LOG_NAME = re.compile("|".join(fnmatch.translate(pattern) for pattern in (wigle.LOG_GLOB, adsb.FILE_GLOB,
+                                                                                mesh.FILE_GLOB)))
+
+
+def log_paths(folder):
+    """The wardrive logs, aircraft files and mesh files in a folder, by name, read with one look at the folder."""
+    folder = Path(folder)
+    with os.scandir(folder) as found:
+        names = sorted(entry.name for entry in found if _LOG_NAME.match(entry.name))
+    return [folder / name for name in names]
 
 
 class Outcome:
@@ -50,6 +59,8 @@ class Outcome:
 
 def _request(method, url, headers, parts=(), timeout=60, agent=USER_AGENT):
     """Send bytes and files in order as one body. Returns (status, first 64 KiB of the reply)."""
+    import http.client
+    import ssl
     target = urllib.parse.urlsplit(url)
     length = sum(len(part) if isinstance(part, bytes) else os.path.getsize(part) for part in parts)
     if target.scheme == "https":
@@ -125,6 +136,8 @@ def _refused(site, status, data):
 
 
 def _guarded(call):
+    import http.client
+    import ssl
     try:
         return call()
     except ssl.SSLCertVerificationError as exc:
@@ -136,8 +149,14 @@ def _guarded(call):
         return Outcome(RETRY, "No internet connection")
     except (TimeoutError, socket.timeout):
         return Outcome(RETRY, "No answer in time. Will try again")
+    except ssl.SSLError:
+        return Outcome(RETRY, "Secure connection failed. Will try again")
     except (http.client.HTTPException, OSError) as exc:
-        return Outcome(RETRY, "Connection problem: %s" % (getattr(exc, "strerror", None) or type(exc).__name__))
+        said = getattr(exc, "strerror", None)
+        if not said:
+            closed = isinstance(exc, ConnectionError)
+            said = "the site closed the connection" if closed else "the answer could not be read"
+        return Outcome(RETRY, "Connection problem: %s" % said)
 
 
 def _wigle_upload(path, accounts, base):
@@ -429,6 +448,7 @@ class Ledger:
         except (OSError, ValueError):
             data = {}
         self.data = data if isinstance(data, dict) else {}
+        self.unsaved = False
 
     def entry(self, name, service):
         with self.lock:
@@ -469,6 +489,13 @@ class Ledger:
             if self.data.pop(name, None) is not None:
                 self._save()
 
+    def save(self):
+        """Try again to save a list that could not be saved. True once it is on disk."""
+        with self.lock:
+            if self.unsaved:
+                self._save()
+            return not self.unsaved
+
     def _save(self):
         tmp = self.path.with_name("." + self.path.name)
         try:
@@ -476,8 +503,14 @@ class Ledger:
             with os.fdopen(fd, "w", encoding="utf-8") as out:
                 out.write(json.dumps(self.data, indent=1, sort_keys=True))
             os.replace(tmp, self.path)
+            self.unsaved = False
         except OSError:
-            pass
+            self.unsaved = True
+            faults.note("Saving the upload list")
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 class Uploader:
@@ -556,8 +589,7 @@ class Uploader:
         written is left out."""
         before = self.active()
         try:
-            files = sorted(list(self.logs_dir.glob(wigle.LOG_GLOB)) + list(self.logs_dir.glob(adsb.FILE_GLOB)) +
-                           list(self.logs_dir.glob(mesh.FILE_GLOB)))
+            files = log_paths(self.logs_dir)
         except OSError:
             return []
         active = {before, self.active()}
@@ -589,6 +621,8 @@ class Uploader:
                     waiting = [s for s in services if s in sites(path.name) and not self.ledger.settled(path.name, s)]
                     if not waiting:
                         continue
+                    if not self.ledger.save():
+                        return True
                     for service in waiting:
                         if self._stop.is_set():
                             return retry

@@ -212,9 +212,12 @@ def data_rows(path, limit=None):
 
 
 def prune_empty(directory):
-    """Delete logs that hold headers but no observations. Unreadable files are left alone."""
+    """Delete logs that hold headers but no observations, and cut the half row a power loss left at the end of a log.
+    Unreadable files are left alone."""
     removed = []
     for path in sorted(Path(directory).glob(LOG_GLOB)):
+        if not _ends_whole(path):
+            trim(path)
         if data_rows(path, limit=1) == 0:
             try:
                 path.unlink()
@@ -222,6 +225,14 @@ def prune_empty(directory):
             except OSError:
                 pass
     return removed
+
+
+def _ends_whole(path):
+    try:
+        with open(path, "rb") as log:
+            return log.seek(0, os.SEEK_END) == 0 or (log.seek(-1, os.SEEK_END), log.read(1))[1] == b"\n"
+    except OSError:
+        return True
 
 
 def fsync(fd):

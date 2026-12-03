@@ -757,6 +757,13 @@ def test_a_save_at_five_percent_that_fails_is_said_and_the_wardrive_goes_on(tmp_
     refused.drive.error = refused.drive.failed = "Cannot write the log: No space left on device"
     later(16)
     assert drained(refused, 5) == "Battery 5%. Cannot write the log: No space left on device"
+    full = make_app(tmp_path / "full", keys=KEYS)
+    press(full, "W")
+    assert drained(full, 4) == ""
+    full.drive.error = full.drive.failed = "Cannot write the aircraft log: No space left on device"
+    later(16)
+    assert drained(full, 4) == "Cannot write the aircraft log: No space left on device" and full.toast_color == RED
+    assert Canvas().text_width(full.toast_text, font("bold", 10)) <= W - 32
 
 
 def test_the_save_at_five_percent_comes_before_the_close_at_three(tmp_path, later):

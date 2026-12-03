@@ -10,7 +10,7 @@ import zlib
 
 import pytest
 
-from quartermaster import accounts, adsb, mesh, uploads, wigle
+from quartermaster import accounts, adsb, faults, mesh, uploads, wigle
 from tests.test_core import FIX, NOW
 
 KEYS = {"wigle_name": "AIDabcdef0123456789", "wigle_token": "0123456789abcdef", "wdgwars_key": "f" * 64,
@@ -453,3 +453,40 @@ def test_the_ledger_is_written_as_before_and_only_when_something_changed(tmp_pat
     os.utime(path, ns=(1, 1))
     ledger.reopen()
     assert path.stat().st_mtime_ns == 1 and uploads.Ledger(path).data == ledger.data
+
+
+def test_an_upload_list_that_cannot_be_saved_is_noted_and_holds_the_uploads_until_it_can(tmp_path, monkeypatch):
+    import errno
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    w = wigle.WigleWriter(logs / "quartermaster_20261118-110640.wigle.csv")
+    w.write("WIFI", {"mac": "AA:BB:CC:DD:EE:01", "name": "n"}, -60, FIX, NOW)
+    w.close()
+    w = wigle.WigleWriter(logs / "quartermaster_20261118-120640.wigle.csv")
+    w.write("WIFI", {"mac": "AA:BB:CC:DD:EE:02", "name": "m"}, -60, FIX, NOW)
+    w.close()
+    acc = tmp_path / "accounts.json"
+    accounts.save({"wdgwars_key": "f" * 64}, acc)
+    monkeypatch.setattr(faults, "path", tmp_path / "errors.log")
+    real = os.replace
+    full = [True]
+
+    def replace(src, dst):
+        if full[0] and str(dst).endswith("uploads.json"):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(src, dst)
+    monkeypatch.setattr(uploads.os, "replace", replace)
+    sends = []
+
+    def sender(service, path, *args, **kwargs):
+        sends.append(path.name)
+        return uploads.Outcome(uploads.DONE, "ok")
+    up = uploads.Uploader(tmp_path, {}, accounts_path=acc, sender=sender)
+    assert up.run_pass() is True and len(sends) == 1
+    assert not (tmp_path / "uploads.json").exists() and not (tmp_path / ".uploads.json").exists()
+    assert "Saving the upload list" in (tmp_path / "errors.log").read_text()
+    assert up.run_pass() is True and len(sends) == 1
+    full[0] = False
+    assert up.run_pass() is False and len(sends) == 2
+    again = uploads.Uploader(tmp_path, {}, accounts_path=acc, sender=sender)
+    assert again.run_pass() is False and len(sends) == 2

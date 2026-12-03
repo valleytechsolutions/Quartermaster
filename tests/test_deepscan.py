@@ -13,6 +13,7 @@ from quartermaster.wifi import parse_iw_scan
 from tests.fakes import Clock, Fleet, Gps, NoBle, networks
 from tests.test_core import FIX, NOW
 from tests.test_radiod import radiod
+from tests.test_recon import remote_id_beacon, remote_id_nan
 
 FLOCK = "70:C9:4E:12:34:56"
 AP = "AC:84:C6:00:00:01"
@@ -504,6 +505,87 @@ def test_an_evil_twin_from_the_same_maker_never_fires_and_from_another_does():
     assert not drive_watch.same_vendor("00:11:22:00:00:01", "00:11:23:00:00:01")
 
 
+def test_an_evil_twin_is_found_among_more_named_networks_than_one_sweep_used_to_keep():
+    import tracemalloc
+    twin = [{"bssid": "00:11:22:00:00:01", "ssid": "Harbor", "security": "OPEN"},
+            {"bssid": "AC:84:C6:00:00:02", "ssid": "Harbor", "security": "WPA2"}]
+    crowd = [{"bssid": "AC:84:C6:01:%02X:%02X" % (i >> 8, i & 255), "ssid": "Network %03d" % i, "security": "WPA2"}
+             for i in range(400)]
+    found = SsidConflicts()
+    out = []
+    for second in range(4):
+        out += found.observe(twin + crowd, float(second))
+    assert ("Harbor", "00:11:22:00:00:01", "AC:84:C6:00:00:02") in out
+    tracemalloc.start()
+    full = SsidConflicts()
+    full.observe([dict(net, bssid="AC:84:C6:02:%02X:%02X" % (i >> 8, i & 255)) for i, net in
+                  enumerate(crowd * 6)], 0.0)
+    held = tracemalloc.get_traced_memory()[0]
+    tracemalloc.stop()
+    assert len(full.aps) == SsidConflicts.LIMIT and held < 1.6 * 2 ** 20
+
+
+PADDING = ie(221, b"\x00\x50\xf2\x02" + bytes(240)) * 2
+
+
+def test_a_drone_s_remote_id_in_a_beacon_or_a_nan_frame_goes_on_whole_as_a_drone():
+    worker = monitor.Worker()
+    for at, oui in enumerate((b"\xfa\x0b\xbc", b"\x90\x3a\xe6")):
+        frame = remote_id_beacon(oui, "60601f00001%d" % at, PADDING)
+        assert monitor.FRAME_BYTES < len(frame) <= monitor.DRONE_BYTES == recon.MAX_WIFI_BYTES
+        events = [e[1] for e in worker.feed(on_air(frame), float(at)) if e[0] == "frame"]
+        assert [(e["rule"], e["address"], e["frame"]) for e in events] == [("drone", "60:60:1F:00:00:1%d" % at, frame)]
+        result = recon.classify_wifi(events[0]["address"], frame=events[0]["frame"])
+        assert result["category"] == "drone" and result["remote_id"]["id"] == "1581F5FKD229N00A"
+    events = [e[1] for e in worker.feed(on_air(remote_id_nan()), 5.0)]
+    assert [(e["rule"], e["address"]) for e in events] == [("drone", "60:60:1F:00:00:02")]
+    assert recon.classify_wifi(events[0]["address"], frame=events[0]["frame"])["category"] == "drone"
+    other = header(0xd0, "FF:FF:FF:FF:FF:FF", "60:60:1F:00:00:03", AP) + bytes((4, 9, 0x50, 0x6f, 0x9a, 0x12, 0))
+    assert worker.feed(on_air(other), 6.0) == []
+    plain = [e for e in worker.feed(on_air(beacon(extra=wps() + PADDING)), 7.0) if e[0] == "frame"]
+    assert plain == [] and monitor.parse_beacon(remote_id_beacon(b"\xfa\x0b\xbc"), -50, 2437) == \
+        monitor.read_beacon(remote_id_beacon(b"\xfa\x0b\xbc"), -50, 2437)[0]
+
+
+def test_drive_alerts_hear_a_drone_from_deep_scan_with_its_remote_id(tmp_path):
+    from types import SimpleNamespace
+    from quartermaster.ui import recon_screens
+    w, clock = watch(tmp_path, drive_alert_types=["drone"])
+    events = monitor.Worker().feed(on_air(remote_id_beacon(b"\x90\x3a\xe6")), 0.0)
+    w.offer_frames([e[1] for e in events if e[0] == "frame"])
+    assert len(w.urgent) == 1
+    w.drain()
+    w.offer_wifi([{"bssid": "60:60:1F:00:00:01", "ssid": "DJI-1A", "rssi": -60, "channel": 6, "frequency": 2437,
+                   "security": "WPA2", "band": "2.4"}])
+    w.drain()
+    shown = w.alert_list()
+    assert [(a["category"], a["confidence"], a["source"]) for a in shown] == [("drone", recon.STRONG, "monitor")]
+    assert shown[0]["remote_id"]["id"] == "1581F5FKD229N00A"
+    labels = [row[0] for row in recon_screens.DriveAlertDetail(shown[0]).rows(SimpleNamespace(gps=Gps(FIX)))]
+    assert labels.index("Drone ID") < labels.index("Aircraft") < len(labels) - 1
+    w.stop()
+    import json
+    rows = [json.loads(line) for line in w.log_path.read_text().splitlines()]
+    assert len(rows) == 1 and rows[0]["remote_id"]["has_location"]
+
+
+def test_recon_hears_a_drone_through_deep_scan_and_counts_it_as_no_flock(tmp_path):
+    from quartermaster.recon_engine import Recon
+    from tests.fakes import NoBle, QuietFleet, Silent
+    client = FakeClient()
+    r = Recon({"deep_scan": True}, Gps(FIX), root=tmp_path, adapters=[ALFA, AC1200, BUILTIN], ble=NoBle(),
+              fleet=QuietFleet, clock=lambda: NOW, deep=deep_with(client), sound=Silent())
+    r.start()
+    try:
+        client.send(on_air(remote_id_beacon(b"\xfa\x0b\xbc", extra=PADDING)), on_air(remote_id_nan()))
+        drones = [("wifi", "60:60:1F:00:00:01"), ("wifi", "60:60:1F:00:00:02")]
+        assert wait(lambda: all(r.devices.get(key, {}).get("category") == "drone" for key in drones))
+        assert [r.devices[key]["remote_id"]["id"] for key in drones] == ["1581F5FKD229N00A"] * 2
+        assert len(r.alerts) == 2 and r.deep.counts["flock"] == 0
+    finally:
+        r.stop()
+
+
 class Player:
     def __init__(self):
         self.calls = []
@@ -547,6 +629,27 @@ def test_a_beacon_clash_is_only_evidence_for_a_twin(tmp_path):
     assert len(alerts) == 1 and alerts[0]["category"] == "eviltwin"
     assert "channels 6 and 11" in alerts[0]["evidence"]
     w.stop()
+
+
+def test_the_reader_keeps_only_the_last_few_seconds_of_access_points():
+    worker = monitor.Worker()
+    now = 0.0
+    for i in range(6000):
+        now += 0.01
+        bssid = "AC:84:C6:%02X:%02X:%02X" % (i >> 16, (i >> 8) & 255, i & 255)
+        worker.feed(on_air(beacon(bssid=bssid, channel=6)), now)
+        worker.feed(on_air(beacon(bssid=bssid, channel=11), 2462), now)
+        worker.tick(now)
+    assert len(worker.parsed) <= 310 and len(worker.beacons) <= 610 and len(worker.clashed) <= 3110
+    later = now + monitor.CLASH_QUIET + 1
+    worker.tick(later)
+    assert worker.parsed == {} and worker.beacons == {} and worker.clashed == {}
+    old = "AC:84:C6:00:17:6F"
+    worker.feed(on_air(beacon(bssid=old, channel=6)), later)
+    clash = worker.feed(on_air(beacon(bssid=old, channel=11), 2462), later + 2.5)
+    assert clash and clash[0][0] == "clash"
+    worker.tick(later + 4)
+    assert worker.feed(on_air(beacon(bssid=old, channel=6)), later + 5) == []
 
 
 def frame_event(frame, address=FLOCK, rssi=-60, hopping=False, rule="probe"):

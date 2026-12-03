@@ -143,8 +143,11 @@ def test_the_image_script_is_strict_cleans_up_and_keeps_imager_customisation_wor
         assert unit in re.search(r"^units=\(([^)]*)\)", script, re.M).group(1)
     groups = re.search(r"^groups_wanted=\(([^)]*)\)", script, re.M).group(1).split()
     postinst = (ROOT / "packaging" / "postinst").read_text()
-    postinst_groups = re.search(r"for grp in ([^;]*); do", postinst).group(1).split()
-    assert set(postinst_groups) <= set(groups) and "quartermaster-usbreset" not in groups
+    cardputer, pi = (found.split() for found in re.findall(r'^ *wanted="([^"]*)"$', postinst, re.M))
+    assert 'if [ -d /usr/lib/quartermaster/app ]; then\n    wanted="%s"' % " ".join(pi) in postinst
+    assert set(pi) == set(groups) and "quartermaster-usbreset" not in groups
+    assert not {"video", "render", "i2c"} & set(groups) and {"video", "i2c"} <= set(cardputer)
+    assert "for group in input gpio spi dialout netdev bluetooth quartermaster-radio; do" in script
     for forbidden in ("chpasswd", "passwd -d", "boot/firmware/ssh", "PermitRootLogin", "sudoers", "ssh-keygen -A",
                       "cloud-init clean", "systemctl mask", "cloud-init.disabled"):
         assert forbidden not in script, forbidden
@@ -1503,7 +1506,8 @@ def test_after_address_and_pin_the_first_k2_goes_back_to_the_code_as_the_diy_gui
     monkeypatch.setattr(Display, "width", 240, raising=False)
     monkeypatch.setattr(Display, "height", 240, raising=False)
     app = make_app(tmp_path)
-    press(app, "K", "ENTER")
+    app.open("Keys")
+    press(app, "ENTER")
     setup = app.screen
     assert isinstance(setup, screens.PhoneSetup) and setup.server is not None
     press(app, "TAB")
