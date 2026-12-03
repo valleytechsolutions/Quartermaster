@@ -16,17 +16,21 @@ import threading
 import time
 import urllib.parse
 
-from PIL import Image
+from PIL import IcoImagePlugin, Image, WebPImagePlugin
 
 from . import faults, uploads
 
 HOMES = {"wigle": "https://wigle.net/", "wdgwars": "https://wdgwars.pl/", "wardrift": "https://wardrift.net/"}
 SHIPPED = Path(__file__).resolve().parent / "assets" / "logos"
 KINDS = (".png", ".jpg", ".webp", ".gif", ".ico")
-FORMATS = ("PNG", "JPEG", "GIF", "ICO", "WEBP", "BMP")
+# Pillow knows the first four kinds from the start. The other two are loaded here, by name, so that the first
+# picture does not load every kind Pillow has while a frame waits.
+FORMATS = ("PNG", "JPEG", "GIF", "BMP", IcoImagePlugin.IcoImageFile.format, WebPImagePlugin.WebPImageFile.format)
 SIDE = 96
 MAX_BYTES = 2 * 1024 * 1024
 MAX_PIXELS = 2048 * 2048
+# An icon file is unpacked as soon as it is opened, so Pillow itself has to turn away a frame that is far too large.
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 SMALLEST = 12
 WIDEST = 3
 KEEP = 14 * 86400
@@ -37,6 +41,22 @@ SAFE = ("https://",)
 ACCEPT = "image/webp,image/png,image/*,text/html,application/json;q=0.9,*/*;q=0.8"
 LINK = re.compile(r"<link\b[^>]*>", re.I)
 PICTURE = re.compile(r"<img\b[^>]*>", re.I)
+SIZE = re.compile(r"\b(\d{1,5})x\d")
+# A picture counts as one that can be seen when this share of it is darker than this on white.
+SEEN_SHARE, SEEN_BELOW = 0.02, 230
+
+
+def _tags(kind, html):
+    """The tags of one kind in the start of a page. Only up to the last tag that ends: a page cut inside a tag
+    would be searched again from every tag before it."""
+    cut = html[:200000]
+    return kind.findall(cut[:cut.rfind(">") + 1])
+
+
+def _size(text):
+    """The first number of a sizes value such as 192x192, or 0."""
+    found = SIZE.search(text)
+    return int(found.group(1)) if found else 0
 
 
 def _attr(tag, name):
@@ -52,7 +72,7 @@ def _safe(links):
 def _join(base, address):
     """The full address of a link on a page, or "" for one that is not an address."""
     try:
-        return urllib.parse.urljoin(base, address)
+        return urllib.parse.quote(urllib.parse.urljoin(base, address), safe="%/:=&?~#+!$,;'@()*[]")
     except ValueError:
         return ""
 
@@ -71,23 +91,19 @@ def _drawing(address, kind=""):
 def icon_links(html, base):
     """The icons a home page names, best first: large touch icons, then any icon, then /favicon.ico."""
     found = []
-    for tag in LINK.findall(html[:200000]):
+    for tag in _tags(LINK, html):
         rel = _attr(tag, "rel").lower()
         href = _join(base, _attr(tag, "href")) if _attr(tag, "href") else ""
         if not href or "icon" not in rel or "mask" in rel or _drawing(href, _attr(tag, "type")):
             continue
-        size = 0
-        m = re.search(r"(\d+)x\d+", _attr(tag, "sizes"))
-        if m:
-            size = int(m.group(1))
-        found.append(((2 if "apple-touch" in rel else 1, size), href))
+        found.append(((2 if "apple-touch" in rel else 1, _size(_attr(tag, "sizes"))), href))
     links = [url for _, url in sorted(found, key=lambda f: f[0], reverse=True)]
     links.append(_join(base, "/favicon.ico"))
     return _safe(links)
 
 
 def manifest_link(html, base):
-    for tag in LINK.findall(html[:200000]):
+    for tag in _tags(LINK, html):
         if _attr(tag, "rel").lower() == "manifest" and _attr(tag, "href"):
             return _join(base, _attr(tag, "href"))
     return ""
@@ -106,8 +122,7 @@ def manifest_icons(text, base):
         src = _join(base, icon["src"].strip())
         if "monochrome" in str(icon.get("purpose", "")) or _drawing(src, str(icon.get("type", ""))):
             continue
-        m = re.search(r"(\d+)x\d+", str(icon.get("sizes", "")))
-        found.append((int(m.group(1)) if m else 0, src))
+        found.append((_size(str(icon.get("sizes", ""))), src))
     return _safe([url for _, url in sorted(found, key=lambda f: f[0], reverse=True)])
 
 
@@ -116,7 +131,7 @@ def page_logos(html, base):
     tried, for a site that names no icon a screen can show."""
     home = _path(base).netloc
     found = []
-    for tag in PICTURE.findall(html[:200000]):
+    for tag in _tags(PICTURE, html):
         url = _join(base, _attr(tag, "src"))
         parts = _path(url)
         if parts.netloc == home and "logo" in parts.path.lower() and not _drawing(url):
@@ -131,7 +146,8 @@ def candidates(page, root, get):
     manifest = manifest_link(page, root)
     if manifest and _safe([manifest]):
         try:
-            listed = manifest_icons(get(manifest).decode("utf-8", "replace"), manifest)
+            data = get(manifest)
+            listed = manifest_icons(data.decode("utf-8", "replace"), getattr(data, "address", "") or manifest)
         except Exception:
             listed = []
         links = _safe(listed[:1] + links + listed[1:])
@@ -144,7 +160,7 @@ def decode(data):
     if not data or len(data) > MAX_BYTES:
         return None
     try:
-        Image.init()
+        Image.preinit()
         with Image.open(io.BytesIO(data), formats=[name for name in FORMATS if name in Image.OPEN]) as source:
             short, long = sorted(source.size)
             if source.width * source.height > MAX_PIXELS or short < SMALLEST or long > WIDEST * short:
@@ -153,23 +169,45 @@ def decode(data):
     except Exception:
         return None
     picture.thumbnail((SIDE, SIDE), Image.Resampling.LANCZOS)
-    return picture
+    return picture if _shows(picture) else None
+
+
+def _shows(picture):
+    """Whether a picture can be seen on the white plate the screens put it on. A clear one, or a white mark on a
+    clear ground, would show as an empty square."""
+    on_white = Image.alpha_composite(Image.new("RGBA", picture.size, "white"), picture).convert("L")
+    return sum(on_white.histogram()[:SEEN_BELOW]) >= SEEN_SHARE * picture.width * picture.height
+
+
+class Read(bytes):
+    """What an address answered, with the address it came from in the end."""
+    address = ""
 
 
 def get(url):
     """One page or picture, asked as a browser (some sites turn other callers away) and following redirects (a
-    favicon often moves to another address). Nothing unless it ends on a secure address with a plain answer."""
+    favicon often moves to another address), but never to an address that is not secure. Nothing unless it ends
+    with a plain answer."""
     import urllib.request
+
+    class Secure(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, ask, answer, code, message, headers, address):
+            return super().redirect_request(ask, answer, code, message, headers, address) if _safe([address]) else None
+
     ask = urllib.request.Request(url, headers={"User-Agent": uploads.BROWSER_AGENT, "Accept": ACCEPT})
-    with urllib.request.urlopen(ask, timeout=TIMEOUT) as answer:
+    with urllib.request.build_opener(Secure).open(ask, timeout=TIMEOUT) as answer:
         if answer.status != 200 or not _safe([answer.geturl()]):
             return b""
-        return answer.read(MAX_BYTES + 1)
+        data = Read(answer.read(MAX_BYTES + 1))
+        data.address = answer.geturl()
+        return data
 
 
 class Logos:
-    """A picture per site. picture() answers at once from what is on the device. want() reads the missing ones in
-    the background and calls on_change when a new picture is ready. folder None never reads a site."""
+    """A picture per site. picture() answers at once from what is on the device. want() reads the missing ones of
+    the sites it is given in the background and calls on_change when a new picture is ready. folder None never
+    reads a site. go() says whether a site may be asked now: once it says no, a read that is on its way asks
+    nothing more."""
 
     def __init__(self, folder=None, homes=None, get=get, clock=time.time, mono=time.monotonic, shipped=SHIPPED):
         self.folder = Path(folder) if folder else None
@@ -177,9 +215,10 @@ class Logos:
         self.homes = dict(HOMES, **(homes or {}))
         self.get, self.clock, self.mono = get, clock, mono
         self.on_change = lambda: None
+        self.go = lambda: True
         self._lock = threading.Lock()
         self._pictures, self._failed = {}, {}
-        self._busy = False
+        self._busy, self._later = False, set()
 
     def _shipped(self, service):
         for kind in KINDS if self.shipped else ():
@@ -207,12 +246,12 @@ class Logos:
         with self._lock:
             return self._pictures.setdefault(service, picture)
 
-    def missing(self):
+    def missing(self, sites=None):
         """The sites whose logo should be read now: none shipped, none kept or the kept one old, and no failed try
-        in the last hour."""
+        in the last hour. Of these sites only, when some are given."""
         wanted = []
         for service in self.homes if self.folder else ():
-            if self._shipped(service) is not None:
+            if sites is not None and service not in sites or self._shipped(service) is not None:
                 continue
             if self.mono() - self._failed.get(service, -RETRY) < RETRY:
                 continue
@@ -220,16 +259,19 @@ class Logos:
                 age = self.clock() - self._kept(service).stat().st_mtime
             except OSError:
                 age = None
-            if age is None or not 0 <= age < KEEP:
+            if age is None or not 0 <= age < KEEP or self._pictures.get(service, True) is None:
                 wanted.append(service)
         return wanted
 
-    def want(self):
-        """Read the missing logos on one background thread. Returns the sites it reads."""
+    def want(self, sites=None):
+        """Read the missing logos on one background thread: of these sites, or of every site. Returns the sites it
+        reads now. While a read is on its way nothing new starts, and these sites are looked at when it ends."""
+        sites = set(self.homes if sites is None else sites)
         with self._lock:
             if self._busy:
+                self._later |= sites
                 return []
-            wanted = self.missing()
+            wanted = self.missing(sites)
             if not wanted:
                 return []
             self._busy = True
@@ -245,6 +287,8 @@ class Logos:
                 except Exception:
                     faults.note("Logo of %s" % service)
                     picture = None
+                if picture is None and not self.go():
+                    break
                 if picture is None or not self._keep(service, picture):
                     self._failed[service] = self.mono()
                     continue
@@ -254,19 +298,27 @@ class Logos:
         finally:
             with self._lock:
                 self._busy = False
+                later, self._later = self._later, set()
         if changed:
             self.on_change()
+        if later and self.go():
+            self.want(later)
+
+    def _ask(self, url):
+        return self.get(url) if self.go() else b""
 
     def find(self, service):
         """The first picture among the places a site's logo may be, or None."""
         root = self.homes[service]
         try:
-            page = self.get(root).decode("utf-8", "replace")
+            data = self._ask(root)
+            root = getattr(data, "address", "") or root
+            page = data.decode("utf-8", "replace")
         except Exception:
             page = ""
-        for url in candidates(page, root, self.get):
+        for url in candidates(page, root, self._ask):
             try:
-                picture = decode(self.get(url))
+                picture = decode(self._ask(url))
             except Exception:
                 picture = None
             if picture is not None:
@@ -275,11 +327,18 @@ class Logos:
 
     def _keep(self, service, picture):
         path = self._kept(service)
+        tmp = path.with_name("." + path.name)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name("." + path.name)
-            picture.save(tmp, "PNG")
+            with open(tmp, "wb") as out:
+                picture.save(out, "PNG")
+                out.flush()
+                os.fsync(out.fileno())
             os.replace(tmp, path)
         except OSError:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
             return False
         return True

@@ -120,7 +120,7 @@ See [Drive Alerts and Recon](alerts.md).
 | Setting | What it does |
 | --- | --- |
 | Check for updates | Asks the AppStore and GitHub for a newer version. Nothing is downloaded. See [Install and update](install.md). |
-| Keys | Your WiGLE, WDGWars and Wardrift keys, and the setup page for a phone or PC. The line shows how many of the 3 sites have a key. The keys send your logs and read your [stats](stats.md). See [Uploads](uploads.md). Before 1.4.15, Keys was a tile on the menu. |
+| Keys | Your WiGLE, WDGWars and Wardrift keys, and the setup page for a phone or PC. The line shows how many of the 3 sites have a key. The keys send your logs. The WiGLE and WDGWars keys also read your [stats](stats.md); for Wardrift stats you sign in on the Stats page. See [Uploads](uploads.md). Before 1.4.16, Keys was a tile on the menu. |
 | About | The last line of Settings. It shows the version, who made Quartermaster, its license and the thanks. **T** on that screen opens the tips. Before 1.4.0, About was a tile on the menu. |
 
 ## Themes

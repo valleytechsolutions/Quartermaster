@@ -40,8 +40,10 @@ TIMEOUT = 20
 LOST_AFTER = 4 * TIMEOUT + 10
 HISTORY_DAYS = 400
 WEEK = 7 * 86400
-MAX_REPLY = 8 * 1024 * 1024
+MAX_REPLY = 2 * 1024 * 1024
 LARGEST = 10 ** 15
+# A time stamp before the year 2000 is some other number: no wardriving site is that old.
+EARLIEST = 946684800
 
 OK, NO_KEY, SIGN_IN, AUTH, BUSY, OFFLINE, ERROR = "ok", "nokey", "signin", "auth", "busy", "offline", "error"
 STATES = (OK, NO_KEY, SIGN_IN, AUTH, BUSY, OFFLINE, ERROR)
@@ -68,6 +70,10 @@ class Answer:
         return "Answer(%r, %r)" % (self.state, self.detail)
 
 
+def _digits(text):
+    return text.isascii() and text.isdigit()
+
+
 def _number(value):
     if isinstance(value, bool):
         return None
@@ -76,7 +82,7 @@ def _number(value):
     elif isinstance(value, str):
         text = value.strip()
         digits = text[1:] if text.startswith("-") else text
-        value = int(text) if digits.isascii() and digits.isdigit() and len(digits) < 19 else None
+        value = int(text) if _digits(digits) and len(digits) < 19 else None
     return value if isinstance(value, int) and abs(value) < LARGEST else None
 
 
@@ -84,6 +90,15 @@ def _first(data, *names):
     for name in names:
         value = _number(data.get(name)) if isinstance(data, dict) else None
         if value is not None:
+            return value
+    return None
+
+
+def _place(data, *names):
+    """A rank, or None for no place yet: sites send 0 for that."""
+    for name in names:
+        value = _first(data, name)
+        if value is not None and value > 0:
             return value
     return None
 
@@ -103,16 +118,21 @@ def _date(when):
 
 
 def _day(value):
-    """'2019-05-04 ...' or a time stamp, as 2019-05-04."""
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < value < 1e14:
-        return _date(value / 1000 if value > 1e11 else value)
+    """'2019-05-04 ...', a time stamp, or the name WiGLE gives an upload (20190504-00012), as 2019-05-04."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        when = value / 1000 if 1e11 < value < 1e14 else value
+        return _date(when) if EARLIEST <= when <= 1e11 else ""
     text = _text(value, 64)
-    return text[:10] if len(text) >= 10 and text[4] == "-" and text[7] == "-" and text[:4].isdigit() else ""
+    if len(text) >= 9 and text[8] == "-" and _digits(text[:8]):
+        text = "%s-%s-%s" % (text[:4], text[4:6], text[6:8])
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-" and _digits(text[:4] + text[5:7] + text[8:10]):
+        return text[:10]
+    return ""
 
 
 def _when(value):
     """A saved time, or 0 for anything that is not one."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         return 0
     return value if 0 < value < 1e11 else 0
 
@@ -144,10 +164,10 @@ def read_wigle(data):
         "locations": _first(stats, "totalWiFiLocations"),
         "month": _first(stats, "eventMonthCount"),
         "last_month": _first(stats, "eventPrevMonthCount"),
-        "rank": _first(both, "rank"),
-        "month_rank": _first(both, "monthRank"),
-        "prev_rank": _first(both, "prevRank"),
-        "prev_month_rank": _first(both, "prevMonthRank"),
+        "rank": _place(both, "rank"),
+        "month_rank": _place(both, "monthRank"),
+        "prev_rank": _place(both, "prevRank"),
+        "prev_month_rank": _place(both, "prevMonthRank"),
         "first": _day(stats.get("first")),
         "last": _day(stats.get("last")),
     })
@@ -157,7 +177,7 @@ def _gang(value):
     if isinstance(value, dict):
         name = _text(value.get("name") or value.get("tag"))
         tag = _text(value.get("tag"), 8)
-        return "%s [%s]" % (name, tag) if name and tag and tag != name else name
+        return "%s [%s]" % (name[:37 - len(tag)].strip(), tag) if name and tag and tag != name else name
     return _text(value)
 
 
@@ -180,7 +200,7 @@ def read_wdgwars(data):
         "total": total, "wifi": wifi, "ble": ble, "aircraft": aircraft, "mesh": mesh,
         "badges": len(badges) if isinstance(badges, list) else _number(badges),
         "gang": _gang(both.get("gang") or both.get("team")),
-        "rank": _first(both, "rank", "position", "global_rank"),
+        "rank": _place(both, "rank", "position", "global_rank"),
         "level": _first(both, "level"),
         "new_used": used, "new_cap": cap,
         "since": _day(both.get("created_at") or both.get("joined") or both.get("member_since")),
@@ -251,12 +271,15 @@ def _request(method, url, headers, body=None, timeout=TIMEOUT, agent=uploads.USE
         if body is not None:
             conn.send(body)
         response = conn.getresponse()
-        return response.status, response.read(MAX_REPLY)
+        return response.status, response.read(MAX_REPLY + 1)
     finally:
         conn.close()
 
 
 def _decode(reply):
+    """The answer as data, or None for one that is not JSON or is larger than any dashboard: that one was cut."""
+    if len(reply) > MAX_REPLY:
+        return None
     try:
         return json.loads(reply.decode("utf-8", "replace"))
     except (ValueError, RecursionError):
@@ -397,8 +420,11 @@ class Stats:
         self.logos = logos if logos is not None else sitelogos.Logos(self.path.parent / "logos" if self.path else None)
         self.on_change = lambda: None
         self.logos.on_change = lambda: self.on_change()
+        self.open, self._reached = False, set()
+        self.logos.go = lambda: self.open
         self._lock = threading.Lock()
-        self._asks, self._asked, self._next = {}, {}, {}
+        self._asks, self._asked, self._next, self._quiet = {}, {}, {}, {}
+        self._owed = set()
         self._signing = None
         self.data = self._load()
 
@@ -432,18 +458,35 @@ class Stats:
         return data
 
     def _save(self):
+        """Write the file. False when it could not be written: the file is then as it was before."""
         if self.path is None:
-            return
+            return True
+        tmp = self.path.with_name("." + self.path.name)
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            tmp = self.path.with_name("." + self.path.name)
             fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as out:
                 json.dump(self.data, out, indent=1)
                 out.write("\n")
             os.replace(tmp, self.path)
+            return True
         except OSError:
             faults.note("Saving the stats")
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+
+    def _erase(self):
+        """Remove the file, for a sign-out on storage that takes no new file. The numbers of the other sites stay
+        in memory and are written again with the next answer."""
+        try:
+            self.path.unlink(missing_ok=True)
+            return True
+        except OSError:
+            faults.note("Erasing the stats")
+            return False
 
     def signed_in(self):
         """The Wardrift user the kept session is for, or ""."""
@@ -458,7 +501,15 @@ class Stats:
             return self.data["wardrift_session"].get("username", "")
 
     def signing(self):
-        return self._signing is not None and self.mono() - self._signing < LOST_AFTER
+        started = self._signing
+        return started is not None and self.mono() - started < LOST_AFTER
+
+    def kept(self):
+        """Whether anything of a Wardrift account is on this device: a sign-in, the name of one that ended, or
+        numbers."""
+        with self._lock:
+            return bool(self.data["wardrift_session"] or self.data["services"].get("wardrift")
+                        or self.data["history"].get("wardrift"))
 
     def ready(self, service, accounts):
         """A key to ask with: the upload key, or for Wardrift a sign-in."""
@@ -485,9 +536,10 @@ class Stats:
             entry = self.data["services"].get(service) or {}
             session = self.data["wardrift_session"]
             asked, after = self._asked.get(service), self._next.get(service, 0)
-        if entry.get("key", "") != mark(service, accounts, session):
+            owed, quiet = service in self._owed, self._quiet.get(service, 0)
+        if owed or entry.get("key", "") != mark(service, accounts, session):
             return asked is None or mono - asked >= MIN_GAP
-        if 0 < entry.get("wait_until", 0) - now <= LONGEST_WAIT:
+        if mono < quiet or 0 < entry.get("wait_until", 0) - now <= LONGEST_WAIT:
             return False
         if manual:
             return asked is None or mono - asked >= MIN_GAP
@@ -500,10 +552,27 @@ class Stats:
         now, mono = self.clock(), self.mono()
         with self._lock:
             entry = self.data["services"].get(service) or {}
-            asked = self._asked.get(service)
+            asked, quiet = self._asked.get(service), self._quiet.get(service, 0)
         site = entry.get("wait_until", 0) - now
         gap = MIN_GAP - (mono - asked) if asked is not None else 0
-        return max(0, site if 0 < site <= LONGEST_WAIT else 0, gap)
+        return max(0, site if 0 < site <= LONGEST_WAIT else 0, quiet - mono, gap)
+
+    def opened(self):
+        """A Stats screen is showing. Only from here on, until close(), is anything read by itself."""
+        if not self.open:
+            self.open = True
+            self._logos()
+
+    def _logos(self):
+        """Read the logo of each site that has answered in this run. A site that was never asked is never read."""
+        with self._lock:
+            reached = set(self._reached)
+        if reached:
+            self.logos.want(reached)
+
+    def close(self):
+        """The Stats screens are closed. An answer that is on its way is still kept, and nothing new is asked."""
+        self.open = False
 
     def refresh(self, accounts, manual=False, services=SERVICES):
         """Ask every site that is due, each on its own thread. Returns the sites asked."""
@@ -514,6 +583,8 @@ class Stats:
                 continue
             token = object()
             with self._lock:
+                if service in self._asks:
+                    continue
                 session = dict(self.data["wardrift_session"])
                 self._asks[service] = (token, self.mono(), mark(service, accounts, session))
                 self._asked[service] = self.mono()
@@ -555,7 +626,9 @@ class Stats:
             if held is not None and key is None:
                 key = held[2]
             self._asks.pop(service, None)
+            self._owed.discard(service)
             self._next[service] = mono + (answer.wait or (EVERY[service] if answer.reached else RETRY))
+            self._quiet[service] = mono + answer.wait
             entry = dict(self.data["services"].get(service) or {})
             entry.update(state=answer.state, detail=answer.detail, checked=now,
                          wait_until=now + answer.wait if answer.wait else 0)
@@ -569,9 +642,11 @@ class Stats:
                 self._grow(service, entry["numbers"].get(HEADLINE[service]), now)
             elif answer.state == SIGN_IN:
                 self.data["wardrift_session"] = {"username": self.data["wardrift_session"].get("username", "")}
+            if answer.reached:
+                self._reached.add(service)
             self._save()
-        if answer.reached:
-            self.logos.want()
+        if answer.reached and self.open:
+            self._logos()
         self.on_change()
         return True
 
@@ -602,7 +677,7 @@ class Stats:
                 answer, session = Answer(ERROR, "The sign-in could not be finished"), None
             self._signing = None
             try:
-                if session:
+                if session and self.open:
                     self.refresh({}, manual=True, services=("wardrift",))
                 self.on_change()
                 done(answer)
@@ -611,7 +686,8 @@ class Stats:
         threading.Thread(target=work, daemon=True, name="stats-signin").start()
 
     def _keep(self, session):
-        """Keep a new Wardrift session. The numbers of another account go, and a wait the site asked for ends."""
+        """Keep a new Wardrift session. The numbers of another account go, a wait the site asked for ends, and the
+        next look asks for the numbers whatever their age."""
         with self._lock:
             entry = self.data["services"].get("wardrift")
             if entry and entry.get("owner", "") != mark("wardrift", {}, session):
@@ -622,17 +698,24 @@ class Stats:
             self.data["wardrift_session"] = session
             self._asks.pop("wardrift", None)
             self._asked.pop("wardrift", None)
+            self._quiet.pop("wardrift", None)
+            self._owed.add("wardrift")
             self._save()
 
     def sign_out(self):
+        """Erase the Wardrift sign-in, name, numbers and history. False when they are gone from this run but could
+        not be taken off the storage."""
         with self._lock:
             self.data["wardrift_session"] = {}
             self.data["services"].pop("wardrift", None)
             self.data["history"].pop("wardrift", None)
             self._asks.pop("wardrift", None)
             self._asked.pop("wardrift", None)
-            self._save()
+            self._quiet.pop("wardrift", None)
+            self._owed.discard("wardrift")
+            erased = self._save() or self._erase()
         self.on_change()
+        return erased
 
     def view(self, service, accounts):
         """What a screen shows for a site. The saved numbers are shown only for the key or the account they were
@@ -674,12 +757,13 @@ def last_find(points):
 
 
 def growth(points, now, span=WEEK):
-    """How much the main number grew over the last week: (gain, seconds covered), or None with under an hour of
-    points."""
-    if len(points) < 2:
+    """How much the main number grew, as (gain, seconds covered): over the last week when there are points from
+    it, else since the point before the newest, however long ago that was. None with under an hour of points, and
+    when the newest point is itself older than a week, because that growth is not of now."""
+    if len(points) < 2 or now - points[-1][0] > span:
         return None
     newest = points[-1]
-    start = next((p for p in points if now - p[0] <= span), points[0])
+    start = next(p for p in points if now - p[0] <= span)
     if start is newest:
         start = points[-2]
     if newest[0] - start[0] < 3600:

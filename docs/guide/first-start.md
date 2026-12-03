@@ -21,7 +21,7 @@ Then the menu shows eight tiles. Press the letter to jump straight to one:
 
 **About** is the last line of **Settings**, with the version, the credits and **T** for tips. To get there fast, press **S** and move up once: the list goes round to its last line. Before 1.4.0, About was a tile on the menu.
 
-**Keys**, with your upload keys, is the line above About. Press **S** and move up twice. Before 1.4.15, Keys was a tile on the menu, with the key **K**. See [Uploads](uploads.md#where-keys-is).
+**Keys**, with your upload keys, is the line above About. Press **S** and move up twice. Before 1.4.16, Keys was a tile on the menu, with the key **K**. See [Uploads](uploads.md#where-keys-is).
 
 **Settings > Theme** changes the colors of every screen. See [Themes](settings.md#themes).
 

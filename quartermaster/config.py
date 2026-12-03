@@ -134,7 +134,8 @@ SECTIONS = [
     ("KEYS AND ABOUT", [
         ("check_updates", "Check for updates", None, "Asks the AppStore and GitHub for a newer version. Nothing "
          "is downloaded."),
-        ("keys", "Keys", None, "Your WiGLE, WDGWars and Wardrift keys. They send your logs and read your stats."),
+        ("keys", "Keys", None, "Your upload keys. They send your logs. The WiGLE and WDGWars keys also read your "
+         "stats."),
         ("about", "About", None, "The version, who made Quartermaster, its license, the thanks and the tips."),
     ]),
 ]

@@ -34,7 +34,7 @@ SCREEN_WORDS = {
     "quartermaster/ui/recon_screens.py": ("Reset peak", "All on", "Watch list", "Mute", "Play", "Defaults",
                                           "No alerts"),
     "quartermaster/ui/app.py": ("Add your upload keys under Settings > Keys",),
-    "quartermaster/ui/stats_screen.py": ("Refresh", "Sign out", "Press OK to sign in", "Just read. Try again in",
+    "quartermaster/ui/stats_screen.py": ("Refresh", "Sign out", "Press OK to sign in", "Just asked. Try again in",
                                          "Add a key under Settings > Keys first"),
     "quartermaster/stats.py": ("Wardrift ended the sign-in. Sign in again", "Signed in to Wardrift as",
                                "Wardrift did not accept that username and password",

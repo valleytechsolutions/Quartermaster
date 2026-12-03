@@ -1,6 +1,9 @@
 """The Stats tile and its four pages, on the CardputerZero and on both HATs, and Keys under Settings."""
 
 import json
+import math
+import re
+import threading
 import time
 
 import pytest
@@ -38,6 +41,9 @@ ODD = {
 }
 ONLY = {"wigle": {"wifi": 7}, "wdgwars": {"total": 7}, "wardrift": {"networks": 7}}
 NAMELESS = {"wigle": {"user": "blackbeard"}, "wdgwars": {"gang": "Night Owls"}, "wardrift": {"hero": "Calico"}}
+
+
+KEYBOARD = re.compile(r"\b(?:Esc|Tab|Del|Z/C|F/X)\b|(?:^|· )[RDT] [A-Za-z]")
 
 
 def linked(tmp_path, keys=KEYS, signed_in=True, path=None):
@@ -81,21 +87,57 @@ def said(app, drawn):
     return screen_text(app, drawn).split("\n")
 
 
-def inked(app, monkeypatch):
-    """Each text the screen draws now, as (text, left edge, right edge, color), with every edge on the screen."""
-    found, put = [], gfx.Canvas.put
+def boxed(app, monkeypatch):
+    """Each text that can be seen on the screen now with the box of its ink, as (text, left, top, right, bottom,
+    color). A text that a filled box was drawn over afterwards is gone. No notice is up, because a notice is drawn
+    over the page."""
+    found, put, rect = [], gfx.Canvas.put, gfx.Canvas.rect
     size = (app.display.width, app.display.height) if app.square else (gfx.W, gfx.H)
+    app.toast_until = 0
 
     def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
         if canvas.image.size == size:
-            found.append((text,) + canvas.ink(xy, text, f, anchor) + (fill,))
+            x, y = xy
+            stamp = gfx._stamp(f, gfx.one_line(text), anchor, math.modf(x)[0], math.modf(y)[0])
+            left, top = (int(x) + stamp[1], int(y) + stamp[2]) if stamp else (x, y)
+            width, height = stamp[0].size if stamp else (0, 0)
+            found.append((text, left, top, left + width, top + height, fill))
         return put(canvas, xy, text, f, fill, anchor)
+
+    def cover(canvas, box, fill=None, *args, **more):
+        if canvas.image.size == size and fill is not None:
+            found[:] = [item for item in found if not (box[0] <= item[1] and box[1] <= item[2]
+                                                       and item[3] <= box[2] + 1 and item[4] <= box[3] + 1)]
+        return rect(canvas, box, fill, *args, **more)
     with monkeypatch.context() as patch:
         patch.setattr(gfx.Canvas, "put", record)
+        patch.setattr(gfx.Canvas, "rect", cover)
         app.compose()
-    outside = [(text, left, right) for text, left, right, _ in found if left < 0 or right > size[0]]
-    assert not outside, outside
     return found
+
+
+def clashes(app, found):
+    """The texts of a frame that run into each other, and those of the page that reach into the bar under it. On a
+    HAT a text of the page also keeps one empty row to the line under the title and to the line over the footer."""
+    seen = [box for box in found if box[3] > box[1] and box[4] > box[2]]
+    wrong = [(a[0], b[0]) for i, a in enumerate(seen) for b in seen[i + 1:]
+             if a[1] < b[3] and b[1] < a[3] and a[2] < b[4] and b[2] < a[4]]
+    if not app.square:
+        return wrong + [(box[0], "below") for box in seen if box[2] <= gfx.CONTENT_BOTTOM < box[4] - 1]
+    top, bottom = app.square.top, app.square.bottom
+    page = [box for box in seen if top <= (box[2] + box[4]) / 2 < bottom]
+    return wrong + [(box[0], "touches") for box in page if box[2] <= top or box[4] >= bottom]
+
+
+def inked(app, monkeypatch):
+    """Each text the screen draws now, as (text, left edge, right edge, color), with every edge on the screen and
+    no text over another."""
+    found = boxed(app, monkeypatch)
+    width = app.display.width if app.square else gfx.W
+    outside = [(text, left, right) for text, left, _, right, _, _ in found if left < 0 or right > width]
+    assert not outside, outside
+    assert not clashes(app, found), clashes(app, found)
+    return [(text, left, right, color) for text, left, _, right, _, color in found]
 
 
 def scrolled(app, drawn):
@@ -182,7 +224,8 @@ def test_the_first_page_shows_all_three_sites_with_their_main_number(device, tmp
                       "blackbeard · since 2021", "blackbeard", "Calico · blackbeard", "▲ 2,607 this week",
                       "▲ 1,840 this week", "▲ 1,312 this week"):
             assert words in lines, words
-        assert screen.hints(app) == [("Z/C", "Page"), ("OK", "Open"), ("R", "Refresh"), ("Esc", "Back")]
+        assert screen.hints(app) == [("Z/C", "Page"), ("F/X", "Move"), ("OK", "Open"), ("R", "Refresh"),
+                                     ("Esc", "Back")]
         assert not [line for line in lines if "LIVE" in line], "only a site that is not live says so here"
     else:
         assert "STATS" in lines and "↔ site · OK open" in lines and lines.count("live") == 3
@@ -260,7 +303,7 @@ def test_the_page_of_a_site_shows_every_number_it_gave(device, tmp_path, drawn, 
         rows = {"wigle": ["World rank", "#1,520 ▲12", "Month rank", "#88 ▲3", "Month vs last"],
                 "wdgwars": ["Gang", "Night Owls [OWL]"], "wardrift": ["Class", "Ranger", "Faction", "Technocracy"]}
         assert all(row in lines for row in rows[service])
-        assert "↔ site · ↕ scroll" in lines
+        assert "↔ site · ↕ · K3 actions" in lines
 
 
 def test_the_list_of_a_site_scrolls_on_a_hat_and_stops_at_both_ends(device, tmp_path, drawn):
@@ -294,7 +337,7 @@ def test_a_site_without_its_key_says_so_and_ok_opens_its_row_of_keys(device, tmp
     if device == "cardputer":
         assert lines.count("NO KEY") == 2 and lines.count("SIGN IN") == 1 and lines.count("No key yet") == 2
         assert "Not signed in yet" in lines
-        assert screen.hints(app) == [("Z/C", "Page"), ("OK", "Open"), ("Esc", "Back")]
+        assert screen.hints(app) == [("Z/C", "Page"), ("F/X", "Move"), ("OK", "Open"), ("Esc", "Back")]
     else:
         assert lines.count("No key yet") == 2 and "Not signed in yet" in lines
     for page, row, field in ((1, 1, "WiGLE API name"), (2, 3, "WDGWars API key")):
@@ -353,7 +396,7 @@ def test_a_key_the_site_refuses_shows_no_numbers_and_ok_opens_keys(device, tmp_p
     if device == "cardputer":
         assert "KEY REFUSED" in lines and "WiGLE did not accept the name and token" in lines
     else:
-        assert "Check the key" in lines
+        assert "Check the key" in lines and "refused" in lines
 
 
 def test_wardrift_asks_to_sign_in_and_the_password_goes_nowhere_but_to_wardrift(device, tmp_path, drawn,
@@ -369,8 +412,13 @@ def test_wardrift_asks_to_sign_in_and_the_password_goes_nowhere_but_to_wardrift(
     screen = opened(app, 3)
     lines = scrolled(app, drawn)
     text = " ".join(lines)
-    assert "Sign in with your Wardrift account to see your stats." in text
     assert "Your password goes to Wardrift only and is never saved." in text and "41,077" not in lines
+    if device == "cardputer":
+        assert "Sign in with your Wardrift account to see your stats. The upload key cannot read them." in text
+    else:
+        assert "Sign in with your Wardrift account. The upload key cannot read stats." in text
+        screen.top = 0
+        assert "is never saved." in " ".join(said(app, drawn)), "all of it is on the first screen of both HATs"
     if device == "cardputer":
         assert "Sign in to Wardrift" in lines and "SIGN IN" in lines and "Press OK to sign in" in lines
         assert screen.hints(app) == [("Z/C", "Page"), ("OK", "Sign in"), ("Esc", "Back")]
@@ -442,7 +490,7 @@ def test_leaving_either_box_signs_in_nobody(device, tmp_path, monkeypatch):
     app.screen.handle(Key("ESC"), app)
     assert app.screen is screen and not app.stats.signing()
     press(app, "ENTER")
-    app.screen.value = "blackbeard"
+    assert app.screen.title == "Wardrift username" and app.screen.value == "blackbeard", "the name is still there"
     app.screen.handle(Key("ENTER"), app)
     app.screen.value = "   "
     app.screen.handle(Key("ENTER"), app)
@@ -466,7 +514,14 @@ def test_a_sign_in_wardrift_refuses_says_so_and_keeps_asking(device, tmp_path, d
     assert app.toast_color == gfx.AMBER and app.stats.signed_in() == "" and app.sites.asked == []
     assert screen.action(app)[0] == "Sign in"
     press(app, "ENTER")
-    assert app.screen.title == "Wardrift username" and app.screen.value == ""
+    assert app.screen.title == "Wardrift username" and app.screen.value == "blackbeard", \
+        "only the password is typed again"
+    app.screen.handle(Key("ESC"), app)
+    press(app, "ESC")
+    assert isinstance(app.screen, screens.Home)
+    opened(app, 3)
+    press(app, "ENTER")
+    assert app.screen.title == "Wardrift username" and app.screen.value == "", "a typed name is not kept"
 
 
 def test_when_wardrift_ends_the_sign_in_the_page_says_so_and_remembers_the_name(device, tmp_path, drawn):
@@ -479,8 +534,13 @@ def test_when_wardrift_ends_the_sign_in_the_page_says_so_and_remembers_the_name(
     lines = scrolled(app, drawn)
     assert "Wardrift ended the sign-in. Sign in again." in " ".join(lines) and "41,077" not in lines
     assert screen.action(app)[0] == "Sign in" and ("D", "Sign out") not in screen.hints(app)
+    assert ("D", "Erase") in screen.hints(app), "the name and the numbers are still on the device"
     amber = [text for text, _, _, color in inked_now(app) if color == gfx.AMBER]
     assert amber and "Wardrift ended the sign-in." in " ".join(amber)
+    screen.page = 0
+    lines = said(app, drawn)
+    assert "Sign in again" in lines and "Not signed in yet" not in lines
+    screen.page = 3
     press(app, "ENTER")
     assert app.screen.title == "Wardrift username" and app.screen.value == "blackbeard"
 
@@ -524,12 +584,110 @@ def test_signing_out_asks_first_and_erases_the_sign_in_and_the_wardrift_numbers(
         assert screen.handle(Key("D"), app) is False and app.screen is screen
 
 
+def test_what_is_left_after_wardrift_ended_the_sign_in_can_be_erased(device, tmp_path, drawn):
+    path = tmp_path / "stats.json"
+    app = linked(tmp_path, path=path)
+    screen = opened(app, 3)
+    app.clock.move(3600)
+    app.sites.reply["wardrift"] = stats.Answer(stats.SIGN_IN, stats.ENDED)
+    answered(app)
+    answered(app)
+    saved = json.loads(path.read_text())
+    assert saved["wardrift_session"] == {"username": "blackbeard"} and "41077" in path.read_text()
+    act(app, "Erase")
+    ask = app.screen
+    assert isinstance(ask, screens.Confirm) and ask.title == "Erase Wardrift?"
+    press(app, "ENTER")
+    assert app.screen is screen and "41077" in path.read_text(), "Cancel is the choice it opens on"
+    act(app, "Erase")
+    press(app, "RIGHT", "ENTER")
+    assert app.screen is screen and app.toast_text == "Wardrift erased from this device"
+    saved = json.loads(path.read_text())
+    assert saved["wardrift_session"] == {} and "41077" not in path.read_text()
+    assert "wardrift" not in saved["services"] and "wardrift" not in saved["history"]
+    assert [label for key, label in screen.hints(app) if key == "D"] == []
+    assert screen.handle(Key("D"), app) is False
+    press(app, "ENTER")
+    assert app.screen.title == "Wardrift username" and app.screen.value == ""
+
+
+def test_a_sign_out_that_cannot_reach_the_storage_says_so(device, tmp_path, monkeypatch):
+    app = linked(tmp_path, path=tmp_path / "stats.json")
+    screen = opened(app, 3)
+    monkeypatch.setattr(app.stats, "sign_out", lambda: False)
+    act(app, "Sign out")
+    press(app, "RIGHT", "ENTER")
+    assert app.screen is screen and app.toast_text == stats_screen.NOT_ERASED and app.toast_color == gfx.AMBER
+    assert gfx.Canvas().text_width(stats_screen.NOT_ERASED, gfx.font("bold", 10)) <= gfx.W - 32, \
+        "one line of a notice on the CardputerZero"
+
+
+def test_growth_is_said_with_the_time_it_took_and_old_numbers_say_when_they_last_grew(device, tmp_path, drawn):
+    app = linked(tmp_path)
+    screen = opened(app, 1)
+    held, day = app.stats, 86400
+    points = held.data["history"]["wigle"]
+    points.insert(0, [app.clock.now - 21 * day, 48211 - 2211])
+    lines = scrolled(app, drawn)
+    assert "▲ 2,211 in 21 days" in lines and not any("this week" in line for line in lines)
+    assert app.stats.view("wigle", app.accounts())["growth"] == (2211, 21 * day)
+    points[0][0] = app.clock.now - 6 * day
+    screen.top = 0
+    assert "▲ 2,211 this week" in scrolled(app, drawn)
+    points[0][0] = app.clock.now - day
+    screen.top = 0
+    assert "▲ 2,211 in 1 day" in scrolled(app, drawn)
+    points[0][0] = app.clock.now - 21 * day
+    for service in stats.SERVICES:
+        app.sites.reply[service] = stats.Answer(stats.OFFLINE, "No internet", reached=False)
+    app.clock.move(10 * day)
+    answered(app)
+    answered(app)
+    screen.top = 0
+    lines = scrolled(app, drawn)
+    assert "Last new find 10 days ago" in lines and not any(line.startswith("▲ ") for line in lines)
+    screen.page = 0
+    lines = said(app, drawn)
+    assert "48,211" in lines and not any(line.startswith("▲ ") for line in lines)
+
+
+def test_growth_with_no_room_for_its_time_is_cut_to_the_number_alone(tmp_path, drawn):
+    app = linked(tmp_path)
+    opened(app)
+    held = app.stats
+    key = stats.mark("wigle", app.accounts())
+    held.data["services"]["wigle"]["numbers"] = dict(NUMBERS["wigle"], wifi=888888888, user="w" * 40)
+    held.data["history"]["wigle"] = [[app.clock.now - 3 * 86400, 888888888 - 123456], [app.clock.now, 888888888]]
+    assert held.data["services"]["wigle"]["owner"] == key
+    lines = said(app, drawn)
+    assert "▲ 123,456" in lines and "▲ 123,456 in" not in lines and "▲ 123,456 in 3 days" not in lines
+
+
+def test_a_new_key_typed_within_a_minute_says_the_site_is_asked_in_a_moment(device, tmp_path, drawn):
+    app = linked(tmp_path)
+    screen = opened(app, 1)
+    app.clock.move(20)
+    saved = dict(KEYS, wigle_token="another0token")
+    accounts.save(saved, tmp_path / "accounts.json")
+    lines = scrolled(app, drawn)
+    assert "Asking WiGLE in a moment." in " ".join(lines) and "Asking WiGLE now." not in " ".join(lines)
+    assert "48,211" not in lines and app.sites.names() == ["wigle", "wdgwars", "wardrift"]
+    app.clock.move(41)
+    app.sites.open.clear()
+    screen.top = 0
+    lines = scrolled(app, drawn)
+    assert "Asking WiGLE now." in " ".join(lines)
+    app.sites.open.set()
+    answered(app)
+    assert app.sites.names() == ["wigle"]
+
+
 def test_refresh_asks_again_but_not_twice_in_a_minute_and_says_why_not(device, tmp_path, drawn):
     app = linked(tmp_path)
     screen = opened(app)
     assert app.sites.names() == ["wigle", "wdgwars", "wardrift"]
     act(app, "Refresh")
-    assert app.toast_text == "Just read. Try again in a minute" and app.sites.asked == []
+    assert app.toast_text == "Just asked. Try again in a minute" and app.sites.asked == []
     app.clock.move(61)
     app.sites.open.clear()
     act(app, "Refresh")
@@ -537,7 +695,7 @@ def test_refresh_asks_again_but_not_twice_in_a_minute_and_says_why_not(device, t
     lines = said(app, drawn)
     if device == "cardputer":
         assert "Wi-Fi networks · reading" in lines and "48,211" in lines
-    elif device == "st7789-240":
+    else:
         assert lines.count("reading") == 3 and "48,211" in lines
     act(app, "Refresh")
     assert app.toast_text == "Already reading"
@@ -556,7 +714,7 @@ def test_refresh_asks_again_but_not_twice_in_a_minute_and_says_why_not(device, t
     assert app.toast_text == "WDGWars asks to wait a while" and app.toast_color == gfx.AMBER
     app.clock.move(61)
     act(app, "Refresh")
-    assert app.toast_text == "Just read. Try again in 14 min" and app.sites.names() == ["wdgwars"]
+    assert app.toast_text == "Just asked. Try again in 14 min" and app.sites.names() == ["wdgwars"]
 
 
 def test_refresh_with_nothing_linked_says_what_to_do_first(device, tmp_path):
@@ -720,9 +878,11 @@ def test_on_a_hat_no_stats_page_names_a_key_that_only_the_cardputer_has(device, 
     read(unlinked)
     press(unlinked, "ESC")
     test_pi_words.said(device, texts, [("Press R to ask again.", "K3 > Refresh asks again.")])
+    named = [text for text in texts if KEYBOARD.search(text)]
+    assert device == "cardputer" or not named, named
     text = " ".join(texts)
     for words in ("Sign out of Wardrift?", "Wardrift username", "Wardrift password", "Sign in to Wardrift first",
-                  "Add a key under Settings > Keys first", "Just read. Try again in a minute"):
+                  "Add a key under Settings > Keys first", "Just asked. Try again in a minute"):
         assert words in text, words
 
 
@@ -818,6 +978,13 @@ def test_the_logo_of_a_site_is_drawn_once_it_is_there_and_a_lettered_badge_until
     assert tile.size == (28, 28) and tile.getpixel((14, 2))[:3] == (255, 255, 255)
     assert tile.getpixel((14, 14))[:3] == (0, 0, 255) and tile.getpixel((0, 0))[3] == 0
     assert stats_screen.plate("wide", wide, 28) is tile
+    newer = Image.new("RGBA", (96, 40), (255, 0, 0, 255))
+    changed = stats_screen.plate("wide", newer, 28)
+    assert changed is not tile and changed.getpixel((14, 14))[:3] == (255, 0, 0), "a logo read again is drawn again"
+    nearly_square = Image.new("RGBA", (120, 96), (0, 0, 255, 255))
+    filled = stats_screen.plate("nearly", nearly_square, 28)
+    assert filled.getpixel((14, 2))[:3] == (0, 0, 255) and filled.getpixel((2, 14))[:3] == (0, 0, 255), \
+        "a picture that is about square fills the plate"
 
 
 def test_the_sites_are_asked_only_while_stats_is_open(device, tmp_path):
@@ -831,12 +998,30 @@ def test_the_sites_are_asked_only_while_stats_is_open(device, tmp_path):
     opened(app)
     assert app.sites.names() == ["wigle", "wdgwars", "wardrift"]
     app.home()
+    assert app.stats.open is False and app.stats.logos.go() is False
     app.clock.move(86400)
     app.compose()
     app.step(0)
     assert app.sites.asked == []
+    wanted = app.stats.logos.wanted
     opened(app)
-    assert app.sites.names() == ["wigle", "wdgwars", "wardrift"]
+    assert app.sites.names() == ["wigle", "wdgwars", "wardrift"] and app.stats.open is True
+    assert app.stats.logos.wanted > wanted
+
+
+def test_an_answer_that_comes_after_stats_was_left_is_kept_and_reads_no_logo(device, tmp_path):
+    app = linked(tmp_path)
+    app.sites.open.clear()
+    app.open("Stats")
+    app.compose()
+    app.home()
+    app.compose()
+    app.sites.open.set()
+    answered(app)
+    assert app.stats.view("wigle", app.accounts())["numbers"] == NUMBERS["wigle"]
+    assert app.stats.logos.wanted == 0, "with the menu showing nothing more is read"
+    opened(app)
+    assert app.stats.logos.wanted == 1 and app.sites.names() == ["wigle", "wdgwars", "wardrift"]
 
 
 def test_an_answer_that_arrives_wakes_the_screen(tmp_path):
@@ -864,3 +1049,194 @@ def test_the_real_app_keeps_its_stats_beside_the_keys(tmp_path):
     view = app.stats.view("wigle", app.accounts())
     assert view["state"] in (stats.OFFLINE, stats.BUSY) and view["numbers"] == {}
     assert not (tmp_path / "logos").exists(), "no logo is looked for before a site has answered"
+
+
+def test_each_box_of_the_wardrift_sign_in_says_what_ok_does(tmp_path):
+    app = linked(tmp_path, signed_in=False)
+    opened(app, 3)
+    press(app, "ENTER")
+    assert app.screen.title == "Wardrift username" and app.screen.hints(app)[0] == ("OK", "Next")
+    app.screen.value = "blackbeard"
+    app.screen.handle(Key("ENTER"), app)
+    assert app.screen.title == "Wardrift password" and app.screen.hints(app)[0] == ("OK", "Sign in")
+    assert screens.TextInput("Node name", None).hints(app)[0] == ("OK", "Save"), "every other box saves"
+
+
+def test_refresh_during_a_sign_in_says_that_it_is_signing_in(tmp_path, monkeypatch):
+    app = linked(tmp_path, keys=None, signed_in=False)
+    gate = threading.Event()
+
+    def sign_in(username, password, base):
+        gate.wait(5)
+        return stats.Answer(stats.OK, "Signed in to Wardrift as %s" % username), dict(SESSION, username=username)
+    monkeypatch.setattr(stats, "sign_in_wardrift", sign_in)
+    screen = opened(app, 3)
+    app.stats.sign_in("blackbeard", "word")
+    try:
+        for page in (3, 0):
+            screen.page = page
+            screen.handle(Key("R"), app)
+            assert app.toast_text == "Already signing in" and app.sites.asked == [], page
+            app.toast_text = ""
+    finally:
+        gate.set()
+        finish()
+    app.step(0)
+    assert app.stats.signed_in() == "blackbeard"
+
+
+def test_a_site_that_asks_to_wait_says_when_it_is_asked_again(device, tmp_path, drawn):
+    app = linked(tmp_path)
+    app.sites.reply["wigle"] = stats.Answer(stats.BUSY, "WiGLE asks to wait a while", wait=15 * 60)
+    opened(app, 1)
+    text = " ".join(scrolled(app, drawn))
+    assert "Nothing is saved from WiGLE yet. It is asked again in 15 min." in text
+    assert "Press R to ask again." not in text and "K3 > Refresh asks again." not in text
+    app.clock.move(61)
+    act(app, "Refresh")
+    assert app.toast_text == "Just asked. Try again in 14 min" and app.sites.names() == ["wigle", "wdgwars", "wardrift"]
+
+
+def test_one_badge_is_one_badge(tmp_path, drawn):
+    assert stats_screen.pills("wdgwars", {"badges": 1})[0][0] == "★ 1 badge"
+    assert stats_screen.pills("wdgwars", {"badges": 2})[0][0] == "★ 2 badges"
+    app = linked(tmp_path)
+    app.sites.reply["wdgwars"] = stats.Answer(stats.OK, "", dict(NUMBERS["wdgwars"], badges=1))
+    opened(app, 2)
+    lines = said(app, drawn)
+    assert "★ 1 badge" in lines and "★ 1 badges" not in lines
+
+
+def test_a_level_on_wdgwars_shows_on_every_screen(device, tmp_path, drawn):
+    assert stats_screen.facts("wdgwars", {"level": 7}) == [("Level", "7", stats_screen.GOLD)]
+    assert stats_screen.facts("wdgwars", {"gang": "Night Owls", "level": 0}) == [
+        ("Gang", "Night Owls", stats_screen.GREEN), ("Level", "0", stats_screen.GOLD)]
+    assert stats_screen.facts("wdgwars", {"badges": 3}) == []
+    app = linked(tmp_path)
+    app.sites.reply["wdgwars"] = stats.Answer(stats.OK, "", dict(NUMBERS["wdgwars"], level=7))
+    opened(app, 2)
+    lines = scrolled(app, drawn)
+    if device == "cardputer":
+        assert "Level 7" in lines
+    else:
+        assert lines.index("Level") + 1 == lines.index("7"), "its own row, after the gang"
+        assert lines.index("Gang") < lines.index("Level") < lines.index("New APs today")
+
+
+def test_old_numbers_say_their_age_whole_when_the_reason_has_no_room(tmp_path, drawn):
+    app = linked(tmp_path)
+    opened(app, 1)
+    for service in stats.SERVICES:
+        app.sites.reply[service] = stats.Answer(stats.OFFLINE, "No internet", reached=False)
+    app.clock.move(3 * 3600)
+    answered(app)
+    answered(app)
+    assert "3 h ago · no internet" in said(app, drawn)
+    app.clock.move(200 * 86400)
+    answered(app)
+    answered(app)
+    lines = said(app, drawn)
+    assert "200 days ago" in lines and "SAVED" in lines and not any("ago" in line and "…" in line for line in lines)
+
+
+def test_a_number_too_long_for_the_page_is_said_short_and_as_large_as_the_others(tmp_path, monkeypatch):
+    app = linked(tmp_path)
+    app.sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"], wifi=999999999999999))
+    opened(app, 1)
+    sizes, put = {}, gfx.Canvas.put
+
+    def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
+        sizes[text] = f.size
+        return put(canvas, xy, text, f, fill, anchor)
+    monkeypatch.setattr(gfx.Canvas, "put", record)
+    app.compose()
+    assert sizes.get("1000T") == 27 and "999,999,999,999,999" not in sizes
+    app.clock.move(4 * 3600)
+    app.sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"]))
+    answered(app)
+    answered(app)
+    assert sizes.get("48,211") == 27
+
+
+def cut(app, drawn, screen):
+    """The texts of the four pages that were cut short, at every step of the list on a HAT."""
+    found = []
+    for page in range(4):
+        screen.page, screen.top = page, 0
+        found += [line for line in scrolled(app, drawn) if "…" in line]
+    return found
+
+
+def test_the_sample_numbers_are_drawn_whole_while_live_saved_and_being_read(device, tmp_path, drawn):
+    app = linked(tmp_path)
+    screen = opened(app)
+    grown(app)
+    assert cut(app, drawn, screen) == []
+    for service in stats.SERVICES:
+        app.sites.reply[service] = stats.Answer(stats.OFFLINE, "No internet connection", reached=False)
+    app.clock.move(3 * 3600 + 60)
+    answered(app)
+    answered(app)
+    assert cut(app, drawn, screen) == []
+    screen.page, screen.top = 1, 0
+    lines = said(app, drawn)
+    assert ("3 h ago · no internet" if device == "cardputer" else "3 h ago") in lines, \
+        "the age of saved numbers is on the first screen"
+    if device == "st7735-128":
+        assert "Wi-Fi" in lines and "saved" in lines and "Wi-Fi networks" not in lines
+    app.clock.move(61)
+    app.sites.open.clear()
+    screen.page = 0
+    act(app, "Refresh")
+    try:
+        assert cut(app, drawn, screen) == []
+    finally:
+        app.sites.open.set()
+        answered(app)
+
+
+def test_on_the_first_page_a_number_is_written_short_only_when_it_does_not_fit(device, tmp_path, drawn):
+    app = linked(tmp_path)
+    app.sites.reply["wardrift"] = stats.Answer(stats.OK, "", dict(NUMBERS["wardrift"], networks=141077))
+    app.sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"], wifi=14107700))
+    app.sites.reply["wdgwars"] = stats.Answer(stats.OK, "", dict(NUMBERS["wdgwars"], total=999999999999))
+    opened(app)
+    lines = said(app, drawn)
+    assert "141,077" in lines and "14,107,700" in lines
+    assert ("1T" in lines) if device != "st7789-240" else ("999,999,999,999" in lines or "1T" in lines)
+
+
+def test_on_a_hat_a_page_with_nothing_to_show_has_its_title_in_the_color_of_the_fault(device, tmp_path, monkeypatch):
+    app = linked(tmp_path)
+    app.sites.reply["wdgwars"] = stats.Answer(stats.AUTH, "WDGWars did not accept the key")
+    app.sites.reply["wigle"] = stats.Answer(stats.ERROR, stats.UNREADABLE % "WiGLE")
+    screen = opened(app, 2)
+    colors = {text: color for text, _, _, color in inked(app, monkeypatch)}
+    screen.page = 1
+    colors.update({text: color for text, _, _, color in inked(app, monkeypatch)})
+    if device == "cardputer":
+        assert colors["KEY REFUSED"] == stats_screen.WHITE and colors["NO ANSWER"] == gfx.AMBER
+    else:
+        assert colors["Key refused"] == gfx.RED and colors["No answer"] == gfx.AMBER
+    screen.page = 3
+    app.stats.data["wardrift_session"] = {}
+    title = "Sign in to Wardrift" if device == "cardputer" else "Sign in"
+    assert {text: color for text, _, _, color in inked(app, monkeypatch)}[title] == stats_screen.COLORS["wardrift"]
+
+
+def test_the_marks_of_the_pages_are_round_on_the_large_hat_and_square_on_the_small_one(device, tmp_path, monkeypatch):
+    app = linked(tmp_path)
+    opened(app)
+    found, rect = [], gfx.Canvas.rect
+
+    def record(canvas, box, fill=None, outline=None, radius=0, width=1):
+        if box[2] - box[0] == box[3] - box[1] and box[2] - box[0] in (2, 3) and box[3] < 26:
+            found.append((box[2] - box[0] + 1, radius, fill))
+        return rect(canvas, box, fill, outline, radius, width)
+    monkeypatch.setattr(gfx.Canvas, "rect", record)
+    app.compose()
+    if device == "cardputer":
+        assert found == []
+    else:
+        side = 4 if device == "st7789-240" else 3
+        assert found == [(side, 2 if side == 4 else 0, gfx.GOLD)] + [(side, 2 if side == 4 else 0, gfx.FAINT)] * 3

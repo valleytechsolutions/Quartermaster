@@ -2695,11 +2695,13 @@ class TextInput(Modal):
 
     PEEK = 1.5
 
-    def __init__(self, title, on_submit, initial="", hint="", limit=64, secret=False, strip=True, peek=False):
+    def __init__(self, title, on_submit, initial="", hint="", limit=64, secret=False, strip=True, peek=False,
+                 ok="Save"):
         """secret hides what is typed. peek then shows the newest character for a moment, as a phone does, so a
-        password can be typed on small keys. strip False keeps the spaces at both ends of what is saved."""
+        password can be typed on small keys. strip False keeps the spaces at both ends of what is saved. ok is the
+        word for what OK does with the text."""
         self.title, self.on_submit, self.hint, self.limit = title, on_submit, hint, limit
-        self.secret, self.strip, self.peek = secret, strip, peek
+        self.secret, self.strip, self.peek, self.ok = secret, strip, peek, ok
         self.value = initial
         self.picking = False
         self.cell = 0
@@ -2712,7 +2714,7 @@ class TextInput(Modal):
     def hints(self, app):
         if self.picking:
             return [("F/X/Z/C", "Move"), ("OK", "Add"), ("Tab", "Close")]
-        return [("OK", "Save"), ("Tab", "Symbols"), ("Del", "Erase"), ("Esc", "Cancel")]
+        return [("OK", self.ok), ("Tab", "Symbols"), ("Del", "Erase"), ("Esc", "Cancel")]
 
     def render(self, c, app):
         x0, y0, x1, y1 = 14, 38, W - 14, 122

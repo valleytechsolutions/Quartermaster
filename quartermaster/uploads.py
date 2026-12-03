@@ -149,8 +149,13 @@ def _guarded(call):
         return Outcome(RETRY, "No internet connection")
     except (TimeoutError, socket.timeout):
         return Outcome(RETRY, "No answer in time. Will try again")
+    except ssl.SSLError:
+        return Outcome(RETRY, "Secure connection failed. Will try again")
     except (http.client.HTTPException, OSError) as exc:
-        return Outcome(RETRY, "Connection problem: %s" % (getattr(exc, "strerror", None) or type(exc).__name__))
+        said = getattr(exc, "strerror", None)
+        if not said:
+            said = "the site closed the connection" if isinstance(exc, ConnectionError) else "the answer was cut off"
+        return Outcome(RETRY, "Connection problem: %s" % said)
 
 
 def _wigle_upload(path, accounts, base):

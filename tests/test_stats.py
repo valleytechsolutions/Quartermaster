@@ -1,15 +1,18 @@
 """Stats: what each site says about the user, when a site is asked, and what is kept on the device."""
 
 import functools
+import http.client
 import http.server
 import json
+import os
 import socket
+import ssl
 import threading
 import time
 
 import pytest
 
-from quartermaster import accounts, stats, uploads
+from quartermaster import accounts, sitelogos, stats, uploads
 from tests.test_uploads import KEYS
 
 NOW = 1795000000
@@ -75,23 +78,25 @@ class Answers:
 
 
 class NoLogos:
-    """No logo is looked for, and how often one was wanted is counted."""
+    """No logo is looked for. How often one was wanted is counted, and of which sites the last time."""
 
     def __init__(self):
-        self.wanted, self.on_change = 0, lambda: None
+        self.wanted, self.sites, self.on_change = 0, None, lambda: None
 
-    def want(self):
-        self.wanted += 1
+    def want(self, sites=None):
+        self.wanted, self.sites = self.wanted + 1, sorted(sites, key=stats.SERVICES.index)
         return []
 
     def picture(self, service):
         return None
 
 
-def make(clock, sites, path=None, signed_in=True):
+def make(clock, sites, path=None, signed_in=True, showing=True):
     held = stats.Stats(path, clock=clock.time, mono=clock.mono, fetch=sites.fetch(), logos=NoLogos())
     if signed_in:
         held.data["wardrift_session"] = dict(SESSION)
+    if showing:
+        held.opened()
     return held
 
 
@@ -99,6 +104,17 @@ def finish():
     """Wait until every thread that asks a site or signs in has ended."""
     for thread in threading.enumerate():
         if thread.name in WORKERS:
+            thread.join(5)
+            assert not thread.is_alive()
+
+
+def logos():
+    """Wait until every reader of logos has ended, also one that a reader started when it was done."""
+    while True:
+        readers = [thread for thread in threading.enumerate() if thread.name == "stats-logos"]
+        if not readers:
+            return
+        for thread in readers:
             thread.join(5)
             assert not thread.is_alive()
 
@@ -196,11 +212,38 @@ def test_only_whole_numbers_and_short_clean_words_come_out_of_an_answer():
         "discoveredWiFiGPS": "48211", "discoveredBtGPS": 91.9, "discoveredCellGPS": True, "eventMonthCount": "many",
         "eventPrevMonthCount": float("nan"), "totalWiFiLocations": 10 ** 15, "rank": float("inf"),
         "monthRank": "-3", "first": "yesterday", "last": 20261130}})
-    assert odd == {"user": ("blackbeard" + "x" * 80)[:40], "wifi": 48211, "bluetooth": 91, "month_rank": -3,
-                   "last": time.strftime("%Y-%m-%d", time.localtime(20261130))}
+    assert odd == {"user": ("blackbeard" + "x" * 80)[:40], "wifi": 48211, "bluetooth": 91}
     assert stats.tidy({"wifi": [1], "user": 5, "rank": None, "gang": "", 7: 3, "coin": 2.0, "level": "12"}) == \
         {"coin": 2, "level": 12}
     assert stats.tidy("no") == {} and stats.tidy(None) == {}
+
+
+def test_a_rank_of_zero_is_no_place_yet():
+    read = stats.read_wigle({"rank": 1520, "monthRank": 0, "statistics": {
+        "discoveredWiFi": 7, "prevRank": 0, "prevMonthRank": -1}})
+    assert read == {"wifi": 7, "wifi_all": 7, "rank": 1520}
+    assert "rank" not in stats.read_wdgwars({"wifi": 5, "rank": 0})
+    assert stats.read_wdgwars({"wifi": 5, "rank": 0, "position": 12})["rank"] == 12
+
+
+def test_wigle_days_given_as_the_names_of_uploads_are_read_too():
+    read = stats.read_wigle({"statistics": {"discoveredWiFi": 7, "first": "20210402-00312",
+                                            "last": "20261130-01220"}})
+    assert (read["first"], read["last"]) == ("2021-04-02", "2026-11-30")
+    for odd in ("Not a day at all", "2021-04-0x 10:00", "abcd-ef-gh", "20210402", "2021040-200312", "2021-4-2 10:11",
+                "٢٠٢١-٠٤-٠٢ 10:11", "٢٠٢١٠٤٠٢-00312", "", 5.5, 20261130, -1700000000, float("nan"), 10 ** 400, None,
+                True, ["2021-04-02"]):
+        assert "first" not in stats.read_wigle({"statistics": {"discoveredWiFi": 7, "first": odd}}), odd
+    for stamp in (1700000000, 1700000000.5, 1700000000000):
+        read = stats.read_wigle({"statistics": {"discoveredWiFi": 7, "first": stamp}})
+        assert read["first"] == time.strftime("%Y-%m-%d", time.localtime(1700000000)), stamp
+
+
+def test_the_tag_of_a_gang_stays_whole_behind_a_long_name():
+    long = stats.read_wdgwars({"gang": {"name": "Thirty-five characters long gang nm", "tag": "OWL"}})["gang"]
+    assert long == "Thirty-five characters long gang n [OWL]" and len(long) == 40
+    assert stats.read_wdgwars({"gang": {"name": "N" * 39, "tag": "LONGTAG8"}})["gang"] == "N" * 29 + " [LONGTAG8]"
+    assert stats.read_wdgwars({"gang": {"name": "Night Owls", "tag": "OWL"}})["gang"] == "Night Owls [OWL]"
 
 
 @pytest.mark.parametrize("value", ["--5", "-", "²", "٣", "5-", "+5", "1" * 19, "1 2", "0x10", "1e3", "", " "])
@@ -364,6 +407,39 @@ def test_no_internet_is_told_apart_from_a_site_that_gives_no_answer(monkeypatch)
     assert (answer.state, answer.detail) == (stats.BUSY, "Connection problem: Connection reset by peer")
 
 
+@pytest.mark.parametrize("error, words", [
+    (ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1035)"), "Secure connection failed"),
+    (ssl.SSLEOFError(8, "[SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1035)"),
+     "Secure connection failed"),
+    (http.client.RemoteDisconnected("Remote end closed connection without response"),
+     "Connection problem: the site closed the connection"),
+    (http.client.IncompleteRead(b"half"), "Connection problem: the answer was cut off"),
+    (http.client.BadStatusLine("HTTP/9"), "Connection problem: the answer was cut off"),
+    (OSError(101, "Network is unreachable"), "Connection problem: Network is unreachable")])
+def test_what_went_wrong_on_the_way_is_said_in_plain_words(monkeypatch, error, words):
+    def request(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(stats, "_request", request)
+    answer = stats.fetch_wigle(KEYS, "https://api.wigle.net")
+    assert (answer.state, answer.detail, answer.reached) == (stats.BUSY, words, False)
+    assert "_ssl" not in answer.detail and "[" not in answer.detail and "Error" not in answer.detail
+
+
+def test_a_long_answer_is_read_whole_and_one_far_too_long_is_not_read_at_all(sites, monkeypatch):
+    padded = dict(WDGWARS, padding="x" * 100000)
+    sites.replies = [(200, padded)]
+    answer = stats.fetch_wdgwars(KEYS, sites.url)
+    assert answer.state == stats.OK and answer.data == NUMBERS["wdgwars"], "a dashboard runs far past 64 KiB"
+    assert stats.MAX_REPLY == 2 * 1024 * 1024
+    monkeypatch.setattr(stats, "MAX_REPLY", 50000)
+    parsed = []
+    monkeypatch.setattr(stats.json, "loads", lambda text: parsed.append(len(text)) or {})
+    sites.replies = [(200, padded)]
+    answer = stats.fetch_wdgwars(KEYS, sites.url)
+    assert (answer.state, answer.detail) == (stats.ERROR, "WDGWars sent an answer this version cannot read")
+    assert parsed == [], "an answer that fills the limit was cut, and what is cut is not worth reading"
+
+
 def test_the_mark_of_a_key_says_whose_numbers_they_are_without_the_key():
     assert stats.mark("wigle", KEYS) == stats.mark("wigle", dict(KEYS, wdgwars_key="x"))
     assert stats.mark("wigle", KEYS) != stats.mark("wigle", OTHER) and len(stats.mark("wigle", KEYS)) == 16
@@ -448,6 +524,36 @@ def test_a_site_that_asks_to_wait_is_left_alone_for_that_long_whatever_is_presse
     assert held.wait("wigle") == 0 and "wigle" in look(held, manual=True)
 
 
+@pytest.mark.parametrize("wait", [5 * 60, 15 * 60])
+def test_a_site_that_asks_to_wait_is_asked_again_by_itself_when_the_wait_is_over_and_not_before(wait):
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    look(held)
+    clock.move(3 * 3600)
+    sites.reply["wdgwars"] = stats.Answer(stats.BUSY, "WDGWars is busy (503)", wait=wait)
+    assert "wdgwars" in look(held)
+    sites.reply["wdgwars"] = stats.Answer(stats.OK, "", dict(NUMBERS["wdgwars"]))
+    clock.move(wait - 1)
+    assert "wdgwars" not in look(held)
+    clock.move(1)
+    assert "wdgwars" in look(held), "not half an hour later, as after an answer with numbers"
+
+
+@pytest.mark.parametrize("jump", [3600, -3600, 30 * 86400])
+def test_a_wait_holds_for_refresh_when_the_clock_is_set_meanwhile(jump):
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    look(held)
+    clock.move(3 * 3600)
+    sites.reply["wigle"] = stats.Answer(stats.BUSY, "WiGLE asks to wait a while", wait=900)
+    assert "wigle" in look(held)
+    clock.move(61)
+    clock.now += jump
+    assert held.wait("wigle") == 839 and "wigle" not in look(held, manual=True)
+    clock.move(839)
+    assert held.wait("wigle") == 0 and "wigle" in look(held, manual=True)
+
+
 def test_a_wait_far_longer_than_any_site_asks_for_is_a_wrong_clock_and_is_not_kept(tmp_path):
     clock, sites = Clock(), Answers()
     held = make(clock, sites, tmp_path / "stats.json")
@@ -474,6 +580,31 @@ def test_with_no_internet_a_site_is_asked_again_after_a_minute_and_the_saved_num
     clock.move(1)
     assert look(held) == list(stats.SERVICES)
     assert held.logos.wanted == 3, "a logo is looked for only after a site has answered"
+
+
+def test_a_new_start_asks_at_once_when_the_numbers_are_old_however_lately_a_site_was_tried(tmp_path):
+    clock, sites = Clock(), Answers()
+    path = tmp_path / "stats.json"
+    held = make(clock, sites, path)
+    look(held)
+    clock.move(3 * 3600)
+    for service in stats.SERVICES:
+        sites.reply[service] = stats.Answer(stats.OFFLINE, "No internet connection", reached=False)
+    assert look(held) == list(stats.SERVICES)
+    clock.move(120)
+    again = make(clock, sites, path, signed_in=False)
+    assert look(again) == list(stats.SERVICES), "the numbers are hours old: two minutes since the try do not count"
+
+
+def test_two_looks_at_the_same_moment_ask_a_site_once(monkeypatch):
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    sites.open.clear()
+    monkeypatch.setattr(held, "due", lambda service, saved, manual=False: service == "wigle")
+    assert held.refresh(KEYS) == ["wigle"] and held.refresh(KEYS) == []
+    sites.open.set()
+    settle(held)
+    assert sites.names() == ["wigle"]
 
 
 def test_a_new_start_asks_at_once_unless_the_saved_answer_is_a_few_minutes_old(tmp_path):
@@ -517,7 +648,8 @@ def test_a_new_key_hides_the_old_numbers_and_is_asked_once_even_when_the_site_re
     assert look(held, OTHER) == ["wdgwars"]
     clock.move(3600)
     assert "wigle" not in look(held, OTHER)
-    assert held.view("wigle", KEYS)["state"] == "" and held.view("wigle", KEYS)["numbers"] == {}
+    view = held.view("wigle", KEYS)
+    assert (view["state"], view["numbers"], view["detail"]) == ("", {}, ""), "what another key was told stays with it"
 
 
 def test_the_old_key_brings_its_numbers_and_growth_back_and_another_account_starts_afresh():
@@ -633,6 +765,25 @@ def test_one_point_a_day_is_kept_and_says_how_the_main_number_grew():
     assert stats.last_find([[1, 5], [2, 5], [3, 4]]) == 0 and stats.last_find([[1, 5], [2, 6], [3, 6]]) == 2
 
 
+def test_growth_is_never_told_for_numbers_older_than_a_week():
+    days = 86400
+    old = [[NOW - 400 * days, 100], [NOW - 30 * days, 4000], [NOW - 10 * days, 4100]]
+    assert stats.growth(old, NOW) is None, "the growth of a year is not the growth of now"
+    assert stats.growth(old, NOW - 3 * days) == (100, 20 * days), "a week from its newest point it still was"
+    assert stats.growth(old + [[NOW, 4150]], NOW) == (50, 10 * days), "the time it took is given with it"
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    look(held)
+    clock.move(days)
+    sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"], wifi=48300))
+    look(held, manual=True)
+    clock.move(8 * days)
+    sites.reply["wigle"] = stats.Answer(stats.OFFLINE, "No internet connection", reached=False)
+    look(held)
+    view = held.view("wigle", KEYS)
+    assert view["numbers"]["wifi"] == 48300 and view["growth"] is None and view["last_find"] == NOW + days
+
+
 def test_points_older_than_the_history_and_points_from_the_future_are_dropped():
     clock, sites = Clock(), Answers()
     held = make(clock, sites)
@@ -663,6 +814,105 @@ def test_signing_in_keeps_the_session_reads_the_stats_and_never_keeps_the_passwo
     saved = path.read_text()
     assert "s3cret" not in saved and json.loads(saved)["wardrift_session"] == SESSION
     assert stats.Stats(path, logos=NoLogos()).signed_in() == "blackbeard"
+
+
+def test_the_session_is_on_the_storage_as_soon_as_wardrift_gives_it(tmp_path, monkeypatch):
+    clock, sites = Clock(), Answers()
+    path = tmp_path / "stats.json"
+    held = make(clock, sites, path, signed_in=False)
+    sites.open.clear()
+    monkeypatch.setattr(stats, "sign_in_wardrift", lambda *args: (stats.Answer(stats.OK, "Signed in"), dict(SESSION)))
+    held.sign_in("blackbeard", "word")
+    deadline = time.monotonic() + 5
+    while not sites.asked and time.monotonic() < deadline:
+        time.sleep(0.002)
+    assert json.loads(path.read_text())["wardrift_session"] == SESSION, "before the first numbers are in"
+    sites.open.set()
+    settle(held)
+
+
+def test_a_sign_in_that_comes_back_after_the_screens_were_closed_asks_nothing_until_the_next_look(monkeypatch):
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    look(held)
+    sites.names()
+    clock.move(120)
+    wanted = held.logos.wanted
+    held.close()
+    again = dict(SESSION, token="tok-9")
+    monkeypatch.setattr(stats, "sign_in_wardrift", lambda *args: (stats.Answer(stats.OK, "Signed in"), dict(again)))
+    said = []
+    held.sign_in("blackbeard", "word", said.append)
+    settle(held)
+    assert [answer.state for answer in said] == [stats.OK] and held.signed_in() == "blackbeard"
+    assert sites.names() == [] and held.logos.wanted == wanted, "nothing is read with the menu on the screen"
+    held.opened()
+    assert look(held) == ["wardrift"], "the next look asks with the new sign-in, however new the numbers are"
+    assert sites.asked[-1][2]["token"] == "tok-9"
+    clock.move(120)
+    assert look(held) == []
+
+
+def test_logos_are_looked_for_only_while_the_screens_are_open():
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites, showing=False)
+    assert held.logos.go() is False
+    assert look(held) == list(stats.SERVICES) and held.logos.wanted == 0, "the answers came with the screens closed"
+    held.opened()
+    assert held.logos.wanted == 1 and held.logos.go() is True, "a site was reached, so the next look reads them"
+    held.opened()
+    assert held.logos.wanted == 1
+    clock.move(3 * 3600)
+    look(held)
+    assert held.logos.wanted == 4
+    held.close()
+    assert held.logos.go() is False
+    fresh = make(Clock(), Answers(), showing=False)
+    fresh.opened()
+    assert fresh.logos.wanted == 0, "no site was reached in this run yet"
+
+
+def test_the_logo_of_a_site_is_looked_for_only_once_that_site_has_answered():
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    sites.reply["wdgwars"] = stats.Answer(stats.OFFLINE, "No internet connection", reached=False)
+    assert held.refresh(KEYS, services=("wdgwars",)) == ["wdgwars"]
+    settle(held)
+    assert held.logos.wanted == 0, "a site that did not answer"
+    assert held.refresh(KEYS, services=("wardrift",)) == ["wardrift"]
+    settle(held)
+    assert (held.logos.wanted, held.logos.sites) == (1, ["wardrift"])
+    sites.reply["wigle"] = stats.Answer(stats.AUTH, "WiGLE did not accept the key")
+    assert held.refresh(KEYS, services=("wigle",)) == ["wigle"]
+    settle(held)
+    assert (held.logos.wanted, held.logos.sites) == (2, ["wigle", "wardrift"]), "a site that said no still answered"
+    held.close()
+    held.opened()
+    assert (held.logos.wanted, held.logos.sites) == (3, ["wigle", "wardrift"])
+
+
+def test_a_site_that_is_not_set_up_is_never_asked_for_its_logo(tmp_path):
+    asked = []
+
+    def get(url):
+        asked.append(url)
+        raise OSError("nothing is read in a test")
+    clock, sites = Clock(), Answers()
+    homes = {service: "https://%s.example/" % service for service in stats.SERVICES}
+    held = stats.Stats(tmp_path / "stats.json", clock=clock.time, mono=clock.mono, fetch=sites.fetch(),
+                       logos=sitelogos.Logos(tmp_path / "logos", homes, get, clock.time, clock.mono))
+    held.data["wardrift_session"] = dict(SESSION)
+    held.opened()
+    assert look(held, {}) == ["wardrift"]
+    logos()
+    assert asked == [], "Wardrift's logo comes with the app, and the other two sites are not set up"
+    assert look(held, {name: KEYS[name] for name in accounts.SERVICES["wigle"]}) == ["wigle"]
+    logos()
+    assert asked == ["https://wigle.example/", "https://wigle.example/favicon.ico"]
+    del asked[:]
+    assert look(held, KEYS) == ["wdgwars"]
+    logos()
+    assert asked == ["https://wdgwars.example/", "https://wdgwars.example/favicon.ico"], "WiGLE waits an hour"
 
 
 def test_a_sign_in_that_fails_changes_nothing_and_one_that_breaks_is_noted(tmp_path, monkeypatch, noted):
@@ -771,6 +1021,104 @@ def test_signing_out_erases_the_session_and_the_wardrift_numbers(tmp_path):
     assert held.view("wigle", KEYS)["numbers"] == NUMBERS["wigle"]
 
 
+def test_signing_out_on_storage_that_takes_no_new_file_still_takes_the_sign_in_off_it(tmp_path, monkeypatch, noted):
+    clock, sites = Clock(), Answers()
+    path = tmp_path / "stats.json"
+    held = make(clock, sites, path)
+    look(held)
+    assert "tok-1" in path.read_text()
+    real = os.open
+
+    def full(name, *args, **kwargs):
+        if str(name).endswith(".stats.json"):
+            raise OSError(28, "No space left on device")
+        return real(name, *args, **kwargs)
+    monkeypatch.setattr(os, "open", full)
+    assert held.sign_out() is True and not path.exists(), "a file that cannot be written again is removed"
+    assert held.signed_in() == "" and held.view("wigle", KEYS)["numbers"] == NUMBERS["wigle"]
+    assert "Saving the stats" in noted.read_text()
+    monkeypatch.setattr(os, "open", real)
+    clock.move(3 * 3600)
+    look(held)
+    saved = json.loads(path.read_text())
+    assert saved["wardrift_session"] == {} and saved["services"]["wigle"]["numbers"] == NUMBERS["wigle"]
+
+
+def test_a_sign_out_that_cannot_reach_the_storage_at_all_says_so(tmp_path, monkeypatch, noted):
+    clock, sites = Clock(), Answers()
+    path = tmp_path / "stats.json"
+    held = make(clock, sites, path)
+    look(held)
+
+    def read_only(*args, **kwargs):
+        raise OSError(30, "Read-only file system")
+    monkeypatch.setattr(os, "open", read_only)
+    monkeypatch.setattr(type(path), "unlink", read_only)
+    assert held.sign_out() is False and held.signed_in() == "", "gone from this run, but not from the storage"
+    assert "Erasing the stats" in noted.read_text() or "Saving the stats" in noted.read_text()
+    monkeypatch.undo()
+    assert "tok-1" in path.read_text()
+    assert make(clock, sites, path, signed_in=False).sign_out() is True and "tok-1" not in path.read_text()
+
+
+def test_a_save_that_fails_half_way_leaves_the_file_as_it_was(tmp_path, monkeypatch, noted):
+    clock, sites = Clock(), Answers()
+    path = tmp_path / "stats.json"
+    held = make(clock, sites, path)
+    look(held)
+    before = path.read_text()
+    real = json.dump
+
+    def half(data, out, **kwargs):
+        out.write('{"services": {"wigle": {"numb')
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(stats.json, "dump", half)
+    clock.move(3 * 3600)
+    sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"], wifi=50000))
+    look(held)
+    assert path.read_text() == before and sorted(item.name for item in tmp_path.iterdir() if item != noted) == \
+        ["stats.json"], "the old file is whole and no half file lies beside it"
+    assert held.view("wigle", KEYS)["numbers"]["wifi"] == 50000
+    monkeypatch.setattr(stats.json, "dump", real)
+    assert stats.Stats(path, logos=NoLogos()).view("wigle", KEYS)["numbers"] == NUMBERS["wigle"]
+
+
+def test_a_sign_in_that_never_comes_back_stops_counting_as_one(monkeypatch):
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites, signed_in=False)
+    stuck = threading.Event()
+
+    def site(username, password, base):
+        stuck.wait(5)
+        return stats.Answer(stats.BUSY, "No answer in time", reached=False), None
+    monkeypatch.setattr(stats, "sign_in_wardrift", site)
+    held.sign_in("blackbeard", "word")
+    assert held.signing() and held.view("wardrift", KEYS)["busy"]
+    clock.move(stats.LOST_AFTER - 1)
+    assert held.signing()
+    clock.move(1)
+    assert not held.signing() and not held.view("wardrift", KEYS)["busy"]
+    stuck.set()
+    settle(held)
+
+
+def test_wardrift_is_kept_until_nothing_of_the_account_is_left(tmp_path):
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites, tmp_path / "stats.json", signed_in=False)
+    assert held.kept() is False
+    held.data["wardrift_session"] = dict(SESSION)
+    look(held)
+    assert held.kept() is True
+    clock.move(3600)
+    sites.reply["wardrift"] = stats.Answer(stats.SIGN_IN, stats.ENDED)
+    look(held)
+    assert held.signed_in() == "" and held.kept() is True, "the name and the numbers are still on the device"
+    assert held.sign_out() is True and held.kept() is False and held.last_user() == ""
+    saved = json.loads((tmp_path / "stats.json").read_text())
+    assert saved["wardrift_session"] == {} and "wardrift" not in saved["services"] and \
+        "wardrift" not in saved["history"]
+
+
 def test_signing_out_while_wardrift_is_being_asked_drops_that_answer():
     clock, sites = Clock(), Answers()
     held = make(clock, sites)
@@ -823,12 +1171,13 @@ def test_every_value_of_the_file_is_checked_before_a_screen_sees_it(tmp_path):
     key = stats.mark("wigle", KEYS)
     path.write_text(json.dumps({
         "services": {"wigle": {"state": "ok", "detail": ["x"], "key": key, "owner": key, "time": "soon",
-                               "checked": True, "wait_until": 1e300,
+                               "checked": True, "wait_until": 10 ** 400,
                                "numbers": {"wifi": "48211", "user": {"a": 1}, "rank": 1e400, "month": [3],
                                            "gang": "Owls\x1b[31m", "bluetooth": -5.5, "cell": 10 ** 20}},
                      "wdgwars": {"state": "dancing", "numbers": "many"}, "other": {"state": "ok"}},
         "history": {"wigle": [[NOW, 5], "x", [NOW + 5, "9"], [None, 3], [NOW + 9, 7.5], [NOW - 9, 4, 4],
-                              [NOW + 3, True], [1e300, 8], [NOW - 86400, 2]], "wdgwars": 5},
+                              [NOW + 3, True], [1e300, 8], [10 ** 400, 8], [NOW + 4, 10 ** 400],
+                              [NOW - 86400, 2]], "wdgwars": 5},
         "wardrift_session": {"token": ["x"], "username": " black\nbeard ", "expires": 5}}))
     held = stats.Stats(path, clock=lambda: NOW, logos=NoLogos())
     entry = held.data["services"]["wigle"]
@@ -843,7 +1192,17 @@ def test_every_value_of_the_file_is_checked_before_a_screen_sees_it(tmp_path):
     assert held.view("wdgwars", KEYS)["state"] == ""
 
 
-def test_a_session_from_the_file_is_used_and_a_token_far_too_long_is_cut(tmp_path):
+@pytest.mark.parametrize("field", ["time", "checked", "wait_until"])
+def test_a_number_too_long_for_any_clock_in_the_file_breaks_nothing(tmp_path, field):
+    path = tmp_path / "stats.json"
+    key = stats.mark("wigle", KEYS)
+    entry = {"state": "ok", "key": key, "owner": key, "time": NOW, "checked": NOW, "numbers": {"wifi": 48211}}
+    path.write_text(json.dumps({"services": {"wigle": dict(entry, **{field: 10 ** 400})},
+                                "history": {"wigle": [[10 ** 400, 5], [NOW, 10 ** 400], [NOW, 7]]}}))
+    held = stats.Stats(path, clock=lambda: NOW, logos=NoLogos())
+    assert held.data["services"]["wigle"][field] == 0 and held.data["history"]["wigle"] == [[NOW, 7]]
+    assert held.view("wigle", KEYS)["state"] == stats.OK and held.wait("wigle") == 0
+    assert held.due("wigle", KEYS) in (True, False)
     path = tmp_path / "stats.json"
     path.write_text(json.dumps({"wardrift_session": {"token": "t" * 9000, "username": "blackbeard",
                                                      "expires": "2027-01-01"}}))

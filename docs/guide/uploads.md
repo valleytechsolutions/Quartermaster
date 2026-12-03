@@ -12,7 +12,7 @@ Quartermaster can send your logs to three sites by itself: **WiGLE**, **WDGWars*
 
 ## Getting your keys
 
-Each site gives you a key on its own website. Uploads never need your password. Only [Stats](stats.md) asks for one, once: the sign-in to your Wardrift account, which is never saved.
+Each site gives you a key on its own website. Uploads never need your password. Only [Stats](stats.md) asks for one, once, to sign in to your Wardrift account. The password is never saved.
 
 | Site | Where to find the key |
 | --- | --- |
@@ -30,7 +30,7 @@ Each site gives you a key on its own website. Uploads never need your password. 
 
 Two screens have a shortcut. **K** opens Keys from the summary of a wardrive and from the Uploads screen.
 
-In versions before 1.4.15, Keys is a tile on the menu, with the key **K**. Its place on the menu now belongs to [Stats](stats.md).
+In versions before 1.4.16, Keys is a tile on the menu, with the key **K**. Its place on the menu now belongs to [Stats](stats.md).
 
 ## Entering keys from your phone or computer (easiest)
 

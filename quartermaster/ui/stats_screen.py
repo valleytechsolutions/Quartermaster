@@ -33,6 +33,9 @@ BODY = TAB_TOP + TAB_H + 5
 SPLIT = 172
 UNITS = ((10 ** 12, "T"), (10 ** 9, "B"), (10 ** 6, "M"), (10 ** 3, "K"))
 GROUPED = re.compile(r"\d{1,3}(?:,\d{3})+")
+LINK_SQUARE = ("Sign in with your Wardrift account. The upload key cannot read stats. Your password goes to "
+               "Wardrift only and is never saved.")
+NOT_ERASED = "Storage problem. Wardrift is back after a restart"
 # A mark 14 high. With half of that as the radius every Pillow version draws the same round ends.
 ROUND = {"height": 13, "radius": 7}
 
@@ -118,7 +121,8 @@ def pills(service, n):
         if n.get("level") is not None:
             out.append(("Level %s" % fmt(n["level"]), "Level %s" % fmt(n["level"]), GOLD))
         elif n.get("badges"):
-            out.append(("★ %s badges" % fmt(n["badges"]), "★ %s" % fmt(n["badges"]), GOLD))
+            out.append(("★ %s badge%s" % (fmt(n["badges"]), "" if n["badges"] == 1 else "s"),
+                        "★ %s" % fmt(n["badges"]), GOLD))
     else:
         if n.get("level") is not None:
             out.append(("Lv %s %s" % (fmt(n["level"]), n.get("class") or ""), "Lv %s" % fmt(n["level"]), GOLD))
@@ -135,7 +139,8 @@ def facts(service, n):
                                                  ("Month rank", "month_rank", "prev_month_rank", CYAN))
                 if n.get(key) is not None]
     if service == "wdgwars":
-        return [("Gang", n["gang"], GREEN)] if n.get("gang") else []
+        level = [("Level", fmt(n["level"]), GOLD)] if n.get("level") is not None else []
+        return ([("Gang", n["gang"], GREEN)] if n.get("gang") else []) + level
     return [(name, n[key], color) for name, key, color in (("Class", "class", GOLD), ("Faction", "faction", VIOLET))
             if n.get(key)]
 
@@ -173,11 +178,12 @@ def subline(service, n, signed_in=""):
 
 
 def gain(view, now):
-    """How the main number moved, as (text, color), or None."""
+    """How the main number moved, as (text, color), or None. The growth is "this week" only when it is the growth
+    of about a week: a longer time since the last look is said in days."""
     grown = view["growth"]
     if grown and grown[0] > 0:
         days = max(1, round(grown[1] / 86400))
-        return "▲ %s %s" % (fmt(grown[0]), "this week" if days >= 6 else "in %d day%s"
+        return "▲ %s %s" % (fmt(grown[0]), "this week" if days in (6, 7) else "in %d day%s"
                             % (days, "" if days == 1 else "s")), GREEN
     if view["last_find"]:
         return "Last new find %s" % ago(now - view["last_find"]), MUTED
@@ -215,17 +221,21 @@ def notice(view, app):
     service, name, state = view["service"], view["name"], view["state"]
     if view["busy"] and not view["ready"]:
         return "Signing in", "Asking Wardrift now.", MUTED
-    if view["busy"] or not state:
+    if view["busy"]:
         return "Reading your stats", "Asking %s now." % name, MUTED
+    if not state:
+        return "Reading your stats", "Asking %s in a moment." % name, MUTED
     if state == stats.SIGN_IN:
         if view["detail"] == stats.ENDED:
             return "Sign in to Wardrift", stats.ENDED + ".", AMBER
-        return "Sign in to Wardrift", LINK[service], MUTED
+        return "Sign in to Wardrift", LINK_SQUARE if app.square else LINK[service], MUTED
     if state == stats.NO_KEY:
         return "%s is not linked" % name, LINK[service], MUTED
     if state == stats.AUTH:
         return view["detail"] or "%s did not accept the key" % name, "Check the key under Settings > Keys.", MUTED
-    again = "K3 > Refresh asks again." if app.square else "Press R to ask again."
+    again, wait = "K3 > Refresh asks again." if app.square else "Press R to ask again.", app.stats.wait(service)
+    if wait > 90:
+        again = "It is asked again in %d min." % ((wait + 59) // 60)
     return view["detail"] or "No answer yet", "Nothing is saved from %s yet. %s" % (name, again), MUTED
 
 
@@ -244,7 +254,7 @@ def brief(view, app, narrow=False):
     if not view["busy"] and state == stats.NO_KEY:
         return "No key yet"
     if not view["busy"] and state == stats.SIGN_IN:
-        return "Not signed in yet"
+        return "Sign in again" if view["detail"] == stats.ENDED else "Not signed in yet"
     if narrow and not view["busy"] and state:
         return "Check the key" if state == stats.AUTH else WHY.get(state, "no answer").capitalize()
     return notice(view, app)[0]
@@ -304,15 +314,20 @@ class StatsPages(Screen):
     def __init__(self):
         self.page = self.row = self.top = 0
         self.asked = set()
+        self.name = ""
 
     @property
     def service(self):
         return PAGES[self.page] if self.page else None
 
+    def closed(self, app):
+        app.stats.close()
+
     def views(self, app):
         """Ask the sites that are due, and what each one shows now. A site that Refresh asked and that gave no
         numbers says why."""
         saved = app.accounts()
+        app.stats.opened()
         app.stats.refresh(saved)
         views = [app.stats.view(service, saved) for service in stats.SERVICES]
         for view in views:
@@ -340,7 +355,7 @@ class StatsPages(Screen):
     def hints(self, app):
         saved = app.accounts()
         if not self.page:
-            hints = [("Z/C", "Page"), ("OK", "Open")]
+            hints = [("Z/C", "Page"), ("F/X", "Move"), ("OK", "Open")]
             return hints + ([("R", "Refresh")] if app.stats.linked(saved) else []) + [("Esc", "Back")]
         view = app.stats.view(self.service, saved)
         hints = [("Z/C", "Page")]
@@ -349,8 +364,8 @@ class StatsPages(Screen):
             hints.append(("OK", action[0]))
         if view["ready"]:
             hints.append(("R", "Refresh"))
-        if self.service == "wardrift" and app.stats.signed_in():
-            hints.append(("D", "Sign out"))
+        if self.service == "wardrift" and app.stats.kept():
+            hints.append(("D", "Sign out" if app.stats.signed_in() else "Erase"))
         return hints + [("Esc", "Back")]
 
     def open_keys(self, app, service):
@@ -360,23 +375,35 @@ class StatsPages(Screen):
 
     def sign_in(self, app):
         def named(name):
+            self.name = name
+
             def given(word):
                 app.toast("Signing in to Wardrift…", GOLD, 4)
                 app.stats.sign_in(name, word, lambda answer: app.call_soon(lambda: self.signed(app, answer)))
             app.push(TextInput("Wardrift password", given, hint="It goes to Wardrift only and is never saved.",
-                               limit=128, secret=True, strip=False, peek=True))
-        app.push(TextInput("Wardrift username", named, initial=app.stats.last_user(),
-                           hint="The name you sign in with at wardrift.net.", limit=80))
+                               limit=128, secret=True, strip=False, peek=True, ok="Sign in"))
+        app.push(TextInput("Wardrift username", named, initial=self.name or app.stats.last_user(),
+                           hint="The name you sign in with at wardrift.net.", limit=80, ok="Next"))
 
     def signed(self, app, answer):
         app.toast(answer.detail, GREEN if answer.state == stats.OK else AMBER, 6)
 
     def sign_out(self, app):
+        """Sign out, or with no sign-in left erase the name and the numbers that are still kept. Both ask first."""
+        signed = bool(app.stats.signed_in())
+
         def gone():
-            app.stats.sign_out()
-            app.toast("Signed out of Wardrift")
-        app.confirm("Sign out of Wardrift?", "The sign-in and the saved Wardrift stats are erased from this device.",
-                    "Sign out", gone, danger=True)
+            if app.stats.sign_out():
+                app.toast("Signed out of Wardrift" if signed else "Wardrift erased from this device")
+            else:
+                app.toast(NOT_ERASED, AMBER, 8)
+        if signed:
+            app.confirm("Sign out of Wardrift?",
+                        "The sign-in and the saved Wardrift stats are erased from this device.", "Sign out", gone,
+                        danger=True)
+        else:
+            app.confirm("Erase Wardrift?", "Your Wardrift name and the saved Wardrift stats are erased from this "
+                        "device.", "Erase", gone, danger=True)
 
     def ask(self, app):
         """Refresh, by hand. When no site is asked, say why."""
@@ -387,13 +414,15 @@ class StatsPages(Screen):
         if started:
             return
         linked = [service for service in wanted if app.stats.ready(service, saved)]
-        if not linked:
+        if not linked and "wardrift" in wanted and app.stats.signing():
+            words = "Already signing in"
+        elif not linked:
             words = "Sign in to Wardrift first" if wanted == ("wardrift",) else "Add a key under Settings > Keys first"
         elif any(app.stats.busy(service) for service in linked):
             words = "Already reading"
         else:
             wait = min(app.stats.wait(service) for service in linked)
-            words = "Just read. Try again in %s" % ("%d min" % ((wait + 59) // 60) if wait > 90 else "a minute")
+            words = "Just asked. Try again in %s" % ("%d min" % ((wait + 59) // 60) if wait > 90 else "a minute")
         app.toast(words, AMBER)
 
     def handle(self, key, app):
@@ -420,7 +449,7 @@ class StatsPages(Screen):
         elif key == "R":
             if not key.repeat:
                 self.ask(app)
-        elif key == "D" and self.service == "wardrift" and app.stats.signed_in():
+        elif key == "D" and self.service == "wardrift" and app.stats.kept():
             self.sign_out(app)
         else:
             return super().handle(key, app)
@@ -462,22 +491,23 @@ class StatsPages(Screen):
                     below, color = "%s · %s" % (WHAT[service], mark[0].lower()), mark[1]
                 c.text_right(right, y + 24, below, font("ui", 8), color)
                 room = right - c.text_width(value, face) - 56
+                under = min(room, right - c.text_width(below, font("ui", 8)) - 52)
                 who = subline(service, n, app.stats.signed_in() if service == "wardrift" else "")
             else:
                 width = int(c.text_width(mark[0], font("monob", 8))) + 10 if mark else 0
                 if mark:
                     fill = BG if chosen and mark[2] == SURFACE_2 else mark[2]
                     c.pill(right - width, y + 12, mark[0], font("monob", 8), mark[1], fill, pad=5, **ROUND)
-                room = right - width - 56
+                room = under = right - width - 56
                 who = brief(view, app)
             used = c.text((46, y + 5), view["name"], font("bold", 12), TEXT, width=room) + 8
             moved = gain(view, now)
             if moved and moved[1] == GREEN:
-                for words in (moved[0], moved[0].rsplit(" ", 2)[0]):
+                for words in (moved[0], " ".join(moved[0].split(" ")[:2])):
                     if used + c.text_width(words, font("bold", 9)) <= room:
                         c.text((46 + used, y + 7), words, font("bold", 9), GREEN)
                         break
-            c.text((46, y + 21), who, font("ui", 9), MUTED, width=room)
+            c.text((46, y + 21), who, font("ui", 9), MUTED, width=under)
 
     def site(self, c, app, view):
         service, n, now = view["service"], view["numbers"], app.stats.clock()
@@ -505,11 +535,10 @@ class StatsPages(Screen):
         c.text((44, BODY - 2), view["name"], font("display", 15), TEXT, width=SPLIT - 48)
         who = subline(service, n, app.stats.signed_in() if service == "wardrift" else "")
         c.text((44, BODY + 15), who, font("ui", 9), MUTED, width=SPLIT - 48)
-        value = fmt(n.get(stats.HEADLINE[service]))
-        face = next((font("display", size) for size in (27, 23, 19)
-                     if c.text_width(value, font("display", size)) <= SPLIT - 14), font("display", 16))
-        if c.text_width(value, face) > SPLIT - 14:
-            value = short(n.get(stats.HEADLINE[service]))
+        whole = n.get(stats.HEADLINE[service])
+        value, face = next(((text, font("display", size)) for text in (fmt(whole), short(whole))
+                            for size in (27, 23, 19) if c.text_width(text, font("display", size)) <= SPLIT - 14),
+                           (short(whole), font("display", 19)))
         c.put((8, BODY + 54), value, face, TEXT, "ls")
         c.text((8, BODY + 56), WHAT[service], font("ui", 9), color)
         moved = gain(view, now)
@@ -519,10 +548,10 @@ class StatsPages(Screen):
         self.meter(c, meter(service, n), 8, BODY + 99, SPLIT - 14)
         x0 = SPLIT + 2
         if view["time"]:
-            read = ago(now - view["time"])
-            if not view["busy"] and view["state"] != stats.OK:
-                read = "%s · %s" % (read, WHY.get(view["state"], "no answer"))
-            room = right - x0 - (width + 5 if mark else 0)
+            read, room = ago(now - view["time"]), right - x0 - (width + 5 if mark else 0)
+            why = "%s · %s" % (read, WHY.get(view["state"], "no answer"))
+            if not view["busy"] and view["state"] != stats.OK and c.text_width(why, font("ui", 8)) <= room:
+                read = why
             c.text_right(right - (width + 5 if mark else 0), BODY + 2, c.fit(read, room, font("ui", 8)),
                          font("ui", 8), FAINT)
         rows = tiles(service, n)
@@ -574,7 +603,8 @@ class StatsPages(Screen):
         side = 4 if ui.large else 3
         x, y = 5 + int(c.text_width(title, ui.bold)) + 2 * side, (ui.top - side) // 2
         for i in range(len(PAGES)):
-            c.rect((x, y, x + side - 1, y + side - 1), fill=GOLD if i == self.page else FAINT, radius=side // 2)
+            c.rect((x, y, x + side - 1, y + side - 1), fill=GOLD if i == self.page else FAINT,
+                   radius=side // 2 if ui.large else 0)
             x += 2 * side
         if self.page:
             return self.square_site(ui, c, app, views[self.page - 1])
@@ -601,18 +631,18 @@ class StatsPages(Screen):
             badge(c, app, service, 5, y - 1 + (height - 2 - side) // 2, side)
             x, right = 5 + side + (8 if ui.large else 4), size - 7
             said, tint = word(view)
-            if max(c.text_width(name, ui.bold) for name in stats.NAMES.values()) + c.text_width(said, ui.small) + 5 \
-                    > right - x:
+            if max(c.text_width(name, ui.bold) for name in stats.NAMES.values()) + c.text_width(said, ui.small) \
+                    + (5 if ui.large else 3) > right - x:
                 said = ""
             c.text_right(right, y + lift, said, ui.small, tint)
             c.text((x, y), view["name"], ui.bold, TEXT, width=right - x)
             y += ui.bold.size + (5 if ui.large else 3)
             if n:
                 value = n.get(stats.HEADLINE[service])
-                shown = fmt(value)
-                if c.text_width("%s %s" % (shown, BRIEF[service]), ui.bold) > right - x:
+                shown, gap = fmt(value), 5 if ui.large else 4
+                if c.text_width(shown, ui.bold) + gap + c.text_width(BRIEF[service], ui.small) > right - x:
                     shown = short(value)
-                used = c.text((x, y), shown, ui.bold, TEXT, width=right - x) + (5 if ui.large else 4)
+                used = c.text((x, y), shown, ui.bold, TEXT, width=right - x) + gap
                 c.text((x + used, y + lift), BRIEF[service], ui.small, MUTED, width=right - x - used)
                 below = gain(view, now) or (subline(service, n, app.stats.signed_in() if service == "wardrift"
                                                     else ""), MUTED)
@@ -625,7 +655,7 @@ class StatsPages(Screen):
     def square_site(self, ui, c, app, view):
         service, n, now, size = view["service"], view["numbers"], app.stats.clock(), ui.size
         side = 44 if ui.large else 24
-        y, step = ui.top + 3, ui.small.size + 3
+        y, step = ui.top + (3 if ui.large else 5), ui.small.size + 3
         badge(c, app, service, 4, y, side)
         x, top = 4 + side + (8 if ui.large else 5), y + side + (6 if ui.large else 4)
         action = self.action(app, view)
@@ -633,7 +663,8 @@ class StatsPages(Screen):
         visible = max(1, (ui.bottom - top) // step)
         if not n:
             title, words, tint = plain(view, app)
-            c.put((x, y + side / 2), title, ui.bold, COLORS[service], "lm")
+            warns = word(view)[1]
+            c.put((x, y + side / 2), title, ui.bold, warns if warns in (RED, AMBER) else COLORS[service], "lm")
             count = len(c.wrap(words, size - 10, ui.small))
             self.top = max(0, min(self.top, count - visible))
             ui.paragraph(c, words, top, tint, face=ui.small, offset=self.top)
@@ -648,11 +679,17 @@ class StatsPages(Screen):
         c.put((x, y + side - ui.small.size - (8 if ui.large else 5)), shown, face, TEXT, "ls")
         said, tint = word(view)
         c.text_right(size - 4, y + side - ui.small.size - 3, said, ui.small, tint)
-        c.text((x, y + side - ui.small.size - 3), WHAT[service], ui.small, COLORS[service],
-               width=room - (c.text_width(said, ui.small) + 4 if said else 0))
-        rows = []
-        if not view["busy"] and view["state"] != stats.OK and view["detail"]:
+        beside = room - (c.text_width(said, ui.small) + 4 if said else 0)
+        label = WHAT[service]
+        if c.text_width(label, ui.small) > beside:
+            label = BRIEF[service][:1].upper() + BRIEF[service][1:]
+        c.text((x, y + side - ui.small.size - 3), label, ui.small, COLORS[service], width=beside)
+        rows, saved = [], not view["busy"] and view["state"] != stats.OK
+        read = [("Read", ago(now - view["time"]), MUTED)] if view["time"] else []
+        if saved and view["detail"]:
             rows.append(("", view["detail"], AMBER))
+        if saved:
+            rows += read
         who = subline(service, n, app.stats.signed_in() if service == "wardrift" else "")
         if who:
             rows.append(("", who, MUTED))
@@ -666,8 +703,8 @@ class StatsPages(Screen):
             if bar[2] is not None:
                 rows.append((None, bar[2], bar[3]))
         rows += [(name, text, TEXT if text != "—" else FAINT) for name, text in tiles(service, n)]
-        if view["time"]:
-            rows.append(("Read", ago(now - view["time"]), MUTED))
+        if not saved:
+            rows += read
         lines = []
         for name, text, tint in rows:
             if name is None:
@@ -681,7 +718,7 @@ class StatsPages(Screen):
                           ("pair", "", snug(c, text, size - 10, ui.small), tint)]
         self.top = max(0, min(self.top, len(lines) - visible))
         if self.bar(c, size - 1, top, visible * step, self.top, visible, len(lines)):
-            foot = "↔ site · ↕ scroll"
+            foot = "↔ site · ↕ · K3 actions"
         for kind, name, text, tint in lines[self.top:self.top + visible]:
             if kind == "bar":
                 c.progress((5, top + 2, size - 6, top + (8 if ui.large else 6)), text, fg=tint, bg=SURFACE_2)
