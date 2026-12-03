@@ -20,7 +20,7 @@ PICTURE = re.compile(r"<img src=\"\.\./screens/diy/(128|240)/([a-z-]+)\.png\" wi
 SCREEN_WORDS = {
     "quartermaster/ui/square.py": ("Phone / PC setup", "Address and PIN", "Pan details", "Dismiss alert",
                                    "Quiet 10 min", "Connect the Pi and phone to the same network.",
-                                   "Stop the wardrive to change this.", "Raspberry Pi DIY"),
+                                   "Raspberry Pi DIY"),
     "quartermaster/ui/screens.py": ("Plug in a USB GPS or connect a receiver through gpsd.", "Check adapter",
                                     "GPS searching", "No fix yet", "Start wardrive", "Stop wardrive",
                                     "New wardrive", "Upload again", "Test keys", "Radio for aircraft (RTL-SDR)",
@@ -145,6 +145,13 @@ def test_the_pi_words_in_the_guide_are_the_words_on_the_screen():
         for phrase in phrases:
             assert phrase in guide, phrase
             assert phrase.replace("X", "%s") in code, phrase
+
+
+def test_the_pi_settings_lock_words_in_the_guide_are_the_words_on_the_screen():
+    guide = "\n".join(read(page) for page in pages())
+    assert "Stop %s to change this." in read(ROOT / "quartermaster/ui/square.py")
+    for holder in ("the wardrive", "Recon"):
+        assert "Stop %s to change this." % holder in guide
 
 
 def test_a_page_that_quotes_a_message_a_pi_words_differently_gives_the_pi_words_in_its_diy_part():
