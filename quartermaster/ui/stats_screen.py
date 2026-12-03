@@ -511,6 +511,9 @@ class StatsPages(Screen):
                     c.pill(right - width, y + 12, mark[0], font("monob", 8), mark[1], fill, pad=5, **ROUND)
                 room = under = right - width - 56
                 who = brief(view, app)
+                if c.text_width(who, font("ui", 9)) > under:
+                    head = who.split(": ", 1)[0]
+                    who = head if c.text_width(head, font("ui", 9)) <= under else brief(view, app, narrow=True)
             used = c.text((46, y + 5), view["name"], font("bold", 12), TEXT, width=room) + 8
             moved = gain(view, now)
             if moved and moved[1] == GREEN:

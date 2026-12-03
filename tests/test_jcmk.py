@@ -550,7 +550,7 @@ def test_one_node_mode_runs_at_a_time_and_each_holds_back_a_wardrive(device, tmp
         app.home()
         start()
         assert not app.wardriving and not app.recon_running and app.toast_text == on
-        assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)) == on
+        assert " ".join(drawn_in(app, monkeypatch, gfx.AMBER, face)).replace("\u00a0", " ") == on
     app.jcmk = JLink()
     app.start_wardrive()
     app.push(jcmk_screen.JcmkNode())

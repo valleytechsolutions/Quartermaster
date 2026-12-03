@@ -1343,6 +1343,18 @@ def test_on_a_hat_a_path_through_the_menus_is_not_broken_at_its_arrow(device, tm
         assert not [line for line in lines if line.startswith(">") or line.endswith(">")]
 
 
+def test_on_a_hat_a_notice_keeps_a_path_through_the_menus_whole(device, tmp_path, drawn):
+    if device == "cardputer":
+        return
+    app = linked(tmp_path, keys=None, signed_in=False)
+    opened(app)
+    for words in ("Add a key under Settings > Keys first", "Add your upload keys under Settings > Keys"):
+        app.toast(words, gfx.AMBER)
+        lines = said(app, drawn)
+        assert any("Settings\u00a0>\u00a0Keys" in line for line in lines), lines
+        assert not [line for line in lines if line.startswith(">") or line.endswith(">")], lines
+
+
 def test_on_a_hat_a_page_starts_at_its_top_again_when_numbers_turn_into_words_or_words_into_numbers(
         device, tmp_path, drawn, monkeypatch):
     if device == "cardputer":
@@ -1397,6 +1409,24 @@ def test_the_first_page_of_a_hat_says_why_a_site_gave_no_answer_once_and_in_ambe
     texts = [words for words, _, _, _ in inked(app, monkeypatch)]
     assert "No internet" in texts and "Site error" in texts, "only a second No answer gives way to the reason"
     assert "No internet connection" not in texts and "WDGWars answered 404" not in texts
+
+
+def test_a_reason_too_long_for_its_row_on_the_first_page_is_said_short_and_whole(tmp_path, drawn):
+    app = linked(tmp_path)
+    app.sites.reply["wigle"] = stats.Answer(stats.BUSY, "Connection problem: the answer could not be read",
+                                            reached=False)
+    app.sites.reply["wdgwars"] = stats.Answer(stats.ERROR, stats.UNREADABLE % "WDGWars")
+    app.sites.reply["wardrift"] = stats.Answer(stats.ERROR, "Wardrift answered 418: " + "a reason " * 20)
+    opened(app)
+    lines = said(app, drawn)
+    for words in ("Connection problem", "Site error", "Wardrift answered 418"):
+        assert words in lines, (words, lines)
+    assert not [line for line in lines if "…" in line], lines
+    app.sites.reply["wigle"] = stats.Answer(stats.BUSY, "WiGLE is busy (503)", wait=5 * 60)
+    app.clock.move(61)
+    act(app, "Refresh")
+    answered(app)
+    assert "WiGLE is busy (503)" in said(app, drawn), "a reason that fits is said whole"
 
 
 def test_the_footer_of_a_hat_names_k3_only_when_k3_has_something_to_offer(device, tmp_path, drawn, monkeypatch):
