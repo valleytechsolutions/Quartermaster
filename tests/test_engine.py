@@ -1931,7 +1931,7 @@ class Quick(Moving):
 
 
 @pytest.mark.parametrize("whole_seconds, apart, read_at, heard_at, accuracy", [(True, 1.0, 59, 34.0, 4.0),
-                                                                               (False, 0.3, 59.9, 34.8, 6.0)])
+                                                                               (False, 0.1, 59.9, 34.9, 4.0)])
 def test_a_gps_that_tells_its_place_ten_times_a_second_leaves_as_many_seconds_of_fixes_as_a_slow_one(
         tmp_path, whole_seconds, apart, read_at, heard_at, accuracy):
     gps = Quick(whole_seconds)
