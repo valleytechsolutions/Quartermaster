@@ -5,8 +5,8 @@ import subprocess
 import sys
 import urllib.error
 
-from quartermaster import updates_check
-from quartermaster.updates_check import GITHUB, LATEST, OFFLINE, RELEASES, REGISTRY, STORE, UNKNOWN, check
+from quartermaster.online import updates_check
+from quartermaster.online.updates_check import GITHUB, LATEST, OFFLINE, REGISTRY, RELEASES, STORE, UNKNOWN, check
 
 
 class Web:

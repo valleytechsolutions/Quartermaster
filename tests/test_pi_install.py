@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from quartermaster import __main__, hardware, lora, updates_check
+from quartermaster import __main__
+from quartermaster.lora import sx1262
+from quartermaster.online import updates_check
+from quartermaster.system import hardware
 from tools import build_deb
 
 
@@ -22,7 +25,7 @@ def test_pi_probe_uses_usb_gps_without_probing_the_hat(profile, monkeypatch, cap
     monkeypatch.setattr(hardware, "gps_candidates", ports)
     monkeypatch.setattr(hardware, "wifi_adapters", lambda: [])
     monkeypatch.setattr(hardware, "stalled_usb_adapters", lambda: [])
-    monkeypatch.setattr(lora, "Cap", lambda: pytest.fail("Pi probe tried to open the Cap"))
+    monkeypatch.setattr(sx1262, "Cap", lambda: pytest.fail("Pi probe tried to open the Cap"))
     assert __main__.main(["--display", profile, "--probe"]) == 0
     assert capsys.readouterr().out.splitlines() == ["display  " + profile, "gps   /dev/ttyACM0  USB GPS"]
 
@@ -30,8 +33,9 @@ def test_pi_probe_uses_usb_gps_without_probing_the_hat(profile, monkeypatch, cap
 @pytest.mark.parametrize("profile", ["st7735-128", "st7789-240"])
 def test_handheld_entry_opens_selected_hat_and_closes_it_on_exit(profile, monkeypatch, tmp_path):
     from unittest.mock import Mock
-    from quartermaster import config, engine
-    from quartermaster.gnss import GPS
+    from quartermaster.system import config
+    from quartermaster.modes import engine
+    from quartermaster.logbook.gnss import GPS
     from quartermaster.ui import app, hat
 
     panel, buttons = Mock(), Mock()
@@ -111,7 +115,7 @@ def test_pi_installer_contains_both_profiles_and_an_unprivileged_launcher(tmp_pa
     assert (stage / "etc/quartermaster/display").read_text().strip() == "st7735-128"
     assert (stage / "DEBIAN/conffiles").read_text().strip() == "/etc/quartermaster/display"
     assert (stage / "usr/lib/quartermaster/app/quartermaster/ui/hat.py").is_file()
-    for name in ("stats.py", "sitelogos.py", "ui/stats_screen.py", "assets/logos/wardrift.png"):
+    for name in ("online/stats.py", "online/sitelogos.py", "ui/stats_screen.py", "assets/logos/wardrift.png"):
         assert (stage / "usr/lib/quartermaster/app/quartermaster" / name).is_file(), name
     assert not any(stage.rglob("__pycache__"))
     unit = (stage / "usr/lib/systemd/system/quartermaster@.service").read_text()

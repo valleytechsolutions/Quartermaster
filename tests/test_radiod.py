@@ -10,7 +10,7 @@ import time
 
 import pytest
 
-from quartermaster import deepscan, monitor, radio_helper
+from quartermaster.radio import deepscan, helper_client, monitor
 
 HERE = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("radiod", HERE / "packaging" / "radiod.py")
@@ -448,7 +448,7 @@ def serve(radios, monkeypatch):
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
     thread = threading.Thread(target=helper.serve_connection, args=(theirs,), daemon=True)
     thread.start()
-    client = radio_helper.Client("unused", connect=lambda path: ours).open()
+    client = helper_client.Client("unused", connect=lambda path: ours).open()
     return helper, client, thread
 
 
@@ -460,7 +460,7 @@ def test_the_app_and_the_helper_talk_over_one_socket_and_closing_it_restores(rad
                                    "\tSSID: %s\n" % (i >> 8, i & 255, "N%05d" % i + "x" * 40) for i in range(2500))
         text = client.request("scan", iface="wlan1")["text"]
         assert text == radios.scan_text and len(text) > 3 * radiod.CHUNK
-        with pytest.raises(radio_helper.HelperError):
+        with pytest.raises(helper_client.HelperError):
             client.request("reg")
         adapters = {a["interface"]: a for a in client.request("adapters")["adapters"]}
         assert adapters["wlan0"]["usb"] is False and adapters["wlan0"]["connected"] is True
@@ -474,7 +474,7 @@ def test_the_app_and_the_helper_talk_over_one_socket_and_closing_it_restores(rad
         deadline = time.monotonic() + 3
         while not got and time.monotonic() < deadline:
             time.sleep(0.01)
-        received, dropped, freq, switched, frames = radio_helper.split_batch(got[0])
+        received, dropped, freq, switched, frames = helper_client.split_batch(got[0])
         assert (received, dropped) == (5, 1) and [bytes(f) for f in frames] == [b"\x00" * 30, b"\x01" * 40]
     finally:
         client.close()
@@ -484,18 +484,18 @@ def test_the_app_and_the_helper_talk_over_one_socket_and_closing_it_restores(rad
 
 
 def test_the_app_reads_the_helper_state(tmp_path, monkeypatch):
-    assert radio_helper.state({}) == ("off", radio_helper.WORDS["off"])
-    assert radio_helper.state({"deep_scan": True}, path=str(tmp_path / "none.sock"))[0] == "missing"
+    assert helper_client.state({}) == ("off", helper_client.WORDS["off"])
+    assert helper_client.state({"deep_scan": True}, path=str(tmp_path / "none.sock"))[0] == "missing"
 
     def refused(path):
         raise PermissionError(13, "Permission denied")
-    client = lambda path: radio_helper.Client(path, connect=refused)
-    assert radio_helper.state({"deep_scan": True}, client=client)[0] == "no_group"
-    assert "Restart" in radio_helper.state({"radio_tuning": True}, client=client)[1]
+    client = lambda path: helper_client.Client(path, connect=refused)
+    assert helper_client.state({"deep_scan": True}, client=client)[0] == "no_group"
+    assert "Restart" in helper_client.state({"radio_tuning": True}, client=client)[1]
 
     def broken(path):
         raise OSError(5, "Input/output error")
-    found = radio_helper.state({"direct_scan": True}, client=lambda p: radio_helper.Client(p, connect=broken))
+    found = helper_client.state({"direct_scan": True}, client=lambda p: helper_client.Client(p, connect=broken))
     assert found[0] == "error" and found[1].startswith("Radio helper failed")
 
 
@@ -523,7 +523,7 @@ def test_the_app_and_the_helper_agree_on_drivers_and_flock_prefixes():
     assert deepscan.DRIVERS == radiod.DRIVERS
     assert frozenset(radiod.FLOCK_OUIS) == monitor.FLOCK_OUIS
     assert not monitor.FLOCK_OUIS & monitor.ESPRESSIF_LEFT_OUT
-    assert radio_helper.HEADER.format == radiod.Relay.HEADER.format
+    assert helper_client.HEADER.format == radiod.Relay.HEADER.format
 
 
 def test_the_helper_parses_phy_and_interface_info():
@@ -677,7 +677,7 @@ def test_a_long_scan_never_holds_up_other_requests(radios, monkeypatch):
         first = threading.Thread(target=lambda: results.append(client.request("scan", iface="wlan1")))
         first.start()
         time.sleep(0.1)
-        with pytest.raises(radio_helper.HelperError, match="busy"):
+        with pytest.raises(helper_client.HelperError, match="busy"):
             client.request("scan", iface="wlan1")
         first.join(timeout=5)
     finally:

@@ -8,7 +8,9 @@ import time
 import pytest
 from PIL import Image
 
-from quartermaster import biscuit, config, radio_helper
+from quartermaster.nodes import biscuit
+from quartermaster.radio import helper_client
+from quartermaster.system import config
 from quartermaster.ui import biscuit_screen, gfx, icons, node_screen, screens
 from quartermaster.ui.app import NODE_ON, NODE_ON_SHORT
 from tests import test_pi_words, test_radiod
@@ -406,7 +408,7 @@ def test_a_running_node_keeps_its_monitor_from_hopping(radios):  # noqa: F811
 
 def test_the_client_hands_biscuit_messages_to_its_sink():
     ours, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-    client = radio_helper.Client(connect=lambda path: ours).open()
+    client = helper_client.Client(connect=lambda path: ours).open()
     got = []
     client.biscuit = got.append
     theirs.send(b"B" + json.dumps({"kind": "status", "state": "scanning"}).encode())
@@ -469,7 +471,7 @@ class FakeClient:
                         self.biscuit(message)
             threading.Thread(target=talk, daemon=True).start()
             return {"channels": 59}
-        raise radio_helper.HelperError("refused")
+        raise helper_client.HelperError("refused")
 
     def close(self):
         self.closed.set()
@@ -544,11 +546,11 @@ def test_a_missing_helper_is_said_in_the_words_of_the_device(tmp_path):
     link = biscuit.BiscuitLink(connect=lambda: (None, "missing", ""), diy=True)
     assert link.start()
     assert wait_for(lambda: link.state == biscuit.FAILED)
-    assert link.error == radio_helper.words("missing", diy=True)
+    assert link.error == helper_client.words("missing", diy=True)
 
 
 def drawn_in(app, monkeypatch, color, face=None):
-    """The texts the screen draws now in one colour, and in one font when given."""
+    """The texts the screen draws now in one color, and in one font when given."""
     found, put = [], gfx.Canvas.put
 
     def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
@@ -631,7 +633,7 @@ def test_the_biscuit_screen_in_every_state_on_every_screen(device, tmp_path, dra
         look(app)
     press(app, "ENTER")
     assert app.biscuit.state == biscuit.OFF
-    app.biscuit.state, app.biscuit.error = biscuit.FAILED, radio_helper.words("missing", diy=bool(app.square))
+    app.biscuit.state, app.biscuit.error = biscuit.FAILED, helper_client.words("missing", diy=bool(app.square))
     look(app)
     said(device, drawn, [])
     assert any("Pager:v1.1.0" in text for text in drawn) and any("Biscuit Pro" in text for text in drawn)
@@ -917,7 +919,7 @@ def test_a_helper_of_the_last_version_is_told_apart_from_a_failure():
     class Old(FakeClient):
         def request(self, cmd, timeout=None, **args):
             if cmd == "biscuit_node" and "tag" in args:
-                raise radio_helper.HelperError("unexpected argument")
+                raise helper_client.HelperError("unexpected argument")
             return super().request(cmd, timeout, **args)
     link = biscuit.BiscuitLink(connect=lambda: (Old(), "ready", ""))
     link.tag = True

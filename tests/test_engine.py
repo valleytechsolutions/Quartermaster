@@ -15,10 +15,12 @@ import types
 
 import pytest
 
-from quartermaster import engine, gnss, hardware, tracker, wigle
-from quartermaster.engine import Wardrive
-from quartermaster.gnss import GPS
-from quartermaster.wifi import parse_iw_scan
+from quartermaster.logbook import gnss, tracker, wigle
+from quartermaster.logbook.gnss import GPS
+from quartermaster.modes import engine
+from quartermaster.modes.engine import Wardrive
+from quartermaster.radio.wifi import parse_iw_scan
+from quartermaster.system import hardware
 from tests.fakes import NO_FIX, Clock, QuietFleet, cards, networks, on_a_card
 from tests.test_core import NO_COUNTRY, NO_RMC_FIX, PHY, SCAN, FIX, NOW, gga, one_radio, rmc
 
@@ -401,7 +403,7 @@ def test_a_track_log_cut_by_a_power_loss_loses_only_its_half_row_at_the_next_sta
 
 def test_fleet_adds_and_drops_adapters_live():
     import threading
-    from quartermaster.wifi import WifiFleet
+    from quartermaster.radio.wifi import WifiFleet
     seen, ready = [], threading.Event()
 
     class Scanner:
@@ -432,7 +434,7 @@ def test_fleet_adds_and_drops_adapters_live():
 
 @pytest.mark.parametrize("gap", [False, True])
 def test_a_replacement_using_the_same_interface_waits_for_the_old_scan(gap):
-    from quartermaster.wifi import AdapterScanner, WifiFleet
+    from quartermaster.radio.wifi import AdapterScanner, WifiFleet
 
     old = dict(ADAPTERS[0], phy="phy1", label="first radio")
     new = dict(old, phy="phy2", label="replacement radio")
@@ -476,7 +478,7 @@ def test_a_replacement_using_the_same_interface_waits_for_the_old_scan(gap):
 
 
 def test_stop_does_not_wait_for_the_wifi_sweep_in_progress_and_keeps_every_row_and_count(tmp_path, monkeypatch):
-    from quartermaster import wifi
+    from quartermaster.radio import wifi
     monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
     dumps, sweeping = [], threading.Event()
 
@@ -508,7 +510,7 @@ def test_stop_does_not_wait_for_the_wifi_sweep_in_progress_and_keeps_every_row_a
     assert sorted(row[0] for row in rows_of(drive.log_path)) == ["aa:bb:cc:dd:ee:01", "aa:bb:cc:dd:ee:03"]
 
 
-def test_an_all_day_drive_makes_room_in_memory_and_still_summarises_every_device(tmp_path, monkeypatch):
+def test_an_all_day_drive_makes_room_in_memory_and_still_summarizes_every_device(tmp_path, monkeypatch):
     monkeypatch.setattr(engine, "MAX_TRACKED", 10)
     clock = [NOW]
     drive = Wardrive(dict(TRACK), FakeGPS(FIX), root=tmp_path, adapters=ADAPTERS, fleet=QuietFleet,
@@ -1305,7 +1307,7 @@ def test_rows_that_only_say_the_car_moved_are_not_kept_even_in_the_journal(tmp_p
 
 
 def test_the_journal_is_hidden_from_uploads_the_logs_list_and_pruning(tmp_path):
-    from quartermaster import uploads
+    from quartermaster.online import uploads
     drive, clock = closest_and_furthest(tmp_path)
     drive._wifi_sink(networks(20), ADAPTERS[0])
     journal = wigle.journal_path(drive.log_path)
@@ -1347,7 +1349,7 @@ def test_the_log_appears_only_once_it_is_whole_and_on_disk_and_then_the_journal_
 
 
 def test_a_journal_that_reaches_the_rotation_size_becomes_a_log_of_its_own(tmp_path, monkeypatch):
-    from quartermaster import uploads
+    from quartermaster.online import uploads
     monkeypatch.setattr(engine, "ROTATE_BYTES", 3000)
     drive, clock = closest_and_furthest(tmp_path)
     heard = networks(60)
@@ -1693,7 +1695,7 @@ def test_a_part_that_cannot_be_compacted_counts_no_rows_and_loses_no_summary_lin
 
 
 def sky_drive(tmp_path, gps=None, sdr=True, fleet=FakeFleet, **cfg):
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     from tests.fakes import FakeRtlAdsb
     fake = FakeRtlAdsb()
     receiver = functools.partial(adsb.Receiver, launcher=fake,
@@ -1732,7 +1734,7 @@ def test_an_aircraft_heard_only_while_waiting_for_the_fix_is_not_counted(tmp_pat
 
 
 def test_aircraft_are_heard_beside_wifi_and_written_beside_the_wigle_log_at_the_stop(tmp_path):
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     from tests.fakes import plane
     drive, fake = sky_drive(tmp_path)
     wait_for(lambda: fake.processes)
@@ -1763,7 +1765,7 @@ def test_with_aircraft_off_no_receiver_is_made(tmp_path):
 
 
 def test_without_the_stick_the_wardrive_logs_wifi_as_ever_and_says_why_no_aircraft(tmp_path):
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     drive, fake = sky_drive(tmp_path, sdr=False)
     wait_for(lambda: drive.status()["adsb"]["state"] == adsb.NO_DONGLE)
     assert drive.status()["rows"] == 3 and fake.started == []
@@ -1808,7 +1810,7 @@ def test_aircraft_count_from_the_first_fix(tmp_path):
 
 
 def test_aircraft_left_in_a_journal_by_a_power_cut_are_finished_at_the_next_start(tmp_path):
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     from tests.fakes import plane
     logs = tmp_path / "logs"
     logs.mkdir()
@@ -1824,7 +1826,7 @@ def test_aircraft_left_in_a_journal_by_a_power_cut_are_finished_at_the_next_star
 
 
 def test_with_aircraft_on_a_wardrive_starts_without_wifi_or_bluetooth(tmp_path):
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     from tests.fakes import FakeRtlAdsb
     fake = FakeRtlAdsb()
     receiver = functools.partial(adsb.Receiver, launcher=fake,
@@ -2154,7 +2156,7 @@ def test_a_stop_waits_for_a_save_under_way_and_no_save_starts_once_the_stop_has_
 
 
 def test_a_summary_line_of_a_device_caught_between_two_sightings_is_still_written():
-    from quartermaster.tracker import WIFI, Device, Ends, Tracker
+    from quartermaster.logbook.tracker import WIFI, Device, Ends, Tracker
     tracker, device = Tracker(extremes=True), Device(WIFI, "AA:BB:CC:DD:EE:01", NOW)
     device.ends = Ends()
     row = engine._summary_row(device, tracker)

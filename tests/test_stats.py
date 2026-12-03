@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from quartermaster import accounts, sitelogos, stats, uploads
+from quartermaster.online import accounts, sitelogos, stats, uploads
 from tests.test_uploads import KEYS
 
 NOW = 1795000000

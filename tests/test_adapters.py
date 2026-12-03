@@ -2,7 +2,7 @@ import importlib.util
 from pathlib import Path
 import re
 
-from quartermaster import hardware
+from quartermaster.system import hardware
 from quartermaster.ui import app as app_module, gfx, screens
 from tests.fakes import NO_FIX, Hardware
 from tests.test_ui import make_app, press, screen_text

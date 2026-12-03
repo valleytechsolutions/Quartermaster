@@ -2,8 +2,9 @@ import random
 
 import pytest
 
-from quartermaster import config, deepscan, hardware, planner, powerguard, radio_helper
-from quartermaster.engine import Wardrive
+from quartermaster.modes.engine import Wardrive
+from quartermaster.radio import deepscan, helper_client, planner
+from quartermaster.system import config, hardware, powerguard
 from quartermaster.ui import gfx
 from tests.fakes import Fleet, Gps, NoBle, networks
 from tests.test_core import FIX, NOW
@@ -48,7 +49,7 @@ class MultiClient(FakeClient):
     def request(self, cmd, timeout=None, **args):
         self.requests.append((cmd, args))
         if cmd in self.fail:
-            raise radio_helper.HelperError("%s failed" % cmd)
+            raise helper_client.HelperError("%s failed" % cmd)
         if cmd == "adapters":
             return {"ok": True, "adapters": [
                 {"interface": a["interface"], "usb": a["external"], "connected": a.get("connected", False),
@@ -56,7 +57,7 @@ class MultiClient(FakeClient):
                 for a in self.adapters]}
         if cmd == "monitor_start":
             if args["iface"] in self.refuse_start:
-                raise radio_helper.HelperError("monitor mode failed")
+                raise helper_client.HelperError("monitor mode failed")
             vif = "qmmon%d" % self.next_vif
             self.next_vif += 1
             self.live[vif] = args["iface"]
@@ -794,7 +795,7 @@ def test_an_adapter_plugged_in_mid_drive_listens_only_on_the_channels_its_phy_al
             if cmd == "hop_plan" and client.live.get(args["vif"]) == "wlan5":
                 bad = [step[0] for step in args["plan"] if step[0] not in narrow]
                 if bad:
-                    raise radio_helper.HelperError("frequency %d not allowed" % bad[0])
+                    raise helper_client.HelperError("frequency %d not allowed" % bad[0])
             return reply
         client.request = request
         client.adapters = adapters + [late]

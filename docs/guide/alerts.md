@@ -22,7 +22,7 @@ The first 20 are SquachWatch's detection types, with its names and in its order.
 | Raven sensors | Raven gunshot sensors | Off | On |
 | AirTags | AirTags and other Find My accessories | Off | On |
 | Drones | Remote ID broadcasts and drone makers | Off | On |
-| ALPR cameras | Licence plate readers other than Flock | Off | On |
+| ALPR cameras | License plate readers other than Flock | Off | On |
 | Cameras | Security cameras, dashcams and hidden camera hotspots | Off | On |
 | Samsung tags | Samsung SmartTag | Off | On |
 | Google tags | Find Hub trackers such as Chipolo, Pebblebee and Moto Tag | Off | On |

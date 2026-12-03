@@ -7,8 +7,11 @@ import re
 
 import pytest
 
-from quartermaster import adsb, deepscan, powerguard, radio_helper, setup_server, skyview
-from quartermaster.engine import Wardrive
+from quartermaster.aircraft import adsb, skyview
+from quartermaster.modes.engine import Wardrive
+from quartermaster.online import setup_server
+from quartermaster.radio import deepscan, helper_client
+from quartermaster.system import powerguard
 from quartermaster.ui import node_screen, recon_screens, screens, sky_screens
 from tests.fakes import ADAPTERS, Display, Fleet, Hardware, NoBle, SkyHardware
 from tests.test_core import NOW
@@ -215,8 +218,8 @@ def test_every_setting_and_what_the_radio_helper_needs_are_said_in_the_words_of_
                                                                                          monkeypatch):
     app = make_app(tmp_path, deep_scan=True, direct_scan=True, radio_tuning=True)
     for state in ("missing", "no_group", "error"):
-        monkeypatch.setattr(radio_helper, "state", lambda cfg, diy=False, state=state: (
-            state, radio_helper.words(state, "no", diy=diy)))
+        monkeypatch.setattr(helper_client, "state", lambda cfg, diy=False, state=state: (
+            state, helper_client.words(state, "no", diy=diy)))
         app.open("Settings")
         for index, (key, _, _, _) in enumerate(app.screen.items):
             if key is not None:
@@ -243,16 +246,16 @@ def test_the_radio_helper_state_comes_in_the_words_of_the_device(tmp_path):
 
     def broken(path):
         raise OSError(5, "Input/output error")
-    no_access = lambda path: radio_helper.Client(path, connect=refused)
-    failing = lambda path: radio_helper.Client(path, connect=broken)
+    no_access = lambda path: helper_client.Client(path, connect=refused)
+    failing = lambda path: helper_client.Client(path, connect=broken)
     none = str(tmp_path / "none.sock")
     cardputer, pi = zip(*HELPER)
     for diy, (missing, no_group) in ((False, cardputer), (True, pi)):
-        assert radio_helper.state({"deep_scan": True}, path=none, diy=diy) == ("missing", missing)
-        assert radio_helper.state({"direct_scan": True}, client=no_access, diy=diy) == ("no_group", no_group)
-        assert radio_helper.state({"radio_tuning": True}, client=failing, diy=diy) == (
+        assert helper_client.state({"deep_scan": True}, path=none, diy=diy) == ("missing", missing)
+        assert helper_client.state({"direct_scan": True}, client=no_access, diy=diy) == ("no_group", no_group)
+        assert helper_client.state({"radio_tuning": True}, client=failing, diy=diy) == (
             "error", "Radio helper failed: [Errno 5] Input/output error")
-        assert radio_helper.state({}, diy=diy) == ("off", "Deep scan is off in Settings.")
+        assert helper_client.state({}, diy=diy) == ("off", "Deep scan is off in Settings.")
 
 
 def test_recon_and_the_alert_lists_name_the_keys_of_the_device(device, tmp_path, drawn):

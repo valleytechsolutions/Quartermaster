@@ -143,11 +143,11 @@ See the message tables in [Aircraft and LoRa mesh](aircraft-and-lora.md).
 | Wardrift turned the sign-in away. Try again later | Wardrift did not take the sign-in this time. It is not about your name or password. Wait a few minutes, then press **OK** on the Wardrift page again. |
 | WiGLE answered 404 | The site answered with an error of its own, here number 404. Quartermaster asks again later. WDGWars and Wardrift can say the same. |
 | WiGLE sent an answer this version cannot read | The site changed what it sends. Look for a newer version with **Settings > Check for updates**. WDGWars and Wardrift can say the same. |
-| Just asked. Try again in a minute | **R** asks each site at most once a minute. After a site asked to wait, it says how long is left, such as "Try again in 14 min" or, at the end, "Try again in a minute". After a try without internet, **R** asks again after 5 seconds, and until then it says "Try again in a moment". |
+| Just asked. Try again in a minute | **R** asks each site at most once a minute. After a site asked to wait, it says how long is left, such as "Try again in 14 min" or, at the end, "Try again in a minute". After a try without internet, **R** asks again after 5 seconds, and until then it says "Just asked. Try again in a moment". |
 | It is asked again in 15 min. | The site asked to be left alone for a while and nothing is saved from it yet. Leave Stats open, or come back later. |
 | Waiting to ask | You changed a key less than a minute after the site was last asked. Leave Stats open: the site is asked with the new key by itself within a minute. |
 | Already signing in | A sign-in to Wardrift is on its way. Wait a few seconds. |
-| Secure connection failed. Will try again | The secure connection to the site could not be made. Check the date and time of the Cardputer, and the Wi-Fi you are on. An upload can say the same. |
+| Secure connection failed | The secure connection to the site could not be made. Check the date and time of the Cardputer, and the Wi-Fi you are on. An upload says "Secure connection failed. Will try again" for the same reason. |
 | Connection problem: the site closed the connection | The site, or the network on the way, ended the connection. Quartermaster asks again after a minute. "The answer could not be read" means the same for an answer that came only in part or made no sense. |
 | Storage problem. Wardrift is back after a restart | A sign-out or an erase could not be written to storage, which is full or broken. Free some space, then press **D** on the Wardrift page again. |
 | Add a key under Settings > Keys first | No site is linked yet. See [Stats](stats.md#link-your-sites). |
@@ -216,7 +216,7 @@ See also [Troubleshooting](../diy.md#troubleshooting) in the DIY guide.
 | --- | --- |
 | Restart the Pi once | Restart the Pi with `sudo reboot`. |
 | Update Quartermaster | Install the newest Pi package, as **Updating** under [Good to know](../diy.md#good-to-know) in the DIY guide shows. Run only step 3 of the manual install, then restart the Pi. |
-| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.17_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
+| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.18_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
 | Radio helper not found. Reinstall the Pi package from GitHub. | Switch the radio helper on with `sudo systemctl enable --now quartermaster-radio.socket`. If the message stays, reinstall the Pi package as the line above shows. |
 
 **Quartermaster closed.** After **Quit** on the menu, Quartermaster stays closed until the Pi starts again. Restart the Pi to open it. If Quartermaster stops because of an error, it opens again by itself after a few seconds.

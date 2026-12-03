@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.18
+
+- **Tidier code inside.** The code is now grouped by what each part does: system, radio, logbook, aircraft, alerts, LoRa, nodes, online and modes, and the screens are grouped by feature. Nothing changes in how Quartermaster works or looks. Every screen is the same, pixel for pixel, in all four themes.
+- For developers, [docs/architecture.md](docs/architecture.md) explains how Quartermaster is put together, and [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the tests and build the packages. A test keeps each part of the code from reaching into the parts above it.
+
 ## 1.4.17
 
 - **Stats.** A new **Stats** tile on the menu, with the key **T**, shows your own numbers and ranks on WiGLE, WDGWars and Wardrift. The first page has all three sites, each with its main number and how much it grew this week. **Z** and **C**, or the left and right arrows, go through one full page per site: its logo, who you are there, the main number, your ranks, the bar that matters most on that site and six more numbers. **R** asks the sites again. Without internet, the last numbers stay on the screen with how old they are. See [Stats](docs/guide/stats.md).

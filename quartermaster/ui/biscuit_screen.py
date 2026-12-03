@@ -1,9 +1,10 @@
 """Biscuit node, under Node in the menu: run as the 6 GHz node of a Biscuit, Biscuit Pro or Biscuit Ultra, added from
 a node search on the Biscuit."""
 
-from .. import biscuit
-from .gfx import AMBER, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, MUTED, RED, SURFACE, TEXT, W, clock, font
-from .screens import TOP, Screen
+from quartermaster.nodes import biscuit
+from quartermaster.ui.gfx import (AMBER, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, MUTED, RED, SURFACE, TEXT, W, clock,
+                                  font)
+from quartermaster.ui.screens import TOP, Screen
 
 WORDS = {
     biscuit.STARTING: ("Starting", "Putting the 6 GHz adapter in node mode.", GOLD),

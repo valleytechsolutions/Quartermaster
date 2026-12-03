@@ -6,10 +6,13 @@ import time
 
 import pytest
 
-from quartermaster import config, deepscan, drive_watch, monitor, radio_helper, recon, wigle
-from quartermaster.drive_watch import DriveWatch, SsidConflicts
-from quartermaster.engine import Wardrive
-from quartermaster.wifi import parse_iw_scan
+from quartermaster.alerts import drive_watch, recon
+from quartermaster.alerts.drive_watch import DriveWatch, SsidConflicts
+from quartermaster.logbook import wigle
+from quartermaster.modes.engine import Wardrive
+from quartermaster.radio import deepscan, helper_client, monitor
+from quartermaster.radio.wifi import parse_iw_scan
+from quartermaster.system import config
 from tests.fakes import Clock, Fleet, Gps, NoBle, networks
 from tests.test_core import FIX, NOW
 from tests.test_radiod import radiod
@@ -232,7 +235,7 @@ def test_fast_roaming_enterprise_suites_are_read_whole():
     assert net["capabilities"] == "[WPA2-EAP-GCMP-256][ESS]" and net["security"] == "EAP"
 
 
-def test_a_neighbour_channel_beacon_is_logged_on_its_own_channel():
+def test_a_neighbor_channel_beacon_is_logged_on_its_own_channel():
     net = monitor.parse_beacon(beacon(channel=3), -60, 2412)
     assert (net["channel"], net["frequency"], net["band"]) == (3, 2422, "2.4")
     net = monitor.parse_beacon(beacon(channel=0), -60, 2412)
@@ -570,7 +573,7 @@ def test_drive_alerts_hear_a_drone_from_deep_scan_with_its_remote_id(tmp_path):
 
 
 def test_recon_hears_a_drone_through_deep_scan_and_counts_it_as_no_flock(tmp_path):
-    from quartermaster.recon_engine import Recon
+    from quartermaster.modes.recon_engine import Recon
     from tests.fakes import NoBle, QuietFleet, Silent
     client = FakeClient()
     r = Recon({"deep_scan": True}, Gps(FIX), root=tmp_path, adapters=[ALFA, AC1200, BUILTIN], ble=NoBle(),
@@ -700,7 +703,7 @@ def test_offering_frames_never_raises_or_waits(tmp_path):
 
 
 def test_a_disconnect_flood_from_deep_scan_is_one_quiet_incident(tmp_path):
-    from quartermaster.engine import deauth_words
+    from quartermaster.modes.engine import deauth_words
     w, clock = watch(tmp_path, drive_alert_types=["deauth"])
     words = deauth_words({"sender": "00:11:22:33:44:55", "count": 14, "bcast": 6, "channel": 6, "any": False})
     assert words == "Disconnect burst: 14 frames in 3 s from 00:11:22:33:44:55; 6 to everyone, ch 6"
@@ -818,7 +821,7 @@ class FakeClient:
     def request(self, cmd, timeout=None, **args):
         self.requests.append((cmd, args))
         if cmd in self.fail:
-            raise radio_helper.HelperError("%s failed" % cmd)
+            raise helper_client.HelperError("%s failed" % cmd)
         if cmd == "adapters":
             return {"ok": True, "adapters": [
                 {"interface": "wlan0", "usb": False, "connected": True, "default_route": True, "monitor": True,
@@ -976,7 +979,7 @@ def test_deep_scan_is_off_by_default_and_its_settings_load_safely(tmp_path):
     cfg = config.load(tmp_path / "none.json")
     assert cfg["deep_scan"] is False and cfg["direct_scan"] is False and cfg["radio_tuning"] is False
     assert cfg["deep_scan_plan"] == "balanced" and cfg["deep_scan_adapter"] == "auto"
-    assert not radio_helper.wanted(cfg)
+    assert not helper_client.wanted(cfg)
     path = tmp_path / "config.json"
     config.save(dict(cfg, deep_scan=True, deep_scan_adapter="wlan2", radio_tuning=True), path)
     again = config.load(path)
@@ -990,10 +993,10 @@ def test_deep_scan_is_off_by_default_and_its_settings_load_safely(tmp_path):
 
 def test_the_settings_screen_shows_deep_scan_off_and_says_when_the_helper_is_missing(tmp_path, drawn, monkeypatch):
     from tests.test_ui import make_app, press, screen_text
-    real_state = radio_helper.state
-    monkeypatch.setattr(radio_helper, "SOCKET", str(tmp_path / "no-helper.sock"))
-    monkeypatch.setattr(radio_helper, "state",
-                        lambda cfg, diy=False: real_state(cfg, path=radio_helper.SOCKET, diy=diy))
+    real_state = helper_client.state
+    monkeypatch.setattr(helper_client, "SOCKET", str(tmp_path / "no-helper.sock"))
+    monkeypatch.setattr(helper_client, "state",
+                        lambda cfg, diy=False: real_state(cfg, path=helper_client.SOCKET, diy=diy))
     app = make_app(tmp_path)
     app.home()
     press(app, "S")
@@ -1033,8 +1036,8 @@ def test_the_hardware_screen_names_the_monitor_and_the_6_ghz_keeper():
 
 
 def test_direct_scans_go_through_the_helper_and_fall_back_when_it_refuses(monkeypatch):
-    from quartermaster import wifi
-    from quartermaster.wifi import AdapterScanner
+    from quartermaster.radio import wifi
+    from quartermaster.radio.wifi import AdapterScanner
     monkeypatch.setattr(wifi.shutil, "which", lambda name: None)
     client = FakeClient()
     scanner = AdapterScanner(dict(AC1200, helper=client), runner=lambda *a, **k: None)
@@ -1089,7 +1092,7 @@ def test_the_frame_reader_runs_as_its_own_process():
 
 
 def test_recon_hears_deep_scan_too(tmp_path):
-    from quartermaster.recon_engine import Recon
+    from quartermaster.modes.recon_engine import Recon
     from tests.fakes import NoBle, QuietFleet
     client = FakeClient()
     r = Recon({"deep_scan": True}, Gps(FIX), root=tmp_path, adapters=[ALFA, AC1200, BUILTIN], ble=NoBle(),

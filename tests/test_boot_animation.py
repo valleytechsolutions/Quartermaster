@@ -174,7 +174,7 @@ def test_skipping_the_animation_stops_the_intro(tmp_path):
 
 def test_the_animation_off_in_settings_stops_an_intro(tmp_path):
     intro = splash.Intro(Screen())
-    from quartermaster import config
+    from quartermaster.system import config
     from quartermaster.ui.app import App
     from quartermaster.ui.keys import ScriptedInput
     from tests.fakes import Boards, FIX, Gps
@@ -187,7 +187,9 @@ def test_the_animation_off_in_settings_stops_an_intro(tmp_path):
 
 
 def test_the_ship_is_on_screen_before_the_rest_of_the_app_loads(tmp_path, monkeypatch):
-    from quartermaster import __main__ as entry, config, faults, gnss, wigle
+    from quartermaster import __main__ as entry
+    from quartermaster.system import config, faults
+    from quartermaster.logbook import gnss, wigle
     from quartermaster.ui import app as app_module, keys
     screen, seen = Screen(), {}
 

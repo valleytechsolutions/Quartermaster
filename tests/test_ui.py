@@ -10,11 +10,13 @@ import time
 from PIL import ImageChops
 import pytest
 
-from quartermaster import (accounts, config, drive_watch, flasher, hardware, nodes, radios, recon, tones,
-                           updates_check, uploads)
-from quartermaster.engine import Wardrive
-from quartermaster.nodes import NOT_PLUGGED, UNPLUGGED
-from quartermaster.recon_engine import Recon
+from quartermaster.alerts import drive_watch, recon, tones
+from quartermaster.modes.engine import Wardrive
+from quartermaster.modes.recon_engine import Recon
+from quartermaster.nodes import esp32, flasher
+from quartermaster.nodes.esp32 import NOT_PLUGGED, UNPLUGGED
+from quartermaster.online import accounts, updates_check, uploads
+from quartermaster.system import config, hardware, ownership
 from quartermaster.ui import gfx, node_screen, recon_screens, screens, sky_screens, stats_screen
 from quartermaster.ui.app import App, serial_ports
 from quartermaster.ui.keys import ScriptedInput
@@ -79,7 +81,7 @@ def screen_text(app, drawn):
 
 
 def placed(app, monkeypatch):
-    """What the screen draws now: each text with the height it is drawn at and its colour."""
+    """What the screen draws now: each text with the height it is drawn at and its color."""
     found, put = {}, gfx.Canvas.put
 
     def record(canvas, xy, text, f, fill=gfx.TEXT, anchor="la"):
@@ -483,7 +485,7 @@ def test_a_wardrive_that_lost_rows_is_not_called_saved_when_recon_or_quitting_en
     assert isinstance(app.screen, screens.Confirm) and "is saved" not in text
     assert "The wardrive stops and Recon starts. Cannot write the log: No space left on device." in text
     press(app, "ENTER")
-    assert app.recon_running and not app.wardriving and (app.toast_text, app.toast_color) == (LOST, screens.RED)
+    assert app.recon_running and not app.wardriving and (app.toast_text, app.toast_color) == (LOST, gfx.RED)
     app.shutdown()
     app = losing_rows(tmp_path / "quit", later)
     press(app, "ESC", "ESC")
@@ -500,7 +502,7 @@ def test_a_save_that_fails_only_as_the_wardrive_ends_is_said_before_recon_shows_
     press(app, "ESC", "R", "SPACE")
     assert "The wardrive is saved and Recon starts." in screen_text(app, drawn).replace("\n", " ")
     press(app, "ENTER")
-    assert app.recon_running and not app.wardriving and (app.toast_text, app.toast_color) == (LOST, screens.RED)
+    assert app.recon_running and not app.wardriving and (app.toast_text, app.toast_color) == (LOST, gfx.RED)
     app.shutdown()
     app = losing_rows(tmp_path / "quit")
     press(app, "ESC", "ESC")
@@ -545,7 +547,7 @@ def test_a_logs_folder_that_cannot_be_used_is_said_and_no_wardrive_starts(tmp_pa
         patch.setattr(shutil, "disk_usage", broken)
         press(app, "W")
     assert app.toast_text == "The logs folder cannot be used: Input/output error" and not app.wardriving
-    assert isinstance(app.screen, screens.Home) and app.drive is None and radios.owner() is None
+    assert isinstance(app.screen, screens.Home) and app.drive is None and ownership.owner() is None
     leftover = tmp_path / "logs" / ".quartermaster_20261117-090000.summary.csv.part"
     others = [leftover.with_name(".quartermaster_20261116-080000.summary.csv" + end) for end in ("", ".part")]
     for path in [leftover] + others:
@@ -867,7 +869,7 @@ def test_recon_lists_devices_and_never_overlaps_a_wardrive(tmp_path, drawn, monk
     press(app, "ENTER")
     assert app.cfg["recon_categories"] == [c for c in config.default_lists()["recon_categories"] if c != "flock"]
     press(app, "A", "ESC", "SPACE")
-    assert app.recon_running and radios.owner() == "recon"
+    assert app.recon_running and ownership.owner() == "recon"
     assert "Nothing flagged nearby" in screen_text(app, drawn)
     app.recon.observe("wifi", {"bssid": "00:25:DF:11:22:33", "ssid": "", "rssi": -48, "channel": 6,
                                "frequency": 2437, "security": "WPA2", "band": "2.4"})
@@ -894,15 +896,15 @@ def test_recon_lists_devices_and_never_overlaps_a_wardrive(tmp_path, drawn, monk
     press(app, "ESC", "W")
     assert isinstance(app.screen, screens.Confirm) and not app.wardriving
     press(app, "ENTER")
-    assert app.wardriving and not app.recon_running and radios.owner() == "wardrive"
+    assert app.wardriving and not app.recon_running and ownership.owner() == "wardrive"
     press(app, "ESC", "R", "SPACE")
     assert isinstance(app.screen, screens.Confirm)
     press(app, "ENTER")
-    assert app.recon_running and not app.wardriving and radios.owner() == "recon"
+    assert app.recon_running and not app.wardriving and ownership.owner() == "recon"
     assert (app.toast_text, app.toast_color) == ("Recon started", gfx.GREEN)
     assert len(list(tmp_path.glob("logs/*.wigle.csv"))) == 1
     press(app, "SPACE")
-    assert not app.recon_running and radios.owner() is None and "Recon stopped. 0 devices flagged" in app.toast_text
+    assert not app.recon_running and ownership.owner() is None and "Recon stopped. 0 devices flagged" in app.toast_text
 
     def full():
         raise OSError(28, "No space left on device", str(tmp_path / "recon"))
@@ -917,9 +919,9 @@ def test_recon_that_cannot_start_says_why_and_leaves_its_screen_open(tmp_path, m
     press(app, "W", "ESC", "R")
     asked = app.screen
     press(app, "SPACE", "ENTER")
-    assert not app.wardriving and not app.recon_running and radios.owner() is None and app.screen is asked
+    assert not app.wardriving and not app.recon_running and ownership.owner() is None and app.screen is asked
     assert (app.toast_text, app.toast_color) == ("Recon could not start: File exists", gfx.RED)
-    radios.claim("wardrive")
+    ownership.claim("wardrive")
     press(app, "SPACE")
     assert (app.toast_text, app.toast_color) == ("Stop the wardrive first", gfx.RED) and app.screen is asked
     wrong = [RuntimeError(), OSError("the card is gone")]
@@ -1537,14 +1539,14 @@ def test_on_a_hat_node_names_actions_and_troubles_are_shown_in_full(tmp_path, dr
         assert (label if app.square.large else screens.NodeDetail.SHORT[key]) in screen_text(app, drawn).split("\n")
     assert "1.0.0 to %s" % screens.bundled_firmware() in words
     app.screen.index = 0
-    for error in (nodes.SILENT, nodes.NEWER, nodes.OLDER, nodes.REFUSED, nodes.NO_BLE, nodes.NO_HUB, nodes.NO_HUB_SET,
-                  nodes.AWAY, nodes.NOT_ON_HUB, nodes.NO_ESPNOW, nodes.HUB_FAILED):
-        air = error in (nodes.NO_HUB, nodes.NO_HUB_SET, nodes.AWAY, nodes.NOT_ON_HUB)
+    for error in (esp32.SILENT, esp32.NEWER, esp32.OLDER, esp32.REFUSED, esp32.NO_BLE, esp32.NO_HUB, esp32.NO_HUB_SET,
+                  esp32.AWAY, esp32.NOT_ON_HUB, esp32.NO_ESPNOW, esp32.HUB_FAILED):
+        air = error in (esp32.NO_HUB, esp32.NO_HUB_SET, esp32.AWAY, esp32.NOT_ON_HUB)
         over = {"error": error, "connected": not air, "wireless": air, "port": "" if air else rig.path("ttyUSB1")}
         monkeypatch.setattr(rig.manager, "node", lambda node_id, over=over: dict(real(node_id), **over))
         words = hat_words(app, drawn, monkeypatch)
         assert error in words and "Name" in words, error
-        assert (screens.NodeDetail.STRANDED in words) == (error == nodes.NOT_ON_HUB)
+        assert (screens.NodeDetail.STRANDED in words) == (error == esp32.NOT_ON_HUB)
 
 
 @pytest.mark.parametrize("profile", ["st7735-128", "st7789-240"])
@@ -1559,14 +1561,14 @@ def test_on_a_hat_the_hub_screens_say_in_full_why_a_node_cannot_be_added(tmp_pat
     app.push(screens.Pairing())
     words = hat_words(app, drawn, monkeypatch)
     assert "ADD WIRELESS" in words and "ADD A" not in words and "Hold BOOT on the new node for 2 seconds." in words
-    rig.manager.pair_error = nodes.ADMIT_ERRORS["node"]
-    assert nodes.ADMIT_ERRORS["node"] in hat_words(app, drawn, monkeypatch)
+    rig.manager.pair_error = esp32.ADMIT_ERRORS["node"]
+    assert esp32.ADMIT_ERRORS["node"] in hat_words(app, drawn, monkeypatch)
     rig.manager.pair_until = 0
     words = hat_words(app, drawn, monkeypatch)
-    assert nodes.ADMIT_ERRORS["node"] in words and "Pairing is closed. Press OK to open it again." in words
-    rig.manager.hub_ok, rig.manager.hub_error = False, nodes.NO_ESPNOW
+    assert esp32.ADMIT_ERRORS["node"] in words and "Pairing is closed. Press OK to open it again." in words
+    rig.manager.hub_ok, rig.manager.hub_error = False, esp32.NO_ESPNOW
     words = hat_words(app, drawn, monkeypatch)
-    assert "Waiting for the hub to answer." in words and nodes.NO_ESPNOW in words
+    assert "Waiting for the hub to answer." in words and esp32.NO_ESPNOW in words
     rig.manager.hub_ok, rig.manager.hub_error = True, ""
     rig.manager.admit(AIR1, "Bow")
     rig.settle(3)
@@ -1705,7 +1707,7 @@ def test_check_for_updates_asks_in_the_background_and_says_what_to_do(tmp_path, 
 
 
 def test_the_hardware_check_lists_the_ports_an_esp32_c5_board_may_be_on(tmp_path, monkeypatch):
-    from quartermaster import power
+    from quartermaster.system import power
     from quartermaster.ui import app as app_module
     sys_tty, dev, by_id = usb_serial(tmp_path, {"ttyUSB0": ("1546:01a7", ""), "ttyUSB1": ("1a86:55d4", BRIDGE),
                                                 "ttyACM0": ("303a:1001", NATIVE)})
@@ -2171,7 +2173,7 @@ def test_a_c5_wardriver_or_piglet_node_has_no_bluetooth_switch_and_is_never_told
         del hub.admitted[node_id]
         hub.airs[node_id].hub = None
     rig.settle(40)
-    assert rig.manager.node(wardriver)["error"] == rig.manager.node(AIR1)["error"] == nodes.NOT_ON_HUB
+    assert rig.manager.node(wardriver)["error"] == rig.manager.node(AIR1)["error"] == esp32.NOT_ON_HUB
     open_node(app, wardriver)
     text = screen_text(app, drawn).replace("\n", " ")
     assert "It shows up again while pairing is open. Add it from My nodes." in text and "BOOT" not in text
@@ -2342,7 +2344,7 @@ def sky_app(tmp_path, hw=None, sdr=True, **settings):
     """An app whose wardrives start a stand-in for rtl_adsb."""
     import functools
     import subprocess
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     from tests.fakes import FakeRtlAdsb, SkyHardware
     app = make_app(tmp_path, hw=hw or SkyHardware(), **settings)
     fake = FakeRtlAdsb()
@@ -2516,13 +2518,13 @@ def test_long_adapter_names_keep_their_card_titles_whole(tmp_path, monkeypatch):
 
 
 def test_the_helper_missing_words_fit_the_deep_scan_card(tmp_path, monkeypatch):
-    from quartermaster import radio_helper
+    from quartermaster.radio import helper_client
     app = make_app(tmp_path, deep_scan=True)
     app.open("Hardware")
     cards = app.screen.cards(app)
     app.screen.top = next(i for i, card in enumerate(cards) if card["tag"] == "DEEP")
     found = placed(app, monkeypatch)
-    assert radio_helper.WORDS["missing"] in found and found[radio_helper.WORDS["missing"]][1] == gfx.AMBER
+    assert helper_client.WORDS["missing"] in found and found[helper_client.WORDS["missing"]][1] == gfx.AMBER
 
 
 def test_the_hardware_screen_says_how_the_aircraft_radio_is(tmp_path, drawn):
@@ -2567,7 +2569,8 @@ def test_the_wardrive_and_its_summary_count_aircraft_only_when_they_are_on(tmp_p
 
 def test_auto_listens_for_aircraft_only_while_a_stick_is_plugged_in_also_when_it_comes_during_the_wardrive(
         tmp_path, drawn, monkeypatch):
-    from quartermaster import adsb, engine
+    from quartermaster.aircraft import adsb
+    from quartermaster.modes import engine
     from tests.fakes import SkyHardware
     monkeypatch.setattr(engine, "UPKEEP_SECONDS", 0.01)
     stick = []
@@ -2612,7 +2615,7 @@ class StandInReceiver:
 
 
 def test_auto_counts_a_stick_as_a_radio_to_wardrive_with(tmp_path, monkeypatch):
-    from quartermaster import engine
+    from quartermaster.modes import engine
     cfg = dict(config.DEFAULTS, ble=False)
     stick = []
 
@@ -2671,7 +2674,7 @@ def test_the_decoder_is_stopped_when_quartermaster_closes_during_a_wardrive(tmp_
 
 
 def test_the_aircraft_card_is_amber_when_the_stick_cannot_listen_and_says_who_holds_it(tmp_path):
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     from tests.fakes import SkyHardware
     cards = {}
     for name, hw in (("ready", SkyHardware()), ("gone", SkyHardware(sdr=False)), ("bare", SkyHardware(decoder=False)),
@@ -2687,7 +2690,7 @@ def test_the_aircraft_card_is_amber_when_the_stick_cannot_listen_and_says_who_ho
 
 
 def test_the_aircraft_count_is_amber_when_not_listening_and_left_out_when_it_does_not_fit(tmp_path, monkeypatch):
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     app = sky_app(tmp_path / "gone", sdr=False, adsb=True)
     press(app, "W")
     wait_for(lambda: app.drive.status()["adsb"]["state"] == adsb.NO_DONGLE)
@@ -2714,7 +2717,8 @@ def test_a_wardrive_that_saved_only_aircraft_says_where_they_go(tmp_path, drawn,
 
 
 def test_the_log_of_a_wardrive_ended_by_a_power_cut_is_finished_when_quartermaster_opens(tmp_path, monkeypatch):
-    from quartermaster import engine, wigle
+    from quartermaster.logbook import wigle
+    from quartermaster.modes import engine
     from tests.fakes import networks
     from tests.test_engine import closest_and_furthest, power_cut, rows_of
     drive, _ = closest_and_furthest(tmp_path)
@@ -2733,7 +2737,7 @@ def test_the_log_of_a_wardrive_ended_by_a_power_cut_is_finished_when_quartermast
 
 
 def test_the_log_of_a_running_wardrive_is_never_finished_from_under_it(tmp_path, monkeypatch):
-    from quartermaster import wigle
+    from quartermaster.logbook import wigle
     from tests.fakes import networks
     app = make_app(tmp_path)
     assert app.start_wardrive()
@@ -2799,7 +2803,7 @@ def test_a_node_is_told_its_light_and_a_stamp_is_warned_about_its_boot_button(tm
     assert air.led == ["gpio", "28"] and rig.manager.node(AIR1)["led"] == "gpio,28"
     assert "Stamp-C5" in screen_text(app, drawn)
     air.reach = False
-    rig.clock.advance(nodes.AIR_SILENT_SECONDS + 1)
+    rig.clock.advance(esp32.AIR_SILENT_SECONDS + 1)
     rig.settle(1)
     app.screen.index = [action for action, _, _ in app.screen.actions(rig.manager.node(AIR1))].index("identify")
     press(app, "ENTER")
@@ -2808,8 +2812,8 @@ def test_a_node_is_told_its_light_and_a_stamp_is_warned_about_its_boot_button(tm
 
 def test_every_word_about_a_node_fits_where_it_is_shown():
     canvas = gfx.Canvas()
-    said = [value for name, value in vars(nodes).items() if name.isupper() and isinstance(value, str) and " " in value]
-    said += list(nodes.ADMIT_ERRORS.values())
+    said = [value for name, value in vars(esp32).items() if name.isupper() and isinstance(value, str) and " " in value]
+    said += list(esp32.ADMIT_ERRORS.values())
     for words in said:
         assert canvas.text_width(words, gfx.font("mono", 8)) <= gfx.W - 26, words
         assert canvas.text_width(words, gfx.font("ui", 8)) <= gfx.W - 57, words
@@ -2820,7 +2824,7 @@ def test_every_word_about_a_node_fits_where_it_is_shown():
 
 
 def test_every_word_about_the_aircraft_radio_fits_on_its_card():
-    from quartermaster import adsb
+    from quartermaster.aircraft import adsb
     canvas = gfx.Canvas()
     for state, words in adsb.WORDS.items():
         room = gfx.W - 57
@@ -2878,17 +2882,17 @@ def heard_meshtastic(app, *sources):
 
 
 def test_the_lora_setting_starts_on_auto_and_looks_for_the_cap_again_when_turned_back_on(tmp_path, drawn):
-    from quartermaster import lora
+    from quartermaster.lora import sx1262
     from tests.fakes import FakeCap
     assert config.load(tmp_path / "none.json")["lora"] == "auto"
-    app = mesh_app(tmp_path, cap=FakeCap(lora.OFF), lora=False)
+    app = mesh_app(tmp_path, cap=FakeCap(sx1262.OFF), lora=False)
     open_setting(app, "lora")
     press(app, "ESC")
     text = screen_text(app, drawn)
     assert "LoRa mesh\nOff" in text and "Auto listens when one is plugged in." in text.replace("\n", " ")
     press(app, "LEFT")
     assert app.cfg["lora"] is True and config.load(tmp_path / "config.json")["lora"] is True
-    assert app.cap.started == [True] and app.cap.state == lora.CHECKING
+    assert app.cap.started == [True] and app.cap.state == sx1262.CHECKING
 
 
 def test_every_setting_help_fits_in_its_two_lines():
@@ -2898,11 +2902,11 @@ def test_every_setting_help_fits_in_its_two_lines():
 
 
 def test_the_hardware_screen_says_how_the_lora_cap_is(tmp_path, drawn):
-    from quartermaster import lora
+    from quartermaster.lora import sx1262
     from tests.fakes import FakeCap
     title = "Cap LoRa-1262 for mesh nodes"
-    assert title not in hardware_text(mesh_app(tmp_path / "a", cap=FakeCap(lora.ABSENT)), drawn)
-    text = hardware_text(mesh_app(tmp_path / "b", cap=FakeCap(lora.ABSENT), lora=True), drawn)
+    assert title not in hardware_text(mesh_app(tmp_path / "a", cap=FakeCap(sx1262.ABSENT)), drawn)
+    text = hardware_text(mesh_app(tmp_path / "b", cap=FakeCap(sx1262.ABSENT), lora=True), drawn)
     assert title in text and "Not found. Plug it in, then switch on." in text
     text = hardware_text(mesh_app(tmp_path / "c"), drawn)
     assert title in text and "Ready. It listens in the next wardrive." in text and "US 915" in text
@@ -2913,15 +2917,15 @@ def test_the_hardware_screen_says_how_the_lora_cap_is(tmp_path, drawn):
     heard_meshtastic(app, 0x1A2B3C4D)
     text = hardware_text(app, drawn)
     assert "Meshtastic LongFast 906.875 MHz" in text and "1 packet" in text
-    app.cap.the_radio.error = lora.BUSY_ELSEWHERE
-    wait_for(lambda: app.drive.status()["lora"]["reason"] == lora.BUSY_ELSEWHERE)
+    app.cap.the_radio.error = sx1262.BUSY_ELSEWHERE
+    wait_for(lambda: app.drive.status()["lora"]["reason"] == sx1262.BUSY_ELSEWHERE)
     card = screens.Hardware.lora_card(app, app.drive.status())
     assert card["detail"] == "In use by another app" and card["color"] == card["detail_color"] == gfx.AMBER
     app.shutdown()
 
 
 def test_with_the_cap_found_and_no_country_chosen_the_first_wardrive_asks_where_you_are(tmp_path, drawn):
-    from quartermaster import lora
+    from quartermaster.lora import sx1262
     app = mesh_app(tmp_path / "a", country_set=False)
     text = hardware_text(app, drawn)
     assert "Set your country in Settings." in text and "Ready. It listens" not in text
@@ -2932,7 +2936,7 @@ def test_with_the_cap_found_and_no_country_chosen_the_first_wardrive_asks_where_
     app.screen.index = nz
     press(app, "ENTER")
     assert app.cfg["country"] == "NZ" and app.cfg["country_set"] and isinstance(app.screen, screens.Wardrive)
-    assert app.drive.mesh.plan == lora.plan("NZ")
+    assert app.drive.mesh.plan == sx1262.plan("NZ")
     press(app, "ENTER", "ENTER")
     later = mesh_app(tmp_path / "b", country_set=False)
     press(later, "W")
@@ -2947,7 +2951,7 @@ def test_with_the_cap_found_and_no_country_chosen_the_first_wardrive_asks_where_
     assert hands_off.drive is not None and isinstance(hands_off.screen, screens.Wardrive)
     press(hands_off, "ENTER", "ENTER")
     for country in ("US", "NZ", "BR", "DE"):
-        words = "LoRa uses the %s band. Set your country in Settings." % lora.region_name(country)
+        words = "LoRa uses the %s band. Set your country in Settings." % sx1262.region_name(country)
         assert gfx.Canvas().text_width(words, gfx.font("ui", 9)) <= gfx.W - 10, country
 
 
@@ -2969,9 +2973,9 @@ def test_the_wardrive_and_its_summary_count_mesh_nodes(tmp_path, drawn, monkeypa
 
 
 def test_the_mesh_count_is_amber_when_the_cap_stops_listening(tmp_path, monkeypatch):
-    from quartermaster import lora
+    from quartermaster.lora import sx1262
     app = mesh_app(tmp_path)
-    app.cap.the_radio.error = lora.ABSENT
+    app.cap.the_radio.error = sx1262.ABSENT
     press(app, "W")
     wait_for(lambda: app.drive.status()["lora"]["state"] != "starting")
     assert placed(app, monkeypatch)["0 mesh"][1] == gfx.AMBER
@@ -2979,7 +2983,8 @@ def test_the_mesh_count_is_amber_when_the_cap_stops_listening(tmp_path, monkeypa
 
 
 def test_a_full_counter_row_still_shows_the_mesh_count_and_a_stopped_cap_is_said(tmp_path, monkeypatch, drawn):
-    from quartermaster import adsb, mesh
+    from quartermaster.aircraft import adsb
+    from quartermaster.lora import mesh
     app = mesh_app(tmp_path)
     press(app, "W")
     real = app.drive.status
@@ -3060,19 +3065,19 @@ def test_mesh_files_are_listed_with_their_own_tag_and_are_never_for_wigle(tmp_pa
 
 
 def test_every_word_about_the_lora_cap_fits_on_its_card():
-    from quartermaster import lora, mesh
+    from quartermaster.lora import mesh, sx1262
     canvas = gfx.Canvas()
     small = gfx.font("ui", 8)
     room = gfx.W - 57
     for words in list(mesh.WORDS.values()) + ["Ready. It listens in the next wardrive."]:
         assert canvas.text_width(words, small) <= room, words
     beside = room - int(canvas.text_width("9999 packets", small)) - 6
-    for country in lora.COUNTRY_REGION:
-        for profile in lora.plan(country, lorawan_too=True):
+    for country in sx1262.COUNTRY_REGION:
+        for profile in sx1262.plan(country, lorawan_too=True):
             assert canvas.text_width(profile.short, small) <= beside, profile.short
     title = canvas.text_width("Cap LoRa-1262 for mesh nodes", gfx.font("ui", 10))
-    for country in lora.COUNTRY_REGION:
-        assert title + canvas.text_width(lora.region_name(country), small) + 8 <= gfx.W - 40, country
+    for country in sx1262.COUNTRY_REGION:
+        assert title + canvas.text_width(sx1262.region_name(country), small) + 8 <= gfx.W - 40, country
 
 
 def test_the_about_screen_thanks_the_people_who_helped(tmp_path, monkeypatch):
@@ -3085,7 +3090,7 @@ def test_the_about_screen_thanks_the_people_who_helped(tmp_path, monkeypatch):
                  "Vileer from Hacker Gadgets", "LocoSp", "Awok", "Talking Sasquach"):
         assert name in screens.THANKS.replace("\u00a0", " ")
     assert any("Hacker\u00a0Gadgets" in line for line in lines)
-    assert all(found[line][0] + 9 < screens.CONTENT_BOTTOM - 37 for line in lines)
+    assert all(found[line][0] + 9 < gfx.CONTENT_BOTTOM - 37 for line in lines)
 
 
 def all_files(folder):
@@ -3134,7 +3139,7 @@ def test_the_stop_dialog_can_throw_the_wardrive_away_after_asking_once(tmp_path,
 
 
 def test_a_wardrive_whose_first_parts_a_site_already_has_says_so_when_it_is_thrown_away(tmp_path, monkeypatch):
-    from quartermaster import engine
+    from quartermaster.modes import engine
     monkeypatch.setattr(engine, "ROTATE_BYTES", 20000)
     app = make_app(tmp_path, keys=KEYS)
     before = all_files(tmp_path)
@@ -3159,7 +3164,7 @@ def test_a_wardrive_whose_first_parts_a_site_already_has_says_so_when_it_is_thro
 
 
 def test_a_part_a_site_is_being_sent_right_now_counts_as_one_it_has(tmp_path, monkeypatch):
-    from quartermaster import engine
+    from quartermaster.modes import engine
     monkeypatch.setattr(engine, "ROTATE_BYTES", 20000)
     app = make_app(tmp_path, keys=KEYS)
     press(app, "W")

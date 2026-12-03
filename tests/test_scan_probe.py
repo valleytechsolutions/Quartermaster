@@ -4,7 +4,7 @@ import io
 import re
 import types
 
-from quartermaster import wifi
+from quartermaster.radio import wifi
 from tools import scan_probe
 
 DUMP = (b"BSS 02:00:00:00:00:01(on wlan1)\n\tlast seen: 812.4s [boottime]\n\tfreq: 2437\n\tsignal: -61.00 dBm\n"
@@ -229,11 +229,13 @@ def test_the_scanner_of_the_app_is_tried_on_every_adapter_at_once_first_polling_
 def test_the_tool_tries_the_scanner_of_its_own_copy_even_where_another_copy_of_the_app_comes_first(tmp_path,
                                                                                                     monkeypatch):
     other = tmp_path / "installed" / "quartermaster"
-    other.mkdir(parents=True)
+    (other / "radio").mkdir(parents=True)
     (other / "__init__.py").write_text("")
-    (other / "wifi.py").write_text("class AdapterScanner:\n    pass\n")
+    (other / "radio" / "__init__.py").write_text("")
+    (other / "radio" / "wifi.py").write_text("class AdapterScanner:\n    pass\n")
     monkeypatch.setattr(scan_probe.sys, "path", [str(tmp_path / "installed")] + list(scan_probe.sys.path))
-    for name in ("quartermaster", "quartermaster.wifi", "quartermaster.faults"):
+    for name in ("quartermaster", "quartermaster.radio", "quartermaster.radio.wifi", "quartermaster.system",
+                 "quartermaster.system.faults"):
         monkeypatch.delitem(scan_probe.sys.modules, name, raising=False)
     found, why = scan_probe.app_scanner()
     assert why == "" and found.__file__ == wifi.__file__

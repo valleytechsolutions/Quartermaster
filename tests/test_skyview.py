@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from quartermaster import adsb, skyview, wigle
+from quartermaster.aircraft import adsb, skyview
+from quartermaster.logbook import wigle
 from tests.fakes import (FIX, NO_FIX, FakeRtlAdsb, Gps, adsb_frame, frames_for, plane, position_me, sky_json,
                          velocity_me)
 from tests.test_adsb import Clock, hear as heard_by, rtl_receiver, wait_until
@@ -100,7 +101,7 @@ def test_the_viewer_starts_rtl_adsb_once_and_lists_what_it_hears(view, tmp_path)
     assert (klm.name, klm.alt_baro, klm.squawk, klm.category) == ("KLM1023", 38000, "1200", "A3")
     assert round(klm.gs) == 459 and round(klm.track) == 270 and klm.rssi is None and klm.alt_geom is None
     assert round(klm.lat, 3) == 25.3 and round(klm.lon, 3) == -77.4 and len(klm.points) == 1
-    assert rows[0][1] == pytest.approx(skyview.kilometres(HERE, 25.1, -77.45), abs=0.05) and 0 <= rows[0][2] < 360
+    assert rows[0][1] == pytest.approx(skyview.kilometers(HERE, 25.1, -77.45), abs=0.05) and 0 <= rows[0][2] < 360
     assert rows[1][1] > rows[0][1] and rows[2][1] is None and rows[2][2] is None
     assert (bare.name, bare.flight, bare.gs, bare.lat, bare.squawk, bare.points) == ("C0FFEE", None, None, None,
                                                                                       "1200", [])
@@ -258,7 +259,7 @@ def test_an_aircraft_heard_again_after_a_long_silence_starts_afresh(view, later)
     later(60)
     hear(viewer, plane("4840d6", flight="KLM1023", alt_baro=None, gs=None, squawk=None))
     assert (seen.alt_baro, seen.squawk, round(seen.gs)) == (38000, "1200", 451)
-    later(skyview.modes.FORGET_SECONDS + 5)
+    later(skyview.mode_s.FORGET_SECONDS + 5)
     hear(viewer, plane("4840d6", flight="KLM99", alt_baro=None, gs=None, squawk=None))
     assert viewer.find("4840d6") is seen and seen.name == "KLM99" and seen.category == "A3"
     assert (seen.alt_baro, seen.alt_geom, seen.squawk, seen.gs, seen.track, seen.rate) == (None,) * 6

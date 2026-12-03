@@ -524,7 +524,8 @@ def test_the_image_check_loads_every_screen_and_button_module_the_hat_code_impor
             imports |= {"import " + alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and node.level == 0:
             imports.add("from %s import %s" % (node.module, ", ".join(alias.name for alias in node.names)))
-    outside = {line for line in imports if line.split()[1].split(".")[0] not in sys.stdlib_module_names}
+    first_party = sys.stdlib_module_names | {"quartermaster"}
+    outside = {line for line in imports if line.split()[1].split(".")[0] not in first_party}
     assert "import RPi.GPIO" in outside and len(outside) > 1
     check = re.search(r'check "the screen and button modules load as \$service_user" "\$\(in_chroot runuser -u '
                       r'"\$service_user" -- python3 -c \'\n(.*?)\' 2>&1 \| tail -n 1\)" ok\n', SCRIPT.read_text(),

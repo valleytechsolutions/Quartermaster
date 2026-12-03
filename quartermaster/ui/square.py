@@ -5,17 +5,17 @@ import time
 
 from PIL import Image
 
-from .. import __version__, accounts, qr
-from . import icons, recon_screens, screens, sky_screens, splash
-from .biscuit_screen import BiscuitNode
-from .jcmk_screen import JcmkNode
-from .node_screen import NodeMenu
-from .stats_screen import StatsPages
-from .gfx import (AMBER, BG, CYAN, FOOTER_H, GOLD, GOLD_INK, GREEN, H, LINE, MUTED, RED, STATUS_H,
-                  SURFACE, SURFACE_2, TEXT, W, Canvas, clock, font)
-from .gfx import ago as gfx_ago
-from .gfx import FAINT, human_distance, rssi_color
-from .keys import Key
+from quartermaster import __version__
+from quartermaster.online import accounts, qr
+from quartermaster.ui import icons, recon_screens, screens, sky_screens, splash
+from quartermaster.ui.biscuit_screen import BiscuitNode
+from quartermaster.ui.gfx import (AMBER, BG, CYAN, FAINT, FOOTER_H, GOLD, GOLD_INK, GREEN, H, LINE, MUTED, RED,
+                                  STATUS_H, SURFACE, SURFACE_2, TEXT, W, Canvas, ago as gfx_ago, clock, font,
+                                  human_distance, rssi_color)
+from quartermaster.ui.jcmk_screen import JcmkNode
+from quartermaster.ui.keys import Key
+from quartermaster.ui.node_screen import NodeMenu
+from quartermaster.ui.stats_screen import StatsPages
 
 
 class SquareUI:

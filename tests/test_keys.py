@@ -3,7 +3,7 @@ import string
 
 import pytest
 
-from quartermaster import accounts
+from quartermaster.online import accounts
 from quartermaster.ui import keys, recon_screens, screens
 from quartermaster.ui.keys import EvdevInput, Key, navigation
 from tests.test_ui import make_app, press, screen_text, settle, typed
@@ -183,7 +183,7 @@ def test_f_x_z_c_are_arrows_only_as_navigation():
         assert navigation(key) is key
 
 
-def test_the_built_in_keyboard_is_recognised(tmp_path, monkeypatch):
+def test_the_built_in_keyboard_is_recognized(tmp_path, monkeypatch):
     node = tmp_path / "event11"
     node.write_text("")
     (tmp_path / "internal").symlink_to(node)

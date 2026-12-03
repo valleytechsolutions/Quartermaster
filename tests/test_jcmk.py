@@ -3,7 +3,9 @@ import struct
 import threading
 import time
 
-from quartermaster import biscuit, config, jcmk, radio_helper
+from quartermaster.nodes import biscuit, jcmk
+from quartermaster.radio import helper_client
+from quartermaster.system import config
 from quartermaster.ui import biscuit_screen, gfx, icons, jcmk_screen, node_screen, screens
 from quartermaster.ui.app import NODE_ON, NODE_ON_SHORT
 from tests import test_pi_words, test_radiod
@@ -362,7 +364,7 @@ class FakeClient:
     def request(self, cmd, timeout=None, **args):
         self.requests.append(dict(args, cmd=cmd))
         if cmd == self.refuse:
-            raise radio_helper.HelperError("unknown command")
+            raise helper_client.HelperError("unknown command")
         if cmd == "adapters":
             return {"adapters": ADAPTERS6}
         if cmd == "monitor_start":
@@ -377,7 +379,7 @@ class FakeClient:
             return {"channels": 59}
         if cmd == "jcmk_pair":
             return {}
-        raise radio_helper.HelperError("refused")
+        raise helper_client.HelperError("refused")
 
     def close(self):
         self.closed.set()
@@ -528,7 +530,7 @@ def test_the_jcmk_screen_pairs_once_and_starts_with_that_core_after(device, tmp_
     assert app.jcmk.state == biscuit.OFF
     act(app, "New core")
     assert app.cfg["jcmk_core"] == "" and app.toast_text == jcmk_screen.FORGOTTEN
-    app.jcmk.state, app.jcmk.error = biscuit.FAILED, radio_helper.words("missing", diy=bool(app.square))
+    app.jcmk.state, app.jcmk.error = biscuit.FAILED, helper_client.words("missing", diy=bool(app.square))
     look(app)
     said(device, drawn, [])
 

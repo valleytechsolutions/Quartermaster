@@ -482,11 +482,11 @@ def watch(events, seconds, say):
 def app_scanner():
     """The scanner module of the copy of the app this tool lies in, or the reason it cannot be tried."""
     home = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if not os.path.isfile(os.path.join(home, "quartermaster", "wifi.py")):
+    if not os.path.isfile(os.path.join(home, "quartermaster", "radio", "wifi.py")):
         return None, "this tool is not in a copy of the repository"
     sys.path.insert(0, home)
     try:
-        from quartermaster import wifi
+        from quartermaster.radio import wifi
     except Exception as exc:
         return None, "%s: %s" % (type(exc).__name__, str(exc)[:80])
     if not hasattr(wifi, "ScanEvents"):
