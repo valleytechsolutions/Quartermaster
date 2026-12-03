@@ -82,7 +82,8 @@ def main(argv=None):
             intro = Intro(display, None if cardputer else display.width)
             cleanup.callback(intro.stop)
 
-        from . import faults, hardware, lora, updates_check, wigle
+        from . import faults, hardware, lora, selfupdate, updates_check, wigle
+        from .ui.gfx import GREEN
         from .engine import DEFAULT_ROOT
         from .gnss import GPS
         from .power import Rails
@@ -107,7 +108,12 @@ def main(argv=None):
             stopped.set()
         for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(sig, stop)
+        replaced = selfupdate.updated_from()
+        if replaced and replaced != __version__:
+            app.toast("Updated from %s to %s." % (replaced, __version__), GREEN, 6)
         app.run()
+    if isinstance(getattr(app, "restart_for", None), str):
+        selfupdate.restart()
     return 0
 
 

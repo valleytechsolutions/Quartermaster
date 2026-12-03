@@ -41,12 +41,15 @@ Then open **Quartermaster** from the launcher.
 | Message | What it means |
 | --- | --- |
 | "X is ready. Open the AppStore and press 7 to update it." | The AppStore has a newer version. |
+| "X is ready. Open the Store, press R to refresh, then 7 to update." | The same on Gh0st OS. Its Store lists a new version only after a refresh. |
 | "X is on GitHub. It reaches the AppStore after review." | Only GitHub has it so far. Use the one command above, or wait. |
 | "You have the latest version (X)." | Nothing to do. |
 | "Could not check. Is Wi-Fi connected?" | The Cardputer is not online. |
 | "Could not check. Try again later." | A site did not answer properly. |
 
 Press **OK** on that screen to check again.
+
+When a newer Quartermaster is installed while the old one is still open, for example frozen in the background on Gh0st OS or running on a Pi while you install the new package, it saves your work and starts the new version by itself, and says "Updated from X to Y." During a wardrive, Recon, a flash or node mode it waits: it says "Quartermaster X is installed. It starts when you stop." and restarts once you stop.
 
 ## Removing Quartermaster
 

@@ -134,3 +134,12 @@ def test_a_start_leaves_the_network_and_worker_modules_unloaded_until_they_are_u
     done = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent.parent,
                           capture_output=True, text=True, timeout=60, check=True)
     assert done.stdout.split() == []
+
+
+def test_on_gh0st_os_a_newer_store_version_says_to_refresh_the_store_first(tmp_path):
+    web = Web(store=registry(dict(OURS, version="1.1.1")))
+    assert check("1.1.0", web, gh0st=True) == (
+        STORE, "1.1.1", "1.1.1 is ready. Open the Store, press R to refresh, then 7 to update.")
+    assert check("1.1.0", web, gh0st=False)[2] == "1.1.1 is ready. Open the AppStore and press 7 to update it."
+    assert updates_check.on_gh0st(str(tmp_path)) is True
+    assert updates_check.on_gh0st(str(tmp_path / "none")) is False

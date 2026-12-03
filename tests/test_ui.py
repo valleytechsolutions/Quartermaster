@@ -3247,3 +3247,27 @@ def test_the_screen_bytes_are_the_same_without_numpy(monkeypatch):
     monkeypatch.setitem(sys.modules, "numpy", None)
     assert display.to_rgb565(picture) == drawn
     assert display.to_rgb565(picture.convert("RGBA")) == drawn
+
+
+class Installed:
+    def __init__(self, version=None):
+        self.version = version
+
+    def ready(self):
+        return self.version
+
+
+def test_a_newer_install_ends_the_run_for_a_restart_only_when_nothing_is_recording(tmp_path, drawn):
+    app = make_app(tmp_path)
+    app.update_watch = Installed()
+    app.restart_if_updated()
+    assert app.running and app.restart_for is None
+    press(app, "W")
+    app.update_watch = Installed("9.9.9")
+    app.restart_if_updated()
+    assert app.running and app.wardriving and app.restart_for is None
+    assert "9.9.9 is installed. It starts when you stop." in app.toast_text
+    press(app, "ESC", "SPACE", "ENTER")
+    assert not app.wardriving and app.drive.log_path.exists()
+    app.restart_if_updated()
+    assert not app.running and app.restart_for == "9.9.9"

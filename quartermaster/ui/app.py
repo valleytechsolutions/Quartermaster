@@ -9,7 +9,7 @@ import time
 from PIL import Image
 
 from .. import accounts, adsb, config, drive_watch, faults, flasher, hardware, lora, mesh, power, powerguard, tones
-from .. import skyview, updates_check
+from .. import selfupdate, skyview, updates_check
 from .. import engine, uploads
 from ..biscuit import BiscuitLink
 from ..jcmk import JcmkLink
@@ -268,6 +268,8 @@ class App:
         self.flash_job = None
         self.updates = updates
         self.update, self._update_ask, self._update_at = None, None, 0.0
+        self.update_watch = selfupdate.Watch()
+        self.restart_for, self._restart_told = None, False
         self._announced, self._nodes_at = set(), None
         self.uploader = uploader or uploads.Uploader(root, cfg, active=self.active_log, accounts_path=accounts_path)
         self.uploader.reporter.on_change = lambda: self.call_soon(self.save)
@@ -1281,6 +1283,7 @@ class App:
             while self.running:
                 try:
                     self.step(0.02 if isinstance(self.screen, screens.Splash) else 0.05)
+                    self.restart_if_updated()
                     now = time.monotonic()
                     if self.dirty or now - drawn >= self.screen.refresh:
                         self.display.show(self.compose())
@@ -1289,6 +1292,20 @@ class App:
                     self.recover()
         finally:
             self.shutdown()
+
+    def restart_if_updated(self):
+        """Ends the run so __main__ starts the new copy, once a newer Quartermaster is installed and nothing is
+        recording, flashing or acting as a node."""
+        version = self.update_watch.ready()
+        if version is None or self.restart_for is not None:
+            return
+        if self.wardriving or self.recon_running or self.flashing() or self.biscuit.running or self.jcmk.running:
+            if not self._restart_told:
+                self._restart_told = True
+                self.toast("Quartermaster %s is installed. It starts when you stop." % version, GOLD, 8)
+            return
+        self.restart_for = version
+        self.running = False
 
     def recover(self):
         """A screen failed: go back to the menu. Scanning runs in its own threads and carries on.
