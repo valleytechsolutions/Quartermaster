@@ -174,13 +174,13 @@ class Fleet:
         Fleet.made.append(self)
 
     def start(self):
-        """Each read hands on one network while it polls and two while it listens. The third read while it listens
-        hands on the hearing of the second read again, five seconds later."""
+        """Each read hands on one network while it polls and two while it listens, a second after the read before.
+        The third read while it listens hands on the hearing of the second read again."""
         self.reads, self.state = (2 if self.events.closed else 3), "started"
         for adapter in self.adapters:
             for read in range(self.reads):
-                self.sink([{"bssid": "02:00:00:00:00:01", "lag": 1.0 + 5 * (read == 2)},
-                           {"bssid": "02:00:00:00:00:02", "lag": 1.0 + 5 * (read == 2)}][:self.reads - 1], adapter)
+                self.sink([{"bssid": "02:00:00:00:00:01", "lag": 1.0 + (read == 2)},
+                           {"bssid": "02:00:00:00:00:02", "lag": 1.0 + (read == 2)}][:self.reads - 1], adapter)
 
     def status(self):
         if self.state == "stopped":
@@ -207,7 +207,7 @@ def test_the_scanner_of_the_app_is_tried_on_every_adapter_at_once_first_polling_
                                   sweeps=lambda name, first, last: [(1.0, 6.0, []), (6.5, 11.5, [])])
     slept, clock = [], [100.0]
     monkeypatch.setattr(scan_probe.time, "sleep", slept.append)
-    monkeypatch.setattr(scan_probe.time, "monotonic", lambda: clock.__setitem__(0, clock[0] + 5) or clock[0])
+    monkeypatch.setattr(scan_probe.time, "monotonic", lambda: clock.__setitem__(0, clock[0] + 1) or clock[0])
     monkeypatch.setattr(Fleet, "made", [])
     scan_probe.trial(types.SimpleNamespace(WifiFleet=Fleet), ["wlan1", "wlan0"], heard, 90, lines.append, ["wlan1"])
     polling, listening = Fleet.made
@@ -245,7 +245,8 @@ def probe_main(monkeypatch, seen, *argv):
     monkeypatch.setattr(scan_probe.sys, "argv", ["scan_probe.py", "--out", "/nonexistent/report.txt"] + list(argv))
     monkeypatch.setattr(scan_probe, "print", lambda text, **more: said.append(text), raising=False)
     monkeypatch.setattr(scan_probe, "facts", lambda say: None)
-    monkeypatch.setattr(scan_probe, "power", lambda since=None: (None, None, None, None))
+    monkeypatch.setattr(scan_probe, "power", lambda since=None: ("0x0", 7, 2, 50.0) if since is None else (
+        "0x0", 3 if since == 50.0 else 99, 1, 80.0))
     monkeypatch.setattr(scan_probe, "Events", lambda: types.SimpleNamespace(
         start=lambda: None, stop=lambda: None, error="", child=None, between_all=lambda first, last: []))
     monkeypatch.setattr(scan_probe, "interfaces", lambda: [{"name": "wlan1", "driver": "mt7921u", "usb": True,
@@ -265,8 +266,16 @@ def test_a_short_burst_of_sweeps_while_no_wardrive_runs_does_not_cancel_the_run(
     """NetworkManager sweeps an idle adapter a few times in a row by itself. A wardrive keeps sweeping."""
     said, tested = probe_main(monkeypatch, [{"wlan1": 3}, {"wlan1": 4}, {"wlan1": 2}], "--trial", "0")
     assert said[0].startswith("QM-SCAN-PROBE 4, ") and said[-1] == "DONE" and tested == ["wlan1"]
-    assert "Too few sweeps for a wardrive in the last 50 s: testing now." in said
-    said, tested = probe_main(monkeypatch, [{"wlan1": 3}, {"wlan1": 4}, {"wlan1": 3}], "--trial", "0")
-    assert tested == [] and "A wardrive seems to be on: nothing was tested." in said and said[-1] == "DONE"
+    assert "Listening for 34 s:" in said and "Too few sweeps for a wardrive in the last 50 s: testing now." in said
+    said, tested = probe_main(monkeypatch, [{"wlan1": 2}, {"wlan1": 4}, {"wlan1": 3}], "--trial", "0")
+    assert tested == [] and "A wardrive is on: stop it, then run this tool again." in said and said[-1] == "DONE"
+    assert any("a wardrive may be on. Listening for 100 s more to be sure." in line for line in said)
     said, tested = probe_main(monkeypatch, [{"wlan1": 1}], "--trial", "0")
     assert tested == ["wlan1"] and not any("wardrive" in line for line in said)
+
+
+def test_the_kernel_lines_written_during_the_run_are_told_apart_from_those_before(monkeypatch):
+    said, tested = probe_main(monkeypatch, [{"wlan1": 0}], "--trial", "0")
+    assert said[-3:] == [
+        "USB power: under-voltage flags 0x0 before and 0x0 after, kernel lines about USB trouble 7 before and 3 during",
+        "Radios: kernel lines about a command or a scan that a radio did not answer, 2 before and 1 during", "DONE"]

@@ -568,20 +568,20 @@ def main():
     found = interfaces()
     for item in found:
         say("interface %(name)s: driver %(driver)s, usb %(usb)s, NetworkManager says %(state)s" % item)
-    quiet = args.watch or 20
+    quiet = args.watch or 34
     say("Listening for %d s:" % quiet)
     seen = watch(events, quiet, say)
     if events.error or (events.child is not None and events.child.poll() is not None):
         say("  iw event did not run: %s" % (events.error or "it ended"))
-    busy = [name for name, count in seen.items() if count * 20 >= 2 * quiet]
+    busy = [name for name, count in seen.items() if count >= 2]
     if busy and not args.watch:
-        say("Sweeps are already running on %s: a wardrive may be on. Listening for 100 s more before testing."
+        say("Sweeps are already running on %s: a wardrive may be on. Listening for 100 s more to be sure."
             % ", ".join(busy))
         watch(events, 50, say)
         later = watch(events, 50, say)
         busy = [name for name in busy if later.get(name, 0) >= 3]
         if busy:
-            say("A wardrive seems to be on: nothing was tested.")
+            say("A wardrive is on: stop it, then run this tool again.")
         else:
             say("Too few sweeps for a wardrive in the last 50 s: testing now.")
     if not args.watch and not busy:
