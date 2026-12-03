@@ -4,7 +4,8 @@ Each adapter gets its own thread and scans all the bands it supports, so a
 tri-band adapter covers 2.4, 5 and 6 GHz in one sweep while the built-in radio
 keeps sweeping 2.4 GHz beside it. Results come from `iw` (true dBm, full
 security details), and NetworkManager starts the sweep when the app is not
-allowed to. Nothing here connects to a network or probes one by name.
+allowed to. The kernel says when a sweep is over, so the next one is asked for
+at once. Nothing here connects to a network or probes one by name.
 """
 
 import re
@@ -24,8 +25,100 @@ _READ = re.compile(r"BSS |[\t ]\s*(?:freq:|signal:|last seen:|SSID:|DS Parameter
                    r"|RSN:|WPA:|WPS:|capability:)").match
 
 
+_EVENT = re.compile(r"(?:\d+\.\d+: )?(\S+) \(phy #\d+\): scan (started|finished|aborted)").match
+EVENT_POLL = 0.1
+ASK_AGAIN = 4.0
+LONGEST_SWEEP = 30.0
+KEPT = 25.0
+EVENTS_RETRY = 30.0
+
+
 class ScanUnavailable(RuntimeError):
     pass
+
+
+class ScanEvents:
+    """The kernel's own word on when each radio starts and ends a sweep, as "iw event" prints it. Listening needs
+    no privilege. While it cannot be read, start() says no and the scanners find the end of a sweep by polling."""
+
+    spawn = staticmethod(subprocess.Popen)
+
+    def __init__(self, popen=None, clock=time.monotonic):
+        self.popen, self.clock = popen or self.spawn, clock
+        self.lock = threading.Lock()
+        self.child, self.tried, self.closed = None, None, False
+        self.seen = {}
+
+    def alive(self):
+        child = self.child
+        return child is not None and child.poll() is None
+
+    def start(self):
+        """Listen, unless that failed in the last half minute. Returns whether it listens now."""
+        with self.lock:
+            if self.alive():
+                return True
+            now = self.clock()
+            if self.closed or (self.tried is not None and now - self.tried < EVENTS_RETRY):
+                return False
+            self.tried, self.seen = now, {}
+            try:
+                self.child = child = self.popen(["iw", "event"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                                stderr=subprocess.DEVNULL, text=True, errors="replace", bufsize=1)
+            except (OSError, ValueError):
+                self.child = None
+                return False
+        threading.Thread(target=self._read, args=(child,), daemon=True, name="wifi-events").start()
+        return True
+
+    def _read(self, child):
+        try:
+            for line in child.stdout:
+                found = _EVENT(line)
+                if found:
+                    self.note(found.group(1), found.group(2))
+        except Exception:
+            faults.note("Reading the scan events of the kernel")
+        with self.lock:
+            if self.child is child:
+                self.seen = {}
+
+    def note(self, interface, kind):
+        now = self.clock()
+        with self.lock:
+            entry = self.seen.setdefault(interface, [0, 0, None])
+            if kind == "started":
+                entry[0], entry[2] = entry[0] + 1, now
+            else:
+                entry[1], entry[2] = entry[1] + 1, None
+
+    def look(self, interface):
+        """How many sweeps of the interface started and ended so far, and whether one is under way now. A sweep
+        that has not ended after half a minute is taken as over: its end was missed."""
+        with self.lock:
+            starts, ends, since = self.seen.get(interface, (0, 0, None))
+        return starts, ends, since is not None and self.clock() - since < LONGEST_SWEEP
+
+    def forget(self, interface):
+        """Take the sweep under way as over: a scanner waited for its end as long as it waits for any sweep."""
+        with self.lock:
+            entry = self.seen.get(interface)
+            if entry is not None:
+                entry[2] = None
+
+    def stop(self):
+        with self.lock:
+            child, self.child, self.closed = self.child, None, True
+        if child is None:
+            return
+        try:
+            child.terminate()
+            child.wait(timeout=2)
+        except (OSError, subprocess.SubprocessError):
+            try:
+                child.kill()
+            except OSError:
+                pass
 
 
 def channel_of(freq):
@@ -226,7 +319,7 @@ def parse_iw_scan(text):
 
 
 class AdapterScanner:
-    """Scans one interface. `scan()` returns only what was heard in this sweep."""
+    """Scans one interface. `scan()` returns what was heard in this sweep and since the sweep before it."""
 
     def __init__(self, adapter, runner=subprocess.run, clock=time.monotonic):
         self.adapter = adapter
@@ -242,6 +335,10 @@ class AdapterScanner:
         self.sleep = self.halt.wait
         self.poll_seconds = 1.0
         self.sweep_timeout = 12.0
+        self.events = None          # the kernel's scan events, when the fleet listens to them
+        self.event_poll = EVENT_POLL
+        self.blind = 0              # sweeps in a row that the events did not tell of: from two on, poll instead
+        self._read_at = None
 
     def _run(self, args, timeout=20, text=True):
         if not text:
@@ -269,10 +366,13 @@ class AdapterScanner:
         if text is None:
             text = self._managed_sweep(started)
             self.method = "nm+iw"
-        elapsed = self.clock() - started
+        read = self.clock()
+        elapsed = read - started
         self.sweeps += 1
         self.last_sweep_seconds = elapsed
-        limit = int(elapsed * 1000) + 1500
+        before, self._read_at = self._read_at, read
+        kept = elapsed if before is None else max(elapsed, min(read - before, KEPT))
+        limit = int(kept * 1000) + 1500
         networks = [n for n in parse_iw_scan(text)
                     if n["rssi"] is not None and (n["last_seen_ms"] is None or n["last_seen_ms"] <= limit)]
         for net in networks:
@@ -295,27 +395,85 @@ class AdapterScanner:
         return text
 
     def _managed_sweep(self, started):
+        """Ask NetworkManager for a sweep and read the kernel's results when it is over. The kernel says when that
+        is. Where it cannot be heard, the results are polled until they stop arriving."""
+        events = self.events
+        if events is not None and self.blind < 2 and events.start():
+            raw = self._event_sweep(started, events)
+            if raw is not None:
+                return self._text(raw)
+        return self._polled_sweep(started)
+
+    def _ask(self):
+        """Ask NetworkManager for a sweep. The request returns at once."""
+        if shutil.which("nmcli"):
+            self._run(["nmcli", "device", "wifi", "rescan", "ifname", self.interface], timeout=10)
+
+    def _dump(self):
+        result = self._run(["iw", "dev", self.interface, "scan", "dump"], text=False)
+        if result.returncode != 0:
+            said = (result.stderr or b"").decode("utf-8", "replace").strip().splitlines() or ["scan failed"]
+            self.last_error = said[-1][:80]
+            raise ScanUnavailable("%s: %s" % (self.interface, self.last_error))
+        return result.stdout or b""
+
+    @staticmethod
+    def _text(raw):
+        return raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+
+    def _event_sweep(self, started, events):
+        """One sweep whose end the kernel tells of. A sweep that is under way already is waited for and not asked
+        for again, because a request made during a sweep is thrown away. When its end does not come in time, it is
+        waited for no longer. A request that starts nothing is made again. None when the events stop coming, which
+        sends this sweep back to polling."""
+        starts, ends, sweeping = events.look(self.interface)
+        asked = None if sweeping else self.clock()
+        if not sweeping:
+            self._ask()
+        again, deadline = asked, started + self.sweep_timeout
+        while True:
+            self.sleep(self.event_poll)
+            if self.halt.is_set():
+                return b""
+            if not events.alive():
+                return None
+            now = self.clock()
+            began, over, _ = events.look(self.interface)
+            if over != ends or now >= deadline:
+                break
+            if asked is not None and began == starts and now - again >= ASK_AGAIN:
+                self._ask()
+                again = now
+        raw = self._dump()
+        if asked is None and over == ends:
+            events.forget(self.interface)
+        unseen = asked is not None and (began, over) == (starts, ends) and self._heard_since(raw, asked)
+        self.blind = self.blind + 1 if unseen else 0
+        return raw
+
+    def _heard_since(self, raw, asked):
+        """Whether the results hold a network heard well after a moment. The network the adapter is connected to
+        is left out, because it is heard all the time."""
+        window = (self.clock() - asked - 1.0) * 1000
+        return any(int(ago) <= window for block in raw.split(b"\nBSS ")
+                   if b"-- associated" not in block.split(b"\n", 1)[0] for ago in _SEEN_RAW.findall(block))
+
+    def _polled_sweep(self, started):
         """Ask NetworkManager for a sweep, then read the kernel's results once they stop arriving.
 
         The request returns at once and the radio needs a few seconds to cover every band, so
         the results are polled until the number heard since the request holds steady."""
-        if shutil.which("nmcli"):
-            self._run(["nmcli", "device", "wifi", "rescan", "ifname", self.interface], timeout=10)
+        self._ask()
         previous, deadline = -1, started + self.sweep_timeout
         while True:
             self.sleep(self.poll_seconds)
             if self.halt.is_set():
                 return ""
-            result = self._run(["iw", "dev", self.interface, "scan", "dump"], text=False)
-            if result.returncode != 0:
-                said = (result.stderr or b"").decode("utf-8", "replace").strip().splitlines() or ["scan failed"]
-                self.last_error = said[-1][:80]
-                raise ScanUnavailable("%s: %s" % (self.interface, self.last_error))
-            raw = result.stdout or b""
+            raw = self._dump()
             window = (self.clock() - started) * 1000 + 300
             fresh = sum(1 for ago in _SEEN_RAW.findall(raw) if int(ago) <= window)
             if (fresh and fresh == previous) or self.clock() >= deadline:
-                return raw.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+                return self._text(raw)
             previous = fresh
 
 
@@ -335,6 +493,7 @@ class WifiFleet:
         self.clock = clock
         self.stagger = 0.0
         self.spacing = {}
+        self.events = ScanEvents()
         self._next_start = None
         self._began = False
         self.stopped = threading.Event()
@@ -364,6 +523,8 @@ class WifiFleet:
                 if name in self.running or self.stopped.is_set():
                     continue
                 scanner = self.scanner_class(adapter)
+                if hasattr(scanner, "events"):
+                    scanner.events = self.events
                 self.running[name] = (scanner, getattr(scanner, "halt", None) or threading.Event(), self._delay(adapter))
                 if name not in self._workers:
                     thread = threading.Thread(target=self._worker, args=(name,), daemon=True, name="wifi-" + name)
@@ -431,6 +592,7 @@ class WifiFleet:
         deadline = time.monotonic() + 25
         for thread in threads:
             thread.join(timeout=max(0.0, deadline - time.monotonic()))
+        self.events.stop()
 
     def status(self):
         return [{"interface": s.interface, "method": s.method, "sweeps": s.sweeps,

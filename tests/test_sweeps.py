@@ -1,0 +1,508 @@
+"""How a Wi-Fi sweep is ended: the kernel says when it is over, and where it cannot be heard the results are polled.
+What was heard between two reads is kept either way."""
+
+import queue
+import threading
+import time
+
+import pytest
+
+from quartermaster import wifi
+
+IFACE = "wlan1"
+
+
+class Result:
+    def __init__(self, code=0, out=b"", err=b""):
+        self.returncode, self.stdout, self.stderr = code, out, err
+
+
+class Radio:
+    """A pretend radio on the test's own clock. A request starts a sweep a moment later, unless one is under way or
+    waiting: then it is thrown away, as NetworkManager and wpa_supplicant do. Each sweep hears its networks at set
+    moments. The radio also stands in for the kernel's scan events."""
+
+    def __init__(self, sweep=5.0, hears=((0.5, "01"), (4.8, "03")), delay=0.2):
+        self.now = [100.0]
+        self.sweep, self.hears, self.delay = sweep, hears, delay
+        self.sweeps, self.asked, self.dumps, self.lost = [], [], [], 0
+        self.deaf = self.silent = False
+        self.listening = True
+        self.linked = self.forgot = None
+
+    def clock(self):
+        return self.now[0]
+
+    def sleep(self, seconds):
+        self.now[0] = round(self.now[0] + seconds, 6)
+
+    def begin(self, at, lasts=None, aborted=False):
+        self.sweeps.append((at, at + (self.sweep if lasts is None else lasts), aborted))
+
+    def under_way(self):
+        return any(start <= self.now[0] < end for start, end, _ in self.sweeps)
+
+    def ask(self):
+        self.asked.append(self.now[0])
+        if self.deaf:
+            return
+        if self.under_way() or any(start > self.now[0] for start, _, _ in self.sweeps):
+            self.lost += 1
+        else:
+            self.begin(self.now[0] + self.delay)
+
+    def heard(self):
+        """Each network heard so far, with the moment it was heard last."""
+        found = {}
+        for start, end, _ in self.sweeps:
+            for after, name in self.hears:
+                if after < end - start and start + after <= self.now[0]:
+                    found[name] = max(found.get(name, 0), start + after)
+        return found
+
+    def dump(self):
+        self.dumps.append(self.now[0])
+        blocks = ["BSS aa:bb:cc:dd:ee:%s(on %s)\n\tlast seen: %d ms ago\n\tfreq: 2437\n\tsignal: -61.00 dBm\n"
+                  "\tSSID: net%s\n" % (name, IFACE, round((self.now[0] - at) * 1000), name)
+                  for name, at in sorted(self.heard().items())]
+        if self.linked:
+            blocks.append("BSS aa:bb:cc:dd:ee:%s(on %s) -- associated\n\tlast seen: 12 ms ago\n\tfreq: 2412\n"
+                          "\tsignal: -40.00 dBm\n\tSSID: home\n" % (self.linked, IFACE))
+        return "".join(blocks).encode()
+
+    def runner(self, args, **_):
+        if args[0] == "nmcli":
+            self.ask()
+            return Result()
+        if args[-1] == "dump":
+            return Result(0, self.dump())
+        return Result(255, "", "command failed: Operation not permitted (-1)")
+
+    def start(self):
+        return self.listening
+
+    def alive(self):
+        return self.listening
+
+    def look(self, interface):
+        if self.silent or interface != IFACE:
+            return 0, 0, False
+        starts = sum(1 for start, _, _ in self.sweeps if start <= self.now[0])
+        ends = sum(1 for _, end, _ in self.sweeps if end <= self.now[0])
+        return starts, ends, starts > ends and starts != self.forgot
+
+    def forget(self, interface):
+        self.forgot = self.look(interface)[0]
+
+
+@pytest.fixture
+def radio(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    return Radio()
+
+
+def scanner(radio, events=True):
+    made = wifi.AdapterScanner({"interface": IFACE}, runner=radio.runner, clock=radio.clock)
+    made.sleep = radio.sleep
+    made.direct = False
+    made.events = radio if events else None
+    return made
+
+
+def names(found):
+    return [net["bssid"][-2:] for net in found]
+
+
+def test_a_sweep_is_read_the_moment_the_kernel_says_it_is_over_and_the_next_one_is_asked_for_at_once(radio):
+    held = scanner(radio)
+    assert names(held.scan()) == ["01", "03"]
+    assert radio.now[0] == pytest.approx(105.2, abs=0.11), "the request, the sweep, and one look for its end"
+    assert len(radio.dumps) == 1 and radio.asked == [100.0] and held.method == "nm+iw"
+    asked = radio.now[0]
+    assert names(held.scan()) == ["01", "03"]
+    assert radio.asked[1] == asked and radio.lost == 0, "no request is made while a sweep runs, so none is lost"
+    assert radio.now[0] - asked == pytest.approx(5.2, abs=0.11) and len(radio.dumps) == 2
+    assert held.sweeps == 2 and held.blind == 0
+
+
+def test_polling_ends_a_sweep_in_its_quiet_middle_and_loses_the_next_request(radio):
+    """What the kernel's events are for: the same radio, read the way it was before."""
+    held = scanner(radio, events=False)
+    assert names(held.scan()) == ["01"] and radio.now[0] == 102.0, "the list stood still, the sweep went on"
+    held.scan()
+    assert radio.lost == 1, "the next request met the sweep that was still running"
+    assert len(radio.dumps) > 2
+
+
+def test_a_sweep_that_is_under_way_is_waited_for_and_not_asked_for_again(radio):
+    radio.begin(97.0)
+    held = scanner(radio)
+    assert names(held.scan()) == ["03"], "the first read keeps what was heard since it began, as before"
+    assert radio.asked == [] and radio.now[0] == pytest.approx(102.0, abs=0.11)
+    held.scan()
+    assert len(radio.asked) == 1 and radio.lost == 0
+
+
+def test_a_request_that_starts_nothing_is_made_again_and_the_wait_ends_at_the_limit(radio):
+    radio.deaf = True
+    held = scanner(radio)
+    assert held.scan() == [] and radio.now[0] == pytest.approx(112.0, abs=0.11)
+    assert [round(at) for at in radio.asked] == [100, 104, 108] and len(radio.dumps) == 1
+    assert held.blind == 0, "nothing was heard, so the events did not miss a sweep"
+
+
+def test_a_request_that_was_lost_costs_four_seconds_and_not_the_whole_limit(radio):
+    held = scanner(radio)
+    radio.deaf = True
+    lost = threading.Event()
+    real = radio.ask
+
+    def ask():
+        real()
+        if not lost.is_set():
+            lost.set()
+            radio.deaf = False
+    radio.ask = ask
+    assert names(held.scan()) == ["01", "03"]
+    assert [round(at) for at in radio.asked] == [100, 104] and radio.now[0] == pytest.approx(109.2, abs=0.11)
+
+
+def test_an_aborted_sweep_is_over_too(radio):
+    radio.begin(100.2, lasts=1.0, aborted=True)
+    held = scanner(radio)
+    radio.deaf = True
+    assert names(held.scan()) == ["01"] and radio.now[0] == pytest.approx(101.2, abs=0.11)
+
+
+def test_a_sweep_longer_than_the_limit_is_read_at_the_limit_and_again_when_it_ends(radio):
+    radio.sweep, radio.hears = 18.0, ((0.5, "01"), (17.5, "03"))
+    held = scanner(radio)
+    assert names(held.scan()) == ["01"] and radio.now[0] == pytest.approx(112.0, abs=0.11)
+    assert names(held.scan()) == ["03"], "the rest of the same sweep, and the first network is not handed on twice"
+    assert radio.now[0] == pytest.approx(118.2, abs=0.11) and len(radio.asked) == 1 and radio.lost == 0
+    held.scan()
+    assert len(radio.asked) == 2 and radio.lost == 0
+
+
+def test_a_sweep_whose_end_never_comes_is_waited_for_once_and_then_asked_for_again(radio):
+    radio.begin(97.0, lasts=1000.0)
+    held = scanner(radio)
+    assert names(held.scan()) == ["03"] and radio.asked == [], "its end was waited for, up to the limit"
+    assert radio.now[0] == pytest.approx(112.0, abs=0.11) and radio.forgot == 1
+    held.scan()
+    assert radio.asked[0] == pytest.approx(112.0, abs=0.11) and len(radio.asked) == 3, "asked again, every 4 seconds"
+    assert radio.now[0] == pytest.approx(124.0, abs=0.21) and held.blind == 0
+
+
+def test_events_that_tell_of_no_sweep_send_the_adapter_back_to_polling_after_two_sweeps(radio):
+    radio.silent = True
+    held = scanner(radio)
+    found = names(held.scan())
+    assert radio.now[0] == pytest.approx(112.0, abs=0.11) and held.blind == 1 and "01" in found and "03" in found
+    held.scan()
+    assert held.blind == 2 and radio.now[0] == pytest.approx(124.0, abs=0.21)
+    before, dumps = radio.now[0], len(radio.dumps)
+    held.scan()
+    assert radio.now[0] - before < 12 and len(radio.dumps) - dumps >= 2, "polled, as it was before"
+    held.scan()
+    assert held.blind == 2
+
+
+def test_one_missed_sweep_is_forgiven_when_the_next_one_is_told_of(radio):
+    radio.silent = True
+    held = scanner(radio)
+    held.scan()
+    assert held.blind == 1
+    radio.silent = False
+    held.scan()
+    assert held.blind == 0
+
+
+def test_the_network_an_adapter_is_connected_to_does_not_count_as_a_sweep_nobody_told_of(radio):
+    radio.deaf, radio.linked = True, "09"
+    held = scanner(radio)
+    assert names(held.scan()) == ["09"] and held.blind == 0
+    assert names(held.scan()) == ["09"] and held.blind == 0
+
+
+def test_events_that_cannot_be_read_leave_the_polling_as_it_was(radio):
+    radio.listening = False
+    held = scanner(radio)
+    assert names(held.scan()) == ["01"] and radio.now[0] == 102.0 and len(radio.dumps) == 2
+
+
+def test_events_that_stop_coming_in_the_middle_of_a_sweep_send_it_back_to_polling(radio):
+    held = scanner(radio)
+    real = radio.look
+
+    def look(interface):
+        if radio.now[0] >= 101.0:
+            radio.listening = False
+        return real(interface)
+    radio.look = look
+    found = names(held.scan())
+    assert "01" in found and len(radio.dumps) >= 2 and len(radio.asked) == 2
+    assert radio.now[0] < 112.0
+
+
+def test_stopping_ends_the_wait_for_a_sweep_at_once(radio):
+    held = scanner(radio)
+    real = radio.sleep
+
+    def sleep(seconds):
+        real(seconds)
+        if radio.now[0] >= 101.0:
+            held.halt.set()
+    held.sleep = sleep
+    assert held.scan() == [] and radio.now[0] == pytest.approx(101.0, abs=0.11) and radio.dumps == []
+
+
+def test_a_dump_that_fails_says_so_as_before(radio):
+    held = scanner(radio)
+    held.runner = lambda args, **more: (Result(1, b"", b"command failed: Network is down (-100)")
+                                        if args[-1] == "dump" else radio.runner(args, **more))
+    with pytest.raises(wifi.ScanUnavailable, match="Network is down"):
+        held.scan()
+    assert held.last_error == "command failed: Network is down (-100)"
+
+
+class Direct:
+    """An adapter whose sweeps the app starts itself: each scan gives the text the test set."""
+
+    def __init__(self):
+        self.now, self.text = [50.0], ""
+
+    def runner(self, args, **_):
+        self.now[0] += 3.0
+        return Result(0, self.text)
+
+
+def block(name, ago):
+    return ("BSS aa:bb:cc:dd:ee:%s(on wlan1)\n\tlast seen: %d ms ago\n\tfreq: 5180\n\tsignal: -70.00 dBm\n\tSSID: n\n"
+            % (name, ago))
+
+
+def test_what_was_heard_between_two_sweeps_is_kept_and_what_was_handed_on_before_is_not(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    radio = Direct()
+    held = wifi.AdapterScanner({"interface": IFACE}, runner=radio.runner, clock=lambda: radio.now[0])
+    radio.text = block("01", 100) + block("02", 4400) + block("03", 4600)
+    assert names(held.scan()) == ["01", "02"], "the first sweep keeps its own time and a second and a half before"
+    radio.now[0] += 10.0
+    radio.text = block("01", 14600) + block("04", 9000) + block("05", 14400) + block("06", 200)
+    found = held.scan()
+    assert names(found) == ["04", "05", "06"], "13 s since the last read: the pause is kept, the old sweep is not"
+    assert [net["lag"] for net in found] == [9.0, 14.4, 0.2]
+    radio.text = block("07", 4400) + block("08", 4600)
+    assert names(held.scan()) == ["07"], "with no pause it is the sweep and a second and a half, as it was"
+
+
+def test_after_a_long_gap_only_the_last_25_seconds_are_kept(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    radio = Direct()
+    held = wifi.AdapterScanner({"interface": IFACE}, runner=radio.runner, clock=lambda: radio.now[0])
+    held.scan()
+    radio.now[0] += 120.0
+    radio.text = block("01", 26400) + block("02", 26600) + block("03", 29000)
+    assert names(held.scan()) == ["01"] and wifi.KEPT == 25.0
+
+
+def test_a_scan_that_failed_does_not_shorten_what_the_next_one_keeps(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    radio = Direct()
+    held = wifi.AdapterScanner({"interface": IFACE}, runner=radio.runner, clock=lambda: radio.now[0])
+    held.scan()
+    good = radio.runner
+    held.runner = lambda args, **more: Result(1, b"", b"command failed: Network is down (-100)")
+    held.direct = False
+    monkeypatch.setattr(held, "sleep", lambda seconds: radio.now.__setitem__(0, radio.now[0] + seconds))
+    with pytest.raises(wifi.ScanUnavailable):
+        held.scan()
+    held.runner, held.direct = good, True
+    radio.text = block("01", 3900)
+    assert names(held.scan()) == ["01"], "heard while the scan before failed"
+
+
+class Lines:
+    """What a child process prints, line by line as the test hands it over."""
+
+    def __init__(self):
+        self.waiting = queue.Queue()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        line = self.waiting.get(timeout=5)
+        if line is None:
+            raise StopIteration
+        return line
+
+
+class Child:
+    def __init__(self):
+        self.stdout, self.ended, self.signals = Lines(), None, []
+
+    def say(self, *lines):
+        for line in lines:
+            self.stdout.waiting.put(line + "\n")
+
+    def end(self):
+        self.ended = 1
+        self.stdout.waiting.put(None)
+
+    def poll(self):
+        return self.ended
+
+    def terminate(self):
+        self.signals.append("terminate")
+        self.end()
+
+    def wait(self, timeout=None):
+        return self.ended
+
+    def kill(self):
+        self.signals.append("kill")
+
+
+def listening(clock=time.monotonic):
+    children, started = [], []
+
+    def popen(args, **more):
+        started.append((args, more))
+        children.append(Child())
+        return children[-1]
+    return wifi.ScanEvents(popen=popen, clock=clock), children, started
+
+
+def until(done):
+    deadline = time.monotonic() + 5
+    while not done():
+        assert time.monotonic() < deadline
+        time.sleep(0.005)
+
+
+def readers():
+    return [thread for thread in threading.enumerate() if thread.name == "wifi-events"]
+
+
+def test_the_kernels_events_are_read_per_interface(monkeypatch):
+    events, children, started = listening()
+    assert events.look("wlan1") == (0, 0, False) and not events.alive()
+    assert events.start() and events.alive() and events.start() and len(children) == 1
+    assert started[0][0] == ["iw", "event"] and started[0][1]["text"] is True
+    child = children[0]
+    child.say("wlan1 (phy #1): scan started", "wlan0 (phy #0): scan started", "phy #1: regulatory domain change",
+              "wdev 0x2 (phy #1): scan started", 'wlan1 (phy #1): scan finished: 2412 2437 5180, ""',
+              "1796270505.000000: wlan1 (phy #1): scan started", "wlan1 (phy #1): scan aborted: 2412 2437, ",
+              "wlan1: new station 02:00:00:00:00:01", "wlan1 (phy #1): scan started")
+    until(lambda: events.look("wlan1")[0] == 3)
+    assert events.look("wlan1") == (3, 2, True) and events.look("wlan0") == (1, 0, True)
+    assert events.look("wlan2") == (0, 0, False) and events.look("0x2") == (0, 0, False)
+    events.stop()
+    assert child.signals == ["terminate"] and not events.alive()
+    assert not events.start() and len(children) == 1, "a fleet that was stopped listens no more"
+    until(lambda: not readers())
+
+
+def test_a_sweep_whose_end_was_missed_is_over_after_half_a_minute():
+    now = [10.0]
+    events, _, _ = listening(lambda: now[0])
+    events.note("wlan1", "started")
+    now[0] = 39.9
+    assert events.look("wlan1") == (1, 0, True)
+    now[0] = 40.0
+    assert events.look("wlan1") == (1, 0, False) and wifi.LONGEST_SWEEP == 30.0
+    events.note("wlan1", "finished")
+    events.note("wlan1", "started")
+    assert events.look("wlan1") == (2, 1, True)
+
+
+def test_a_sweep_that_a_scanner_gave_up_on_is_over_until_the_next_one_starts():
+    events, _, _ = listening(lambda: 10.0)
+    events.forget("wlan1")
+    events.note("wlan1", "started")
+    events.note("wlan2", "started")
+    events.forget("wlan1")
+    assert events.look("wlan1") == (1, 0, False) and events.look("wlan2") == (1, 0, True)
+    events.note("wlan1", "started")
+    assert events.look("wlan1") == (2, 0, True)
+
+
+def test_events_that_cannot_be_started_are_tried_again_after_half_a_minute():
+    now, tries = [10.0], []
+
+    def popen(args, **more):
+        tries.append(now[0])
+        raise FileNotFoundError("iw")
+    events = wifi.ScanEvents(popen=popen, clock=lambda: now[0])
+    assert not events.start() and not events.start() and tries == [10.0]
+    now[0] = 39.0
+    assert not events.start() and tries == [10.0]
+    now[0] = 40.0
+    assert not events.start() and tries == [10.0, 40.0] and wifi.EVENTS_RETRY == 30.0
+
+
+def test_events_that_end_by_themselves_forget_what_they_told_and_start_again():
+    now = [10.0]
+    events, children, _ = listening(lambda: now[0])
+    assert events.start()
+    children[0].say("wlan1 (phy #1): scan started")
+    until(lambda: events.look("wlan1")[0] == 1)
+    children[0].end()
+    until(lambda: events.look("wlan1") == (0, 0, False))
+    assert not events.alive() and not events.start(), "not twice in half a minute"
+    now[0] = 41.0
+    assert events.start() and len(children) == 2 and events.alive()
+    events.stop()
+    until(lambda: not readers())
+
+
+def test_a_child_that_will_not_end_is_killed():
+    events, children, _ = listening()
+    assert events.start()
+    child = children[0]
+
+    def wait(timeout=None):
+        raise wifi.subprocess.TimeoutExpired("iw", timeout)
+    child.wait = wait
+    events.stop()
+    assert child.signals == ["terminate", "kill"]
+    until(lambda: not readers())
+
+
+def test_no_test_listens_to_the_kernel_of_the_machine_it_runs_on():
+    events = wifi.ScanEvents()
+    assert not events.start() and not events.alive() and not readers()
+
+
+def test_a_fleet_hands_its_events_to_each_scanner_and_stops_them_with_itself(monkeypatch):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: "/usr/bin/" + name)
+    made = []
+
+    class Scanner(wifi.AdapterScanner):
+        def __init__(self, adapter):
+            super().__init__(adapter, runner=lambda args, **more: Result(0, b""))
+            made.append(self)
+
+        def scan(self):
+            self.halt.wait(5)
+            return []
+
+    class Plain:
+        def __init__(self, adapter):
+            self.adapter, self.interface, self.last_error = adapter, adapter["interface"], ""
+
+        def scan(self):
+            time.sleep(0.01)
+            return []
+    fleet = wifi.WifiFleet([{"interface": "wlan1"}, {"interface": "wlan2"}], lambda found, adapter: None,
+                           scanner=Scanner)
+    fleet.start()
+    assert len(made) == 2 and all(scanner.events is fleet.events for scanner in made)
+    fleet.stop()
+    assert fleet.events.closed and not fleet.events.start()
+    plain = wifi.WifiFleet([{"interface": "wlan1"}], lambda found, adapter: None, scanner=Plain)
+    plain.start()
+    assert not hasattr(plain.scanners[0], "events")
+    plain.stop()
