@@ -758,6 +758,17 @@ def test_with_no_internet_the_saved_numbers_stay_and_the_page_says_how_old_they_
     act(app, "Refresh")
     answered(app)
     assert app.toast_text == "No internet" and app.toast_color == gfx.AMBER
+    asked = len(app.sites.asked)
+    app.clock.move(2)
+    said(app, drawn)
+    act(app, "Refresh")
+    assert app.toast_text == "Just asked. Try again in a moment" and len(app.sites.asked) == asked
+    for _ in range(4):
+        app.clock.move(2)
+        said(app, drawn)
+    act(app, "Refresh")
+    answered(app)
+    assert app.toast_text == "No internet" and len(app.sites.asked) > asked, "asked again within the minute"
 
 
 def test_a_site_asked_for_the_first_time_says_it_is_reading_and_then_what_went_wrong(device, tmp_path, drawn):
@@ -1042,13 +1053,18 @@ def test_the_real_app_keeps_its_stats_beside_the_keys(tmp_path):
     app = make_app(tmp_path, keys=KEYS)
     assert app.stats.path == tmp_path / "stats.json" and app.stats.logos.folder == tmp_path / "logos"
     assert app.stats.endpoints == {service: "http://127.0.0.1:9" for service in stats.SERVICES}
+    looked = []
+    app.stats.logos.get = lambda url: looked.append(url) or b""
     app.open("Stats")
     app.compose()
     finish()
     app.step(0)
     view = app.stats.view("wigle", app.accounts())
     assert view["state"] in (stats.OFFLINE, stats.BUSY) and view["numbers"] == {}
-    assert not (tmp_path / "logos").exists(), "no logo is looked for before a site has answered"
+    for thread in threading.enumerate():
+        if thread.name == "stats-logos":
+            thread.join(10)
+    assert looked == [] and not (tmp_path / "logos").exists(), "no logo is looked for before a site has sent stats"
 
 
 def test_each_box_of_the_wardrift_sign_in_says_what_ok_does(tmp_path):

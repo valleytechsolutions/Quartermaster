@@ -502,7 +502,7 @@ The **Stats** tile, **T** on the menu, shows your own numbers and ranks on WiGLE
 - **Wardrift** asks you to sign in once with your Wardrift account, because its upload key cannot read stats. Press **OK** on the Wardrift page. Your password goes to Wardrift only and is never saved. **D** on that page signs out and erases the sign-in.
 - **R** asks the sites again. The sites are asked only while Stats is open: WiGLE every 3 hours, the other two every 30 minutes, and **R** at most once a minute for each site.
 - **Without internet,** the last numbers stay on the screen, with how old they are.
-- **The logos.** The Wardrift logo comes with Quartermaster. The WiGLE and WDGWars logos are read from the two sites, each the first time that site answers you, and are then kept on the device. Until then, a badge with the first two letters of the site stands in, as in these pictures. A site you have no key for is never asked, so it keeps its badge.
+- **The logos.** The Wardrift logo comes with Quartermaster. The WiGLE and WDGWars logos are read from the two sites, each the first time that site sends your stats, and are then kept on the device. Until then, a badge with the first two letters of the site stands in, as in these pictures. A site you have no key for is never asked, so it keeps its badge, and so does a site that is busy or does not accept your key.
 
 On a DIY Pi, choose **Stats** in the menu. The joystick goes left and right through the pages, and up and down through the numbers of a site. **K3** offers **Refresh** and, on the Wardrift page, **Sign out**. [Stats](docs/guide/stats.md) in the user guide explains every number.
 

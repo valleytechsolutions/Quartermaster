@@ -32,6 +32,7 @@ EVERY = {"wigle": 3 * 3600, "wdgwars": 30 * 60, "wardrift": 30 * 60}
 FRESH = 10 * 60
 # Refresh pressed by hand still waits this long between two questions to the same site.
 MIN_GAP = 60
+OFFLINE_GAP = 5
 # A question no site answered, with no internet for one, is asked again this soon.
 RETRY = 60
 LONGEST_WAIT = 15 * 60
@@ -408,6 +409,11 @@ def mark(service, accounts, session=None):
     return hashlib.sha256(secret.encode("utf-8")).hexdigest()[:16]
 
 
+def _gap(entry):
+    """How long Refresh rests after a question. One that never left the device costs the site nothing."""
+    return OFFLINE_GAP if entry.get("state") == OFFLINE else MIN_GAP
+
+
 class Stats:
     """The last answer of each site, the growth of its main number, and the Wardrift session, in one file that only
     the user can read. path None keeps everything in memory."""
@@ -542,7 +548,7 @@ class Stats:
         if mono < quiet or 0 < entry.get("wait_until", 0) - now <= LONGEST_WAIT:
             return False
         if manual:
-            return asked is None or mono - asked >= MIN_GAP
+            return asked is None or mono - asked >= _gap(entry)
         if asked is None:
             return not 0 <= now - entry.get("time", 0) < FRESH
         return mono >= after
@@ -554,7 +560,7 @@ class Stats:
             entry = self.data["services"].get(service) or {}
             asked, quiet = self._asked.get(service), self._quiet.get(service, 0)
         site = entry.get("wait_until", 0) - now
-        gap = MIN_GAP - (mono - asked) if asked is not None else 0
+        gap = _gap(entry) - (mono - asked) if asked is not None else 0
         return max(0, site if 0 < site <= LONGEST_WAIT else 0, quiet - mono, gap)
 
     def opened(self):
@@ -564,7 +570,8 @@ class Stats:
             self._logos()
 
     def _logos(self):
-        """Read the logo of each site that has answered in this run. A site that was never asked is never read."""
+        """Read the logo of each site that has sent stats in this run. A site that was never asked, is busy or
+        refused the key is never read."""
         with self._lock:
             reached = set(self._reached)
         if reached:
@@ -642,10 +649,10 @@ class Stats:
                 self._grow(service, entry["numbers"].get(HEADLINE[service]), now)
             elif answer.state == SIGN_IN:
                 self.data["wardrift_session"] = {"username": self.data["wardrift_session"].get("username", "")}
-            if answer.reached:
+            if answer.state == OK:
                 self._reached.add(service)
             self._save()
-        if answer.reached and self.open:
+        if answer.state == OK and self.open:
             self._logos()
         self.on_change()
         return True

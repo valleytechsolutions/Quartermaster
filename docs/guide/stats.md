@@ -110,7 +110,7 @@ The sites are asked only while Stats is open. The menu, a wardrive and Recon ask
 
 - When you open Stats for the first time after a start, each linked site is asked, unless its numbers are less than 10 minutes old.
 - While Stats stays open, WiGLE is asked again every 3 hours, and WDGWars and Wardrift every 30 minutes. WiGLE allows each account only a few questions a day, so it is asked less often.
-- **R** asks at once, but each site at most once a minute. Sooner than that, the screen says "Just asked. Try again in a minute".
+- **R** asks at once, but each site at most once a minute. Sooner than that, the screen says "Just asked. Try again in a minute". After a try without internet nothing was sent, so **R** asks again after 5 seconds.
 - When a site says it is busy, Quartermaster leaves it alone for 5 to 15 minutes, and **R** says how long to wait, such as "Just asked. Try again in 14 min". After that time the site is asked again by itself. A page with nothing saved yet says so: "It is asked again in 15 min."
 - While a sign-in to Wardrift is on its way, **R** says "Already signing in".
 - Without internet, a site is asked again after a minute.
@@ -132,7 +132,7 @@ The sites are asked only while Stats is open. The menu, a wardrive and Recon ask
 
 ## The logos
 
-The Wardrift logo comes with Quartermaster. The WiGLE logo is read from wigle.net and the WDGWars logo from wdgwars.pl, each the first time that site answers you, and they are then kept on the Cardputer. Until then, a badge with the first two letters of the site stands in, as in the pictures on this page. A site you have no key for is never asked, so it keeps its badge. There is nothing to set up. A logo is read again after two weeks, so a site that changes its logo shows the new one.
+The Wardrift logo comes with Quartermaster. The WiGLE logo is read from wigle.net and the WDGWars logo from wdgwars.pl, each the first time that site sends your stats, and they are then kept on the Cardputer. Until then, a badge with the first two letters of the site stands in, as in the pictures on this page. A site you have no key for is never asked, so it keeps its badge, and so does a site that is busy or does not accept your key. There is nothing to set up. A logo is read again after two weeks, so a site that changes its logo shows the new one.
 
 Logos are read only while Stats is open, and only over a secure connection. A picture that could not be seen on the white plate, such as an empty one or a white mark on a clear ground, is left out, and so is one that is far too large. The lettered badge stays instead.
 

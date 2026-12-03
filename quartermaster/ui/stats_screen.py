@@ -422,7 +422,8 @@ class StatsPages(Screen):
             words = "Already reading"
         else:
             wait = min(app.stats.wait(service) for service in linked)
-            words = "Just asked. Try again in %s" % ("%d min" % ((wait + 59) // 60) if wait > 90 else "a minute")
+            words = "Just asked. Try again in %s" % (
+                "%d min" % ((wait + 59) // 60) if wait > 90 else "a minute" if wait > stats.OFFLINE_GAP else "a moment")
         app.toast(words, AMBER)
 
     def handle(self, key, app):

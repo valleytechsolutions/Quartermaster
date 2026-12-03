@@ -582,6 +582,26 @@ def test_with_no_internet_a_site_is_asked_again_after_a_minute_and_the_saved_num
     assert held.logos.wanted == 3, "a logo is looked for only after a site has answered"
 
 
+def test_refresh_by_hand_asks_again_a_moment_after_a_try_that_never_left_the_device():
+    clock, sites = Clock(), Answers()
+    held = make(clock, sites)
+    look(held)
+    clock.move(3 * 3600)
+    sites.reply["wigle"] = stats.Answer(stats.OFFLINE, "No internet connection", reached=False)
+    assert "wigle" in look(held)
+    assert held.wait("wigle") == stats.OFFLINE_GAP == 5 and held.wait("wdgwars") == 60
+    clock.move(4)
+    assert held.refresh(KEYS, manual=True, services=("wigle",)) == [] and held.wait("wigle") == 1
+    assert held.refresh(KEYS, services=("wigle",)) == [], "by itself it waits its minute"
+    clock.move(1)
+    sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"]))
+    assert held.refresh(KEYS, manual=True, services=("wigle",)) == ["wigle"]
+    settle(held)
+    assert held.view("wigle", KEYS)["state"] == stats.OK and held.wait("wigle") == 60, "it was asked: a minute again"
+    clock.move(5)
+    assert held.refresh(KEYS, manual=True, services=("wigle",)) == []
+
+
 def test_a_new_start_asks_at_once_when_the_numbers_are_old_however_lately_a_site_was_tried(tmp_path):
     clock, sites = Clock(), Answers()
     path = tmp_path / "stats.json"
@@ -872,7 +892,7 @@ def test_logos_are_looked_for_only_while_the_screens_are_open():
     assert fresh.logos.wanted == 0, "no site was reached in this run yet"
 
 
-def test_the_logo_of_a_site_is_looked_for_only_once_that_site_has_answered():
+def test_the_logo_of_a_site_is_looked_for_only_once_that_site_has_sent_stats():
     clock, sites = Clock(), Answers()
     held = make(clock, sites)
     sites.reply["wdgwars"] = stats.Answer(stats.OFFLINE, "No internet connection", reached=False)
@@ -885,9 +905,23 @@ def test_the_logo_of_a_site_is_looked_for_only_once_that_site_has_answered():
     sites.reply["wigle"] = stats.Answer(stats.AUTH, "WiGLE did not accept the key")
     assert held.refresh(KEYS, services=("wigle",)) == ["wigle"]
     settle(held)
-    assert (held.logos.wanted, held.logos.sites) == (2, ["wigle", "wardrift"]), "a site that said no still answered"
+    clock.move(61)
+    sites.reply["wdgwars"] = stats.Answer(stats.BUSY, "WDGWars asks to wait a while", wait=900)
+    assert held.refresh(KEYS, services=("wdgwars",)) == ["wdgwars"]
+    settle(held)
+    sites.reply["wigle"] = stats.Answer(stats.BUSY, "WiGLE is busy (503)", wait=300)
+    clock.move(61)
+    assert held.refresh(KEYS, manual=True, services=("wigle",)) == ["wigle"]
+    settle(held)
+    assert (held.logos.wanted, held.logos.sites) == (1, ["wardrift"]), \
+        "a site that refused the key or asked to be left alone is not asked for its logo"
     held.close()
     held.opened()
+    assert (held.logos.wanted, held.logos.sites) == (2, ["wardrift"])
+    sites.reply["wigle"] = stats.Answer(stats.OK, "", dict(NUMBERS["wigle"]))
+    clock.move(301)
+    assert held.refresh(KEYS, services=("wigle",)) == ["wigle"]
+    settle(held)
     assert (held.logos.wanted, held.logos.sites) == (3, ["wigle", "wardrift"])
 
 
