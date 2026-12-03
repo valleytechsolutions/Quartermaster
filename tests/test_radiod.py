@@ -336,6 +336,71 @@ def test_what_a_killed_helper_left_is_put_back_at_its_next_start(radios, tmp_pat
     assert radios.calls[before:] == []
 
 
+def test_a_stop_while_a_monitor_starts_still_puts_the_adapter_back(radios, tmp_path):
+    state = str(tmp_path / "state.json")
+    helper = radiod.Helper(radios.system(), state_path=state)
+    sess = helper.open_session(lambda data: None)
+    stopping = []
+    real = radios.run
+
+    def run(args, **kwargs):
+        if args[1:] == ["dev", "wlan2", "del"] and not stopping:
+            stopping.append(threading.Thread(target=helper.restore_all))
+            stopping[0].start()
+            stopping[0].join(0.3)
+        return real(args, **kwargs)
+    helper.system.runner = run
+    assert ask(sess, cmd="monitor_start", iface="wlan2") == {"ok": True, "vif": "qmmon0"}
+    stopping[0].join(5)
+    assert not stopping[0].is_alive()
+    assert radios.links == {"wlan0": "managed", "wlan1": "managed", "wlan2": "managed"}
+    assert json.loads(Path(state).read_text()) == [] and helper.sessions == []
+    assert ask(sess, cmd="monitor_start", iface="wlan2")["error"] == "the helper is stopping"
+    assert "qmmon0" not in radios.links
+
+
+def test_one_client_cannot_flood_the_helper_with_scans(radios, monkeypatch):
+    phy_info, scans, peak = [0], [0], [0]
+    lock = threading.Lock()
+    real = radios.run
+
+    def run(args, **kwargs):
+        words = [Path(args[0]).name] + args[1:]
+        info = words[:2] == ["iw", "phy"] and words[-1] == "info"
+        with lock:
+            phy_info[0] += info
+            peak[0] = max(peak[0], threading.active_count())
+        if info:
+            time.sleep(0.3)
+        if "scan" in words:
+            with lock:
+                scans[0] += 1
+            time.sleep(0.5)
+        return real(args, **kwargs)
+    monkeypatch.setattr(radios, "run", run)
+    helper, client, thread = serve(radios, monkeypatch)
+    try:
+        before = threading.active_count()
+        sock = client.sock
+        for _ in range(200):
+            sock.send(json.dumps({"cmd": "scan", "iface": "wlan1", "freqs": [2412]}).encode())
+            peak[0] = max(peak[0], threading.active_count())
+        time.sleep(1.0)
+        assert peak[0] - before <= radiod.SCAN_THREADS
+        assert phy_info[0] <= 2 and scans[0] <= 2
+        results = []
+        scans_now = [threading.Thread(target=lambda name=name: results.append(client.request("scan", iface=name)))
+                     for name in ("wlan1", "wlan2")]
+        for scan in scans_now:
+            scan.start()
+        for scan in scans_now:
+            scan.join(timeout=5)
+        assert [r["ok"] for r in results] == [True, True]
+    finally:
+        client.close()
+    thread.join(timeout=5)
+
+
 def test_only_fixed_tools_with_checked_words_and_never_a_shell(radios):
     system = radios.system()
     for word in ("a;b", "a|b", "$(x)", "`x`", "a b", "-o", "", "a\nb", "a&b"):

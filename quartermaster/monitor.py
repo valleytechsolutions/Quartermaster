@@ -422,6 +422,9 @@ class Worker:
         if now - self.flushed_at < FLUSH_SECONDS:
             return None
         self.flushed_at = now
+        self.parsed = {k: v for k, v in self.parsed.items() if now - v[0] < self.parse_again}
+        self.beacons = {k: v for k, v in self.beacons.items() if now - v[0] <= CLASH_WINDOW}
+        self.clashed = {k: v for k, v in self.clashed.items() if now - v < CLASH_QUIET}
         networks, self.pending = list(self.pending.values()), {}
         return networks
 

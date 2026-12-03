@@ -631,6 +631,27 @@ def test_a_beacon_clash_is_only_evidence_for_a_twin(tmp_path):
     w.stop()
 
 
+def test_the_reader_keeps_only_the_last_few_seconds_of_access_points():
+    worker = monitor.Worker()
+    now = 0.0
+    for i in range(6000):
+        now += 0.01
+        bssid = "AC:84:C6:%02X:%02X:%02X" % (i >> 16, (i >> 8) & 255, i & 255)
+        worker.feed(on_air(beacon(bssid=bssid, channel=6)), now)
+        worker.feed(on_air(beacon(bssid=bssid, channel=11), 2462), now)
+        worker.tick(now)
+    assert len(worker.parsed) <= 310 and len(worker.beacons) <= 610 and len(worker.clashed) <= 3110
+    later = now + monitor.CLASH_QUIET + 1
+    worker.tick(later)
+    assert worker.parsed == {} and worker.beacons == {} and worker.clashed == {}
+    old = "AC:84:C6:00:17:6F"
+    worker.feed(on_air(beacon(bssid=old, channel=6)), later)
+    clash = worker.feed(on_air(beacon(bssid=old, channel=11), 2462), later + 2.5)
+    assert clash and clash[0][0] == "clash"
+    worker.tick(later + 4)
+    assert worker.feed(on_air(beacon(bssid=old, channel=6)), later + 5) == []
+
+
 def frame_event(frame, address=FLOCK, rssi=-60, hopping=False, rule="probe"):
     return {"rule": rule, "address": address, "rssi": rssi, "channel": 6, "frequency": 2437, "frame": frame,
             "hopping": hopping}

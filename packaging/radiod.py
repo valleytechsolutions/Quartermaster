@@ -37,6 +37,7 @@ MAX_MESSAGE = 4096
 MAX_CLIENTS = 2
 MAX_MONITORS = 6
 MAX_SCANS = 4
+SCAN_THREADS = 2 * MAX_SCANS
 MAX_ID = 2 ** 31 - 1
 MAX_PLAN = 64
 MIN_DWELL, MAX_DWELL, IW_DWELL = 60, 1000, 250
@@ -505,7 +506,10 @@ class Session:
         self.tuned = {}
         self.monitors = {}
         self.scanning = set()
+        self.scan_threads = 0
+        self.closed = False
         self.lock = threading.Lock()
+        self.busy = threading.Lock()
 
     def send(self, kind, payload):
         with self.lock:
@@ -534,6 +538,13 @@ class Session:
         except OSError:
             pass
 
+    def scan_quietly(self, raw):
+        try:
+            self.answer_quietly(raw)
+        finally:
+            with self.helper.lock:
+                self.scan_threads -= 1
+
     def handle(self, raw):
         rid = request_id(raw)
         try:
@@ -548,7 +559,13 @@ class Session:
 
     def command(self, request):
         cmd = request["cmd"]
-        return getattr(self, "do_" + cmd)(**{k: v for k, v in request.items() if k not in ("cmd", "id")})
+        args = {k: v for k, v in request.items() if k not in ("cmd", "id")}
+        if cmd == "scan":
+            return self.do_scan(**args)
+        with self.busy:
+            if self.closed:
+                raise Refused("the helper is stopping")
+            return getattr(self, "do_" + cmd)(**args)
 
     def do_hello(self):
         return {"version": VERSION, "caps": sorted(COMMANDS), "regdom": self.system.regdom()}
@@ -577,14 +594,14 @@ class Session:
     def do_scan(self, iface, freqs=None):
         iface = self._external(iface)
         words = ["dev", iface, "scan"]
-        if freqs is not None:
-            allowed = self.system.phy_info(self.system.phy(iface))["freqs"]
-            words += ["freq"] + [str(f) for f in check_freqs(freqs, allowed)]
         with self.helper.lock:
             if iface in self.scanning or len(self.scanning) >= MAX_SCANS:
                 raise Refused("busy: a scan is running")
             self.scanning.add(iface)
         try:
+            if freqs is not None:
+                allowed = self.system.phy_info(self.system.phy(iface))["freqs"]
+                words += ["freq"] + [str(f) for f in check_freqs(freqs, allowed)]
             code, out, err = self.system.run("iw", *words, timeout=SCAN_TIMEOUT)
         finally:
             with self.helper.lock:
@@ -792,7 +809,13 @@ class Session:
         self.helper.remember()
 
     def restore(self):
-        """Put back everything this connection changed, newest first: monitors, then tuning."""
+        """Put back everything this connection changed, newest first: monitors, then tuning. A request that is
+        running finishes first, and none starts after."""
+        with self.busy:
+            self.closed = True
+            self._restore()
+
+    def _restore(self):
         for vif in list(self.monitors)[::-1]:
             try:
                 self._monitor_stop(vif)
@@ -1848,7 +1871,14 @@ class Helper:
                 if not raw:
                     break
                 if is_scan(raw):
-                    threading.Thread(target=session.answer_quietly, args=(raw,), daemon=True, name="scan").start()
+                    with self.lock:
+                        room = session.scan_threads < SCAN_THREADS
+                        session.scan_threads += room
+                    if room:
+                        threading.Thread(target=session.scan_quietly, args=(raw,), daemon=True, name="scan").start()
+                    else:
+                        answer, rid = {"ok": False, "error": "busy: a scan is running"}, request_id(raw)
+                        session.reply(answer if rid is None else dict(answer, id=rid))
                 else:
                     session.answer(raw)
         except OSError:
@@ -1902,7 +1932,6 @@ def main():
     helper.recover()
 
     def finish(*_):
-        helper.restore_all()
         sys.exit(0)
     signal.signal(signal.SIGTERM, finish)
     signal.signal(signal.SIGINT, finish)
