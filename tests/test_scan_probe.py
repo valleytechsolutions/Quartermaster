@@ -1,0 +1,103 @@
+"""tools/scan_probe.py: what it reads from the kernel's scan events and from a scan dump, and what it prints."""
+
+import io
+import re
+
+from tools import scan_probe
+
+DUMP = (b"BSS 02:00:00:00:00:01(on wlan1)\n\tlast seen: 812.4s [boottime]\n\tfreq: 2437\n\tsignal: -61.00 dBm\n"
+        b"\tlast seen: 120 ms ago\n\tSSID: harbor\n"
+        b"BSS 02:00:00:00:00:02(on wlan1)\n\tlast seen: 809.0s [boottime]\n\tfreq: 5180\n\tsignal: -70.00 dBm\n"
+        b"\tlast seen: 3400 ms ago\n\tSSID: quay\n"
+        b"BSS 02:00:00:00:00:03(on wlan1)\n\tlast seen: 812.5s [boottime]\n\tfreq: 6135\n\tsignal: -80.00 dBm\n"
+        b"\tlast seen: 20 ms ago\n\tSSID: \n")
+LINES = (b"1796270500.100000: wlan1 (phy #1): scan started\n"
+         b"1796270500.200000: wlan0 (phy #0): scan started\n"
+         b"1796270500.300000: phy #1: regulatory domain change\n"
+         b'1796270504.600000: wlan1 (phy #1): scan finished: 2412 2437 2462 5180 5955 6135, ""\n'
+         b"1796270505.000000: wlan1 (phy #1): scan started\n"
+         b"1796270506.500000: wlan1 (phy #1): scan aborted: 2412 2437, \n")
+
+
+class Child:
+    def __init__(self, lines):
+        self.stdout = io.BytesIO(lines)
+
+
+def events(lines=LINES):
+    heard = scan_probe.Events()
+    heard.child = Child(lines)
+    heard._read()
+    return heard
+
+
+def test_the_kernels_scan_events_are_read_per_interface_with_their_own_times():
+    heard = events()
+    assert [(row["iface"], row["kind"]) for row in heard.rows] == [
+        ("wlan1", "started"), ("wlan0", "started"), ("wlan1", "finished"), ("wlan1", "started"), ("wlan1", "aborted")]
+    assert heard.rows[0]["t"] == 1796270500.1 and heard.rows[2]["freqs"] == [2412, 2437, 2462, 5180, 5955, 6135]
+    assert heard.sweeps("wlan1", 0, 2e9) == [(1796270500.1, 1796270504.6, [2412, 2437, 2462, 5180, 5955, 6135]),
+                                             (1796270505.0, 1796270506.5, [2412, 2437])]
+    assert heard.sweeps("wlan0", 0, 2e9) == [], "a sweep that never ended is not a whole sweep"
+    assert heard.sweeping("wlan1", 1796270502) and not heard.sweeping("wlan1", 1796270504.8)
+    assert heard.sweeping("wlan0", 1796270509) and not heard.sweeping("wlan2", 1796270509)
+    assert heard.wait("wlan1", ("finished", "aborted"), 1796270505.0, 0)["kind"] == "aborted"
+    assert heard.wait("wlan1", ("started",), 1796270505.0, 0) is None
+    assert scan_probe.by_band(heard.rows[2]["freqs"]) == {"2.4": 3, "5": 1, "6": 2}
+
+
+def test_a_dump_gives_the_networks_heard_in_the_window_by_band_and_nothing_else():
+    assert scan_probe.heard(DUMP, 300) == {b"02:00:00:00:00:01": "2.4", b"02:00:00:00:00:03": "6"}
+    assert set(scan_probe.heard(DUMP, 5000).values()) == {"2.4", "5", "6"} and scan_probe.heard(b"", 5000) == {}
+    assert [scan_probe.band(freq) for freq in (2412, 2484, 5180, 5885, 5955, 7115)] == ["2.4", "2.4", "5", "5", "6",
+                                                                                         "6"]
+
+
+def test_the_loop_of_the_app_ends_when_the_count_stands_still_or_at_its_limit(monkeypatch):
+    clock = [100.0]
+    dumps = [b"", DUMP, DUMP]
+    monkeypatch.setattr(scan_probe.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(scan_probe.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+    monkeypatch.setattr(scan_probe, "run", lambda args, **more: (0, "", "", 0.0))
+    monkeypatch.setattr(scan_probe, "dump", lambda iface: (dumps.pop(0) if dumps else b"", 0.01))
+    done = scan_probe.app_sweep("wlan1")
+    assert done["elapsed"] == 3.0 and not done["limit"] and not done["refused"] and len(done["found"]) == 3
+    clock[0] = 200.0
+    late = scan_probe.app_sweep("wlan1")
+    assert late["elapsed"] == 12.0 and late["limit"] and late["found"] == {}
+    monkeypatch.setattr(scan_probe, "run", lambda args, **more: (4, "", "Error: not authorized", 0.0))
+    clock[0] = 300.0
+    assert scan_probe.app_sweep("wlan1")["refused"]
+
+
+def test_wpa_supplicant_is_asked_as_networkmanager_asks_it_and_for_a_list_of_channels(monkeypatch):
+    asked = []
+    monkeypatch.setattr(scan_probe, "bus", lambda *args: asked.append(args) or (0, "", "", 0.02))
+    state = {"wpas": "/fi/w1/wpa_supplicant1/Interfaces/4"}
+    assert scan_probe.ask_wpas("wlan1", state) == (True, "", 0.02)
+    assert asked[0][3:] == ("fi.w1.wpa_supplicant1.Interface", "Scan", "a{sv}", "2", "Type", "s", "active",
+                            "AllowRoam", "b", "false")
+    scan_probe.ask_wpas("wlan1", state, [2412, 2437])
+    assert asked[1][5:] == ("a{sv}", "3", "Type", "s", "active", "AllowRoam", "b", "false", "Channels", "a(uu)", "2",
+                            "2412", "20", "2437", "20")
+    monkeypatch.setattr(scan_probe, "bus", lambda *args: (1, "", "Call failed: Scan request rejected", 0.02))
+    assert scan_probe.ask_wpas("wlan1", state) == (False, "Call failed: Scan request rejected", 0.02)
+
+
+def test_the_report_holds_numbers_only_never_a_name_or_an_address():
+    lines = []
+    found = scan_probe.heard(DUMP, 5000)
+    scan_probe.tell(lines.append, {"loop": "app", "seconds": 60.0, "sweeps": 5, "kernel_sweeps": 4,
+                                   "kernel_sweep_s": [5.1, 5.0], "ended_early": 3, "no_sweep_of_its_own": 2,
+                                   "waited_the_limit": 1, "refused": 0, "said": "", "sweep_s": [3.1, 12.0],
+                                   "found": found, "cpu": 1.2})
+    scan_probe.tell(lines.append, {"loop": "nm", "seconds": 60.0, "sweeps": 9, "never_started": 0, "never_ended": 0,
+                                   "aborted": 0, "errors": 0, "said": [], "sweep_s": [5.0], "start_after_ask_s": [0.3],
+                                   "cycle_s": [5.3], "ask_ms": 200.0, "dump_ms": 80.0, "event_late_ms": 3.0,
+                                   "lastscan_lag_s": [0.1], "channels": {"2.4": 13, "5": 25, "6": 59}, "freqs": [],
+                                   "fresh": [3], "found": found, "cpu": 0.4},
+                    [{"loop": "app", "found": {b"02:00:00:00:00:01": "2.4"}}])
+    text = "\n".join(lines)
+    assert "5 sweeps in 60 s, but the kernel made 4" in text and "Ended early 3" in text
+    assert "by band: 2.4 GHz 1, 5 GHz 1, 6 GHz 1" in text and "against app: both 1, only nm 2, only app 0" in text
+    assert not re.search(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", text) and "harbor" not in text and "quay" not in text
