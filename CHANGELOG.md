@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.12
+## 1.4.13
 
 - **Flash a node, then add it with OK.** When a flashed board starts again as a node, the flashing screen says so and **OK** adds it to **My nodes**, which then opens with the new node chosen. Before, you went back to the Node menu, opened My nodes, found the node and pressed OK on it there. A board that was already in My nodes needs nothing, and **Esc** leaves a new one for later. If the board has not come back as a node 30 seconds after flashing, the screen says to unplug it and plug it in again, and **OK** opens My nodes.
 - **My nodes when there are none.** An empty My nodes says what to plug in, and **OK** opens **Flash a node**. The "New node found" note no longer covers the flashing screen.
@@ -26,6 +26,20 @@
 - In Recon and Drive Alerts, the cursor stays on the device or alert you picked while new ones arrive, so **OK** opens it and **N** silences it. **OK** starts Recon from its start screen. Holding **Z** or **C** in **Alert me about** no longer races through the tones, and the screen shows **Esc** Back. An empty aircraft list no longer offers **OK** Details and **Tab** Sort. **Keys** offers **D** Remove only for a key that is set.
 - **DIY Pi.** **K3 > Quiet 10 min** and **Dismiss alert** work after the alert banner has gone, and Quiet no longer opens the quit question. The wardrive screen shows USB power warnings and "No speaker found". The Keys screen shows whether each key is saved and what its last test said. Log, device and alert details and the tips wrap to the screen and keep their colors. The signal finder shows warmer or colder, the peak, a rough distance and the last 30 seconds. The wardrive summary shows every number and where the log went, and scrolls with the joystick. Empty lists and a lost device show their whole message, Settings help fits on the 1.44inch HAT, and the Logs list marks aircraft and mesh logs and says when an upload was refused or is waiting. Up scrolls a long question back at once, and holding the joystick keeps moving through a list.
 - On a DIY Pi, the package no longer adds you to the video, render and i2c groups, which Quartermaster does not use, and compiles its modules once when it is installed, so it starts sooner. It also starts when the display setting file has no line end, and the HATs no longer resend a screen that has not changed.
+- **Settings survive a damaged file.** Settings are now saved in a way a power cut cannot leave half written, and the last good copy is kept as a backup. If the settings file is ever damaged, Quartermaster loads the backup and says so, and keeps the damaged file as `config.json.bad`. Before, it went back to defaults, which lost the hub key, your nodes, the ignore list and the country.
+- **Bluetooth keeps scanning.** If the Bluetooth adapter resets, is switched off and on, or its service restarts during a drive, scanning starts again by itself. Before, Bluetooth logging stopped for the rest of the drive without a word.
+- With a u-blox GPS, sightings reported late now get an accuracy that allows for how fast you were moving. GPS receivers set to BeiDou only are now found.
+- A log cut by a power loss in **Full track** mode loses only its broken last row at the next start, so the uploaded file is clean. When storage is full and the upload list cannot be saved, uploads wait and errors.log says why, so no log is sent twice after a restart.
+- **Node firmware 1.2.1.** A hub now logs networks from Dual Band Wardriver and Piglet nodes with a protection they cannot name, such as OWE or WPA3-Enterprise, as protected instead of OPEN. Networks a node reports that way are read as protected too. **Node > Flash a node** offers the update.
+- A node update or first install that fails or is refused now restarts the board, so it runs its old firmware again and shows in My nodes instead of seeming unplugged.
+- **Fewer false alerts.** A crowd wearing AirPods no longer raises a "BLE advert burst" Hacker hardware alert. An AirTag that is with its owner is now a weak hint: Recon still lists and logs it, but no longer beeps for passing cars. AirTags away from their owner still alert.
+- When the sound device is missing or busy, alerts now say "No speaker found" instead of failing silently. The Drive Alerts list and details show the GPS time, as the log does.
+- The **Deep scan** settings are locked while Recon runs, as during a wardrive, and say "Stop Recon to change this setting." Before, a change did nothing until Recon was started again.
+- When the LoRa cap stops answering during a drive, the Hardware card says it is trying again, instead of asking you to plug it in. The aircraft route screen spells "centered" the American way.
+- The toasts for a silenced alert name and for a save that failed on a low battery now show the whole name and reason. A slow update check on a weak hotspot keeps showing "Checking" until it gets an answer, instead of first saying "Is Wi-Fi connected?".
+- **Less memory, quicker start.** Recon uses about 20 MB less in long, busy sessions, and Deep scan about 11 MB less on long drives. Quartermaster starts a little faster and uses about 3 MB less, because the upload, update check, setup page and Deep scan code loads only when it is used.
+- The setup page sends a log in pieces instead of loading it whole, and serves at most 16 connections at once. The radio helper caps how many scans one app can ask for at once, and a stop while it starts an adapter now puts that adapter back.
+- On a DIY Pi, the HAT buttons use fewer background threads while idle, which saves a little battery.
 
 ## 1.4.10
 
