@@ -1,5 +1,5 @@
-"""The kinds of device in Recon and Drive Alerts are SquachWatch's detection types and Quartermaster's own 18+, and
-saved settings follow them."""
+"""The kinds of device in Recon and Drive Alerts are SquachWatch's detection types and Quartermaster's own adult
+devices, and saved settings follow them."""
 
 import json
 import time
@@ -27,7 +27,7 @@ def uuid16(short):
     return "0000%04x-0000-1000-8000-00805f9b34fb" % short
 
 
-def test_the_kinds_are_squachwatchs_twenty_then_18_plus_with_flock_axon_glasses_and_my_alerts_first():
+def test_the_kinds_are_squachwatchs_twenty_then_adult_devices_with_flock_axon_glasses_and_my_alerts_first():
     assert drive_watch.SQUACHWATCH_ORDER == SQUACHWATCH and len(set(SQUACHWATCH)) == 20
     assert drive_watch.OWN == OWN and drive_watch.KINDS == SQUACHWATCH + OWN
     assert drive_watch.TYPES == ("flock", "axon", "glasses", "mine") + tuple(
@@ -38,7 +38,7 @@ def test_the_kinds_are_squachwatchs_twenty_then_18_plus_with_flock_axon_glasses_
     assert recon.CATEGORIES == tuple(k for k in SQUACHWATCH + OWN
                                      if k not in ("deauth", "eviltwin", "lorawan", "mine"))
     assert (drive_watch.NAMES["adult"], drive_watch.SHORT["adult"], drive_watch.LABELS["adult"]) == (
-        "18+", "18+", "18+ device")
+        "Adult devices", "ADULT", "ADULT DEVICE")
     assert drive_watch.NAMES["glasses"] == drive_watch.LABELS["glasses"] == "Meta glasses"
     assert drive_watch.LABELS["hacker"] == "Hacker hardware" and drive_watch.LABELS["lorawan"] == "LoRaWAN network"
     assert drive_watch.SHORT["samsung_tag"] == "SMARTTAG" and drive_watch.SHORT["google_tag"] == "FIND HUB"
@@ -46,7 +46,7 @@ def test_the_kinds_are_squachwatchs_twenty_then_18_plus_with_flock_axon_glasses_
     assert {k for k, v in drive_watch.DEFAULT_TONES.items() if v != "blip"} == {"axon", "flock", "glasses", "adult"}
     assert (drive_watch.DEFAULT_TONES["axon"], drive_watch.DEFAULT_TONES["flock"],
             drive_watch.DEFAULT_TONES["glasses"], drive_watch.DEFAULT_TONES["adult"]) == (
-        "siren", "caw", "ping", "whistle")
+        "siren", "caw", "ping", "oolala")
     assert recon.OFF_BY_DEFAULT == ("ibeacon", "listener", "adult")
     labels = list(drive_watch.LABELS.values())
     assert len(labels) == len(set(labels)) and not any("Dragon" in label or "candidate" in label for label in labels)
@@ -383,9 +383,9 @@ LOVENSE = "50300001-0024-4bd4-bbd5-a6920e4c5653"
 NORDIC_UART = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 
 
-def test_18_plus_matches_lovense_and_other_toys_by_exact_signatures_only():
+def test_adult_devices_match_lovense_and_other_toys_by_exact_signatures_only():
     toy = ble(uuids=[LOVENSE])
-    assert (toy["category"], toy["confidence"], toy["label"]) == ("adult", recon.STRONG, "18+ device")
+    assert (toy["category"], toy["confidence"], toy["label"]) == ("adult", recon.STRONG, "ADULT DEVICE")
     for uuid in ("57300001-0023-4bd4-bbd5-a6920e4c5653", "53300031-0060-4bd4-bbd5-a6920e4c5653"):
         assert ble(uuids=[uuid])["category"] == "adult"
     for name in ("LVS-Lush07", "LVS-Edge36", "XXD-Lush1", "The Handy", "OHD_hw2_1a2b", "OhMiBod ESCA", "KEON",
@@ -408,7 +408,7 @@ def test_18_plus_matches_lovense_and_other_toys_by_exact_signatures_only():
     assert ble({0x005D: bytes([0, 0, 39])})["category"] is None
 
 
-def test_18_plus_is_off_until_chosen_and_then_alerts_with_the_wolf_whistle(tmp_path):
+def test_adult_devices_are_off_until_chosen_and_then_alert_with_oo_la_la(tmp_path):
     toy = {"address": "D1:22:33:44:55:66", "address_type": 1, "rssi": -70, "name": "LVS-Lush07", "uuids": [LOVENSE],
            "manufacturer": {}, "service_data": {}}
     w = watch(tmp_path / "off")
@@ -426,15 +426,15 @@ def test_18_plus_is_off_until_chosen_and_then_alerts_with_the_wolf_whistle(tmp_p
     w.offer_ble(toy)
     w.drain()
     shown = w.alert_list()
-    assert [(a["category"], a["label"], a["name"]) for a in shown] == [("adult", "18+ device", "LVS-Lush07")]
-    assert w.player.calls == [("whistle", "adult")]
+    assert [(a["category"], a["label"], a["name"]) for a in shown] == [("adult", "ADULT DEVICE", "LVS-Lush07")]
+    assert w.player.calls == [("oolala", "adult")]
     w.stop()
     cfg = config.load(tmp_path / "none.json")
     assert "adult" not in cfg["drive_alert_types"] and "adult" not in cfg["recon_categories"]
-    assert cfg["drive_alert_sounds"]["adult"] == "whistle"
+    assert cfg["drive_alert_sounds"]["adult"] == "oolala"
 
 
-def test_18_plus_shows_in_recon_only_when_it_is_on_the_watch_list(tmp_path):
+def test_adult_devices_show_in_recon_only_when_they_are_on_the_watch_list(tmp_path):
     from tests.test_recon import make
     item = {"address": "D1:22:33:44:55:66", "address_type": 1, "rssi": -60, "name": "LVS-Lush07", "uuids": [LOVENSE],
             "manufacturer": {}, "service_data": {}}
@@ -448,3 +448,100 @@ def test_18_plus_shows_in_recon_only_when_it_is_on_the_watch_list(tmp_path):
     r.observe("ble", item)
     assert [d["category"] for d in r.device_list()] == ["adult"]
     r.stop()
+
+
+LOVESPOUSE = bytes.fromhex("6db643ce97fe427c")
+UART = "0000fff0-0000-1000-8000-00805f9b34fb"
+
+
+def test_adult_devices_also_match_the_signals_from_dragon_detector_mayhem_and_buttplug():
+    for mode in ("e49c6c", "a2ae4b", "e5157d", "a5113f"):
+        remote = ble({0x00FF: LOVESPOUSE + bytes.fromhex(mode)}, uuids=[uuid16(0xae8f)])
+        assert (remote["category"], remote["confidence"]) == ("adult", recon.STRONG), mode
+        assert "LoveSpouse" in remote["evidence"] and remote["label"] == "ADULT DEVICE"
+    assert ble({0x00FF: LOVESPOUSE + bytes(3)})["category"] == "adult"
+    for manufacturer in ({0x00FF: bytes.fromhex("6db643ce97fe427d") + bytes(3)}, {0x00FF: bytes(11)},
+                         {0x00FE: LOVESPOUSE + bytes(3)}, {0x00FF: LOVESPOUSE[:7]}):
+        assert ble(manufacturer, uuids=[uuid16(0xae8f)])["category"] is None, manufacturer
+    for uuid, brand in recon.TOY_SERVICES:
+        toy = ble(uuids=[uuid])
+        assert (toy["category"], toy["confidence"]) == ("adult", recon.MEDIUM) and brand in toy["evidence"], uuid
+        assert drive_watch.ble_hint({"uuids": [uuid]}) == "adult", uuid
+    lovense = ble({0x026C: bytes([0xFF, 0x21, 0x05, 0x10])})
+    assert (lovense["category"], lovense["confidence"]) == ("adult", recon.MEDIUM)
+    svakom = ble({0x0027: b"SVA" + bytes([1, 11, 18, 1, 51, 68, 85, 202, 8])})
+    assert (svakom["category"], svakom["confidence"]) == ("adult", recon.MEDIUM)
+    for manufacturer in ({0x026C: bytes([0xFF, 0x22])}, {0x026C: bytes([0xFF])}, {0x0027: b"SVB1"},
+                         {0x0028: b"SVA1"}):
+        assert ble(manufacturer)["category"] is None, manufacturer
+    for name in ("LOVE-Lush", "LOVE-A1", "LOVE-Domi2"):
+        for uuid in (UART, NORDIC_UART):
+            got = ble(uuids=[uuid], name=name)
+            assert (got["category"], got["confidence"]) == ("adult", recon.MEDIUM), (name, uuid)
+        assert ble(name=name)["category"] is None and drive_watch.ble_hint({"name": name}) == "?", name
+    for name in ("LOVE-", "LOVE-Lush 2", "LOVE-Lush!", "love-lush", "LOVE Lush", "LOVELY-1"):
+        assert ble(uuids=[NORDIC_UART], name=name)["category"] is None, name
+    for name in ("Cliona", "Pearl3", "Pearl 3", "Pulse Interactive", "Rey"):
+        got = ble(uuids=[uuid16(0x1900)], name=name)
+        assert (got["category"], got["confidence"]) == ("adult", recon.MEDIUM), name
+        assert ble(name=name)["category"] is None and ble(uuids=[UART], name=name)["category"] is None, name
+    assert ble(uuids=[uuid16(0x1900)])["category"] is None
+    assert ble(uuids=[uuid16(0x1900)], name="Ray")["category"] is None
+    for item in ({"manufacturer": {0x00FF: LOVESPOUSE + bytes(3)}}, {"manufacturer": {0x026C: b"\xff\x21"}},
+                 {"manufacturer": {0x0027: b"SVA"}}, {"uuids": [uuid16(0x1900)]}, {"uuids": [uuid16(0xae8f)]}):
+        assert drive_watch.ble_hint(item) == "adult", item
+
+
+def test_a_lovespouse_remote_alerts_once_it_is_heard_twice(tmp_path):
+    remote = {"address": "C3:44:55:66:77:88", "address_type": 1, "rssi": -62, "name": "",
+              "uuids": [uuid16(0xae8f)], "manufacturer": {0x00FF: LOVESPOUSE + bytes.fromhex("e49c6c")},
+              "service_data": {}}
+    w = watch(tmp_path, drive_alert_types=["flock", "adult"])
+    w.offer_ble(remote)
+    w.drain()
+    assert w.alert_list() == []
+    w.monotonic.advance(2)
+    w.offer_ble(remote)
+    w.drain()
+    shown = w.alert_list()
+    assert [(a["category"], a["label"]) for a in shown] == [("adult", "ADULT DEVICE")]
+    assert w.player.calls == [("oolala", "adult")]
+    w.stop()
+
+
+def test_an_adult_device_off_the_watch_list_is_listed_by_its_address_not_its_kind(tmp_path):
+    from tests.test_recon import make
+    remote = {"address": "C3:44:55:66:77:89", "address_type": 1, "rssi": -62, "name": "",
+              "uuids": [uuid16(0xae8f)], "manufacturer": {0x00FF: LOVESPOUSE + bytes.fromhex("e49c6c")},
+              "service_data": {}}
+    for folder, settings, category, title in (
+            ("off", {"recon_categories": [c for c in recon.CATEGORIES if c not in recon.OFF_BY_DEFAULT]}, None,
+             remote["address"]),
+            ("on", {}, "adult", "ADULT DEVICE")):
+        r = make(tmp_path / folder, settings)
+        r.start()
+        try:
+            r.observe("ble", remote)
+            [device] = r.device_list(show_all=True)
+            assert (device["category"], recon_screens.device_title(device)) == (category, title)
+        finally:
+            r.stop()
+
+
+def test_an_upgrade_moves_the_old_default_wolf_whistle_of_adult_devices_to_oo_la_la_once(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"drive_alert_sounds": {"adult": "whistle", "flock": "yelp", "axon": "whistle"}}))
+    cfg = config.load(path)
+    sounds = cfg["drive_alert_sounds"]
+    assert (sounds["adult"], sounds["flock"], sounds["axon"]) == ("oolala", "yelp", "whistle")
+    config.save(cfg, path)
+    assert json.loads(path.read_text())["sounds_version"] == config.SOUNDS_VERSION == 2
+    cfg["drive_alert_sounds"]["adult"] = "whistle"
+    config.save(cfg, path)
+    assert config.load(path)["drive_alert_sounds"]["adult"] == "whistle"
+    path.write_text(json.dumps({"drive_alert_sounds": {"adult": "powerup"}}))
+    assert config.load(path)["drive_alert_sounds"]["adult"] == "powerup"
+    path.write_text(json.dumps({"drive_alert_sounds": {"adult": "whistle"}, "sounds_version": "2"}))
+    assert config.load(path)["drive_alert_sounds"]["adult"] == "oolala"
+    path.write_text(json.dumps({"drive_alert_sounds": {"adult": "whistle"}, "sounds_version": 3}))
+    assert config.load(path)["drive_alert_sounds"]["adult"] == "whistle"

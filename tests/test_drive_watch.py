@@ -169,7 +169,7 @@ def test_types_tones_and_settings_start_as_kal_chose(tmp_path):
     sounds = cfg["drive_alert_sounds"]
     assert (sounds["axon"], sounds["flock"], sounds["glasses"]) == ("siren", "caw", "ping")
     assert {sounds[k] for k in drive_watch.TYPES if k not in ("axon", "flock", "glasses", "adult")} == {"blip"}
-    assert sounds["adult"] == "whistle" and "adult" not in cfg["recon_categories"]
+    assert sounds["adult"] == "oolala" and "adult" not in cfg["recon_categories"]
     assert cfg["drive_alert_min"] == "medium" and cfg["drive_alert_again"] == 900 and cfg["drive_watch"] == []
     assert not {"fleet", "listener", "fox"} & set(cfg["recon_categories"])
 
@@ -605,7 +605,7 @@ def test_alerts_turn_on_and_off_during_a_wardrive(tmp_path):
 
 def test_the_tone_picker_has_only_our_own_tones():
     assert tones.ORDER == ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "scream", "hilo", "sonar",
-                           "laser", "owl", "horn", "whistle", "silent")
+                           "laser", "owl", "horn", "whistle", "oolala", "powerup", "arcade", "silent")
     assert not [key for key in tones.TONES if key.startswith("dd_") or "Dragon" in tones.name(key)]
     assert set(tones.TONES) == set(tones.ORDER) | {"beep"}
 
@@ -649,7 +649,7 @@ NEW_TONES = ("scream", "hilo", "sonar", "laser", "owl", "horn", "whistle")
 
 
 def test_the_seven_new_tones_are_their_own_sounds():
-    assert tones.ORDER[7:-1] == NEW_TONES and tones.ORDER[-1] == "silent"
+    assert tones.ORDER[7:14] == NEW_TONES and tones.ORDER[-1] == "silent"
     assert [tones.name(tone) for tone in NEW_TONES] == ["Scream", "Hi-lo", "Sonar", "Laser", "Owl hoot", "Ship horn",
                                                         "Wolf whistle"]
     rendered = {tone: tones.render(tone).astype(float) for tone in tones.ORDER if tone != "silent"}
@@ -688,6 +688,73 @@ def test_the_wolf_whistle_rises_then_rises_and_falls():
     assert pitch(20) < pitch(120) < pitch(215)
     assert not np.any(samples[280 * tones.RATE // 1000:350 * tones.RATE // 1000])
     assert pitch(390) < pitch(560) and pitch(600) > pitch(720) > pitch(860)
+
+
+def fundamental(samples):
+    """The pitch of a voice or a chord, from where its sound repeats, between 200 and 2000 Hz."""
+    samples = samples - samples.mean()
+    lags = np.arange(tones.RATE // 2000, tones.RATE // 200)
+    scores = [np.dot(samples[:-lag], samples[lag:]) for lag in lags]
+    return tones.RATE / lags[int(np.argmax(scores))]
+
+
+def test_oo_la_la_is_three_sung_syllables():
+    samples = tones.render("oolala").astype(float)
+
+    def at(ms, length=40):
+        start = ms * tones.RATE // 1000
+        return samples[start:start + length * tones.RATE // 1000]
+
+    assert tones.name("oolala") == "Oo la la" and 1.0 * tones.RATE < len(samples) < 1.3 * tones.RATE
+    oo, la, last, end = fundamental(at(20)), fundamental(at(520)), fundamental(at(700)), fundamental(at(1080))
+    assert 280 < oo < fundamental(at(300)) < 370 and 420 < la < 460 and 370 < last < 410 and 330 < end < last
+    assert not np.any(at(435, 25)) and not np.any(at(640, 15))
+
+    def brightness(part):
+        spectrum = np.abs(np.fft.rfft(part * np.hanning(len(part))))
+        hz = np.fft.rfftfreq(len(part), 1 / tones.RATE)
+        return float((spectrum * hz).sum() / spectrum.sum())
+
+    assert brightness(at(150, 200)) < brightness(at(770, 200))
+    assert 8000 < np.abs(samples).max() <= 32767 * tones.VOLUMES["high"] + 1
+
+
+def test_power_up_and_arcade_alarm_are_the_loudest_tones_and_step_like_an_8_bit_chip():
+    loud = {tone: float(np.sqrt(np.mean(tones.render(tone).astype(float) ** 2)))
+            for tone in tones.ORDER if tone != "silent"}
+    assert sorted(loud, key=loud.get)[-2:] in (["powerup", "arcade"], ["arcade", "powerup"])
+    others = max(v for k, v in loud.items() if k not in ("powerup", "arcade"))
+    assert min(loud["powerup"], loud["arcade"]) > 1.4 * others
+    assert [tones.name(t) for t in ("powerup", "arcade")] == ["Power up", "Arcade alarm"]
+    samples = tones.render("powerup").astype(float)
+
+    def note(ms):
+        start = ms * tones.RATE // 1000 + 40
+        return dominant(samples[start:start + 20 * tones.RATE // 1000])
+
+    first = [note(30 * step) for step in range(4)]
+    assert first == sorted(first) and abs(first[0] - 523) < 60 and abs(first[-1] - 1047) < 60
+    assert note(360) > note(0) and abs(note(360) - 740) < 60
+    alarm = tones.render("arcade").astype(float)
+    window = 150 * tones.RATE // 1000
+    halves = [fundamental(alarm[i * window + 200:(i + 1) * window - 200]) for i in range(8)]
+    assert all(abs(h - 880) < 30 for h in halves[0::2]) and all(abs(h - 659) < 30 for h in halves[1::2])
+
+
+def test_the_8_bit_square_folds_back_far_less_than_a_plain_one():
+    hz = np.fft.rfftfreq(tones.RATE, 1 / tones.RATE)
+
+    def stray(wave_, note):
+        spectrum = np.abs(np.fft.rfft(wave_ * np.hanning(tones.RATE)))
+        harmonics = note * np.arange(1, 40, 2)
+        near = np.min(np.abs(hz[:, None] - harmonics[harmonics < tones.RATE / 2][None, :]), axis=1) < 30
+        return 20 * np.log10(spectrum[~near].max() / spectrum.max())
+
+    for note in (523.25, 880.0, 1318.5, 1760.0, 2093.0):
+        angle = np.cumsum(np.full(tones.RATE, 2 * np.pi * note / tones.RATE))
+        clean = stray(tones._clean_square(angle, np.full(tones.RATE, note)), note)
+        plain = stray(np.where(np.sin(angle) >= 0, 1.0, -1.0), note)
+        assert clean < -26 and clean < plain - 8, (note, clean, plain)
 
 
 class Child:

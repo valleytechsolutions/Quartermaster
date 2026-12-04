@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.19
+
+- **ADULT DEVICE alerts.** The kind called 18+ is now **Adult devices**, and its alert says **ADULT DEVICE**. It is still off until you turn it on: in **Settings > Alert me about** for Drive Alerts, and in the **Watch list** for Recon. If you had turned it on, it stays on.
+- **More adult devices are heard.** A LoveSpouse command is a strong signature: the advert that the LoveSpouse phone app sends to its toys, and that radio tools such as a PortaPack with Mayhem or a Flipper Zero send too. The Bluetooth services of We-Vibe, Satisfyer, MysteryVibe and Kiiroo toys, the maker data of Lovense and Svakom toys, a `LOVE-` name together with the serial service of Lovense toys, and a Kiiroo name such as `Cliona` together with Kiiroo's service are medium evidence. The signatures come from Dragon Detector, the Adult Toys app of Mayhem and the buttplug.io device list. Quartermaster only listens. See [Adult devices](docs/guide/alerts.md#adult-devices).
+- **Oo la la.** The new tone of adult devices is a voice that sings "oo-la-la". Recon plays it too, as it plays the Flock and body camera tones. If adult devices still have Wolf whistle, their old tone, the update gives them Oo la la. Any other tone you picked stays.
+- **Two loud 8-bit tones.** **Power up** runs up the scale four times and ends in a sparkle. **Arcade alarm** jumps between two notes, like the alarm of an 80s video game. They are the loudest of the 17 tones, and any kind can use them in **Alert me about**.
+
 ## 1.4.18
 
 - **Tidier code inside.** The code is now grouped by what each part does: system, radio, logbook, aircraft, alerts, LoRa, nodes, online and modes, and the screens are grouped by feature. Nothing changes in how Quartermaster works or looks. Every screen is the same, pixel for pixel, in all four themes.

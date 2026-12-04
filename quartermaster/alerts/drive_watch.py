@@ -38,13 +38,13 @@ NAMES = {"flock": "Flock cameras", "axon": "Axon body cams", "glasses": "Meta gl
          "camera": "Cameras", "samsung_tag": "Samsung tags", "google_tag": "Google tags", "tile": "Tile trackers",
          "ring": "Ring cameras", "deauth": "Deauth floods", "eviltwin": "Evil twin APs",
          "ibeacon": "Proximity beacons", "hacker": "Hacker hardware", "lorawan": "LoRaWAN networks",
-         "mine": "My alerts", "listener": "Smart speakers", "adult": "18+"}
+         "mine": "My alerts", "listener": "Smart speakers", "adult": "Adult devices"}
 FLOOD_NAMES = {"flock": "Flock cameras", "axon": "Axon body cams", "glasses": "Meta glasses",
                "skimmer": "card skimmers", "raven": "Raven sensors", "airtag": "AirTags", "drone": "drones",
                "alpr": "ALPR cameras", "camera": "cameras", "samsung_tag": "Samsung tags", "google_tag": "Google tags",
                "tile": "Tile trackers", "ring": "Ring cameras", "deauth": "deauth floods", "eviltwin": "evil twin APs",
                "ibeacon": "proximity beacons", "hacker": "hacker devices", "lorawan": "LoRaWAN networks",
-               "mine": "watched devices", "listener": "smart speakers", "adult": "18+ devices"}
+               "mine": "watched devices", "listener": "smart speakers", "adult": "adult devices"}
 FIRST = ("flock", "axon", "glasses", "mine")
 SQUACHWATCH_ORDER = ("flock", "axon", "glasses", "skimmer", "raven", "airtag", "drone", "alpr", "camera",
                      "samsung_tag", "google_tag", "tile", "ring", "deauth", "eviltwin", "ibeacon", "hacker", "lorawan",
@@ -55,7 +55,7 @@ TYPES = FIRST + tuple(k for k in KINDS if k not in FIRST)
 RENAMED = {"tracker": ("samsung_tag", "google_tag", "tile")}
 FOLDED = {"burst": "hacker", "fox": "hacker"}
 DEFAULT_TYPES = ["flock", "axon", "glasses", "mine"]
-DEFAULT_TONES = dict({key: "blip" for key in TYPES}, axon="siren", flock="caw", glasses="ping", adult="whistle")
+DEFAULT_TONES = dict({key: "blip" for key in TYPES}, axon="siren", flock="caw", glasses="ping", adult="oolala")
 FIRST_HIT = {"flock", "alpr", "axon", "ring", "camera", "glasses", "drone", "hacker", "lorawan", "mine"}
 FIXED = frozenset({"flock", "alpr", "ring", "camera", "raven", "lorawan"})
 TONE_GAP = {"flock": 60.0, "axon": 300.0, "glasses": 120.0, "mine": 30.0}
@@ -112,15 +112,18 @@ for _prefix in (0x0025df, 0x001d96, 0x0023bd, 0x2824ff, 0xe40540):
     _OUI_HINT[_prefix] = "axon"
 _LOCAL_HINT = {0x826bf2: "flock", 0x02c0ca: "hacker", 0x021337: "hacker"}
 _CID_HINT = {0x034d: "axon", 0x09c8: "flock", 0x0d53: "glasses", 0x01ab: "glasses", 0x060c: "glasses",
-             0x03c2: "glasses", 0x08c3: "google_tag", 0x004c: "apple", 0x05a7: "listener", 0x0e29: "hacker"}
+             0x03c2: "glasses", 0x08c3: "google_tag", 0x004c: "apple", 0x05a7: "listener", 0x0e29: "hacker",
+             0x00ff: "adult", 0x026c: "adult", 0x0027: "adult"}
 _UUID16_HINT = {0xfd44: "airtag", 0xfc81: "axon", 0xfe6b: "axon", 0xfe6c: "axon", 0xfd5a: "samsung_tag",
                 0xfd5f: "glasses", 0xfeb7: "glasses", 0xfeb8: "glasses", 0xfe45: "glasses", 0xfeed: "tile",
                 0xfeec: "tile", 0xfd84: "tile", 0xfcb2: "google_tag", 0xfe33: "google_tag", 0xfe65: "google_tag",
-                0x1101: "skimmer", 0xfeaa: "google_tag", 0xfffa: "drone", 0xfe07: "listener"}
+                0x1101: "skimmer", 0xfeaa: "google_tag", 0xfffa: "drone", 0xfe07: "listener", 0x1900: "adult",
+                0xae8f: "adult"}
 _UUID16_HINT.update((uuid, "hacker") for uuid in range(0x3080, 0x3084))
 _UUID16_HINT.update((uuid, "raven") for uuid in range(0x3100, 0x3501, 0x100))
 _UUID128_HINT = {_uuid_text(recon._FOX): "hacker", _uuid_text(recon._BISCUIT): "hacker",
                  _uuid_text(recon._FLOCK_SERVICE): "flock", _uuid_text(recon._DULT): "google_tag"}
+_UUID128_HINT.update((text, "adult") for text, _ in recon.TOY_SERVICES)
 _LOVENSE_TAIL = "-4bd4-bbd5-a6920e4c5653"
 _MARKERS = (b"BWCDEVICE", b"ECIVEDCWB")
 _MARKER_HEX = tuple(marker.hex() for marker in _MARKERS)
@@ -137,7 +140,7 @@ def _name_hint(name):
     if not name:
         return None
     if _NAME_HINT.search(name.lower()) or recon._P2P_CAMERA.fullmatch(name) or recon._V380.fullmatch(name) or \
-            name.startswith("SF ") or recon.adult_name(name):
+            name.startswith("SF ") or recon.adult_name(name) or recon.adult_hint(name):
         return "?"
     return None
 

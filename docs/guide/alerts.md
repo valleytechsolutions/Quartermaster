@@ -11,7 +11,7 @@ A match is broadcast evidence. It is not proof that a device is recording, who o
 
 ## The 21 kinds of device
 
-The first 20 are SquachWatch's detection types, with its names and in its order. **18+** is Quartermaster's own.
+The first 20 are SquachWatch's detection types, with its names and in its order. **Adult devices** is Quartermaster's own.
 
 | Kind | What it covers | Drive Alerts default | In Recon |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@ The first 20 are SquachWatch's detection types, with its names and in its order.
 | LoRaWAN networks | The operator of a LoRaWAN network in range, with the Cap LoRa-1262 | Off | Wardrive only |
 | My alerts | Your own names and addresses | On | Wardrive only |
 | Smart speakers | Sonos, HomePod, and Echo or Google speakers in setup | Off | Off |
-| 18+ | Connected adult toys, such as Lovense, We-Vibe, Kiiroo, The Handy and Satisfyer. See [18+ devices](#18-devices) | Off | Off |
+| Adult devices | Connected adult toys and the remotes of LoveSpouse toys, such as Lovense, We-Vibe, Kiiroo, The Handy and Satisfyer. See [Adult devices](#adult-devices) | Off | Off |
 
 ## Drive Alerts
 
@@ -53,9 +53,9 @@ Open **Settings > Alert me about**:
 | **T** | Turn the tone of this kind off (the alert still shows) |
 | **D** | Restore the defaults |
 
-Fresh settings use **Crow caw** for Flock cameras, **Siren** for Axon body cams, **Ping** for Meta glasses, **Wolf whistle** for 18+ and **Blip** for the other kinds. An upgrade keeps every saved tone, including Chirp. To change just the Flock tone, highlight **Flock cameras** in **Alert me about** and select **Crow caw**.
+Fresh settings use **Crow caw** for Flock cameras, **Siren** for Axon body cams, **Ping** for Meta glasses, **Oo la la** for adult devices and **Blip** for the other kinds. An upgrade keeps every saved tone, including Chirp. The one exception: if adult devices still have **Wolf whistle**, their old tone, 1.4.19 gives them **Oo la la**. To change just the Flock tone, highlight **Flock cameras** in **Alert me about** and select **Crow caw**.
 
-There are 14 tones to choose from, and **Silent**:
+There are 17 tones to choose from, and **Silent**:
 
 | Tone | What you hear |
 | --- | --- |
@@ -73,9 +73,12 @@ There are 14 tones to choose from, and **Silent**:
 | Owl hoot | Two short hoots and a long one |
 | Ship horn | One long, deep horn |
 | Wolf whistle | A whistle that rises, then one that rises and falls |
+| Oo la la | A voice that sings "oo-la-la": a low "oo", a high "la" and a lower one |
+| Power up | An 8-bit power-up: four quick runs up the scale, then a sparkle |
+| Arcade alarm | An 8-bit alarm that jumps between two notes, four times |
 | Silent | Nothing. The alert still shows. |
 
-**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. Quartermaster makes every tone itself. None of them is a recording.
+**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game, and they are the loudest tones. Quartermaster makes every tone itself. None of them is a recording.
 
 - **Settings > Alert tones** turns off Drive Alerts audio. Alerts still show on screen.
 - **Settings > Tone volume** sets the volume in Drive Alerts and Recon. Choose Loud, Medium (default) or Quiet.
@@ -137,7 +140,7 @@ Each match is graded as a **Weak indicator**, **Medium evidence** or **Strong si
 
 For **Axon body cams** and **Flock cameras**, read the evidence in the details screen. A vendor match can come from a related device, such as a Flock battery. A name alone is a weak hint. The alert does not establish the camera model, whether it is recording, or who is nearby.
 
-On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the Flock and body-camera tones and mutes selected in **Alert me about**. Other categories use the Recon beep. **Settings > Alert sound** turns Recon audio on or off.
+On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the Flock, body-camera and adult device tones and mutes selected in **Alert me about**. Other categories use the Recon beep. **Settings > Alert sound** turns Recon audio on or off.
 
 Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 
@@ -161,19 +164,25 @@ Medium evidence and strong signatures alert with the settings a new install has.
 
 **With Deep scan on,** all of that still works, and a spare USB adapter also hears the probe requests a camera sends while it looks for its network. A normal scan cannot hear those. This is the method of flock-you, and it finds cameras that show no network and no Bluetooth of their own. See [Deep scan](deep-scan.md). A Dragon Detector on USB hears the probes too.
 
-## 18+ devices
+## Adult devices
 
-**18+** covers connected adult toys. It is off until you turn it on: in **Settings > Alert me about** for Drive Alerts, and in the **Watch list** for Recon. In Drive Alerts its tone is **Wolf whistle**, and you can pick another one. In Recon it sounds the Recon beep, like most kinds.
+**Adult devices** covers connected adult toys and the remotes of LoveSpouse toys. It is off until you turn it on: in **Settings > Alert me about** for Drive Alerts, and in the **Watch list** for Recon. Its alert says **ADULT DEVICE**. Its tone is **Oo la la**, in Drive Alerts and in Recon, and you can pick another one in **Alert me about**. In Drive Alerts it needs two sightings before it alerts, like most kinds. Recon alerts at the first sighting, as it does for every kind. Until 1.4.19 this kind was called **18+**.
 
 | What is heard | Graded as |
 | --- | --- |
 | The Bluetooth service that Lovense toys, and toys made from the same parts, advertise | Strong signature |
+| A LoveSpouse command: the advert that the LoveSpouse phone app sends to these toys, and that radio tools such as a PortaPack with Mayhem or a Flipper Zero with BLE Spam send too | Strong signature |
+| The Bluetooth service of a We-Vibe, Satisfyer, MysteryVibe or Kiiroo toy | Medium evidence |
+| The maker data of a Lovense or Svakom toy | Medium evidence |
 | A product name that only such a toy uses, such as a name that starts with `LVS-`, `We-Vibe` or `OhMiBod`, or names such as `The Handy` and `KEON` | Medium evidence |
+| A Lovense name: `LOVE-` and then only letters and digits, such as `LOVE-Lush`, together with the serial service of Lovense toys | Medium evidence |
+| A Kiiroo name that other products use too, such as `Cliona` or `Pearl 3`, together with Kiiroo's service | Medium evidence |
 | A Satisfyer name, which starts with `SF` and a space, together with the maker ID of its Bluetooth chip | Medium evidence |
 
-- The names come from the device list of the open source buttplug.io project. Short and common names, such as "Lush", "Pearl" or "Wand", are left out on purpose, because other products use them too.
-- Quartermaster only hears the adverts these toys send to everyone nearby. It never connects to one and cannot control one.
-- An alert tells you something private about a person nearby, so use it with care. The wardrive log is the same with 18+ on or off.
+- LoveSpouse toys only listen. What Quartermaster hears is their remote: the phone app, or a radio tool that sends the same commands. So that alert means someone nearby is sending commands to such a toy, or trying out a tool that sends them.
+- The signatures come from Dragon Detector, the Adult Toys app of Mayhem for the PortaPack, and the device list of the open source buttplug.io project. Short and common names, such as "Lush", "Pearl" or "Wand", are left out on purpose, because other products use them too. A `LOVE-` name or a Kiiroo name such as `Cliona` counts only together with the toy's own service, for the same reason.
+- Quartermaster only hears the adverts these toys and remotes send to everyone nearby. It never connects to one and cannot control one.
+- An alert tells you something private about a person nearby, so use it with care. The wardrive log is the same with adult devices on or off.
 
 ## What cannot be detected
 

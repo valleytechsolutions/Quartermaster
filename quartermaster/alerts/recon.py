@@ -38,13 +38,13 @@ CATEGORY_LABELS = {
     "ibeacon": "Proximity beacon",
     "hacker": "Hacker hardware",
     "listener": "Smart speaker",
-    "adult": "18+ device",
+    "adult": "ADULT DEVICE",
 }
 CATEGORY_SHORT = {
     "flock": "FLOCK", "axon": "AXON", "glasses": "GLASSES", "skimmer": "SKIMMER", "raven": "RAVEN",
     "airtag": "AIRTAG", "drone": "DRONE", "alpr": "ALPR", "camera": "CAMERA", "samsung_tag": "SMARTTAG",
     "google_tag": "FIND HUB", "tile": "TILE", "ring": "RING", "ibeacon": "IBEACON", "hacker": "HACKER",
-    "listener": "SPEAKER", "adult": "18+",
+    "listener": "SPEAKER", "adult": "ADULT",
 }
 CATEGORIES = tuple(CATEGORY_LABELS)
 OFF_BY_DEFAULT = ("ibeacon", "listener", "adult")
@@ -168,10 +168,29 @@ _ADULT_NAMES = frozenset((
     "Sex Toys"))
 _ADULT_HANDY = re.compile(r"OHD_hw[0-4]_")
 _LOVENSE_SERVICE = bytes.fromhex("53564c0e92a6d5bbd44b")
+# Services and maker data of adult toys, from the buttplug.io device list, Dragon Detector and Mayhem's Adult Toys app.
+# LoveSpouse toys only listen: their phone app, or a radio tool, sends the command adverts heard here.
+TOY_SERVICES = (("f000bb03-0451-4000-b000-000000000000", "We-Vibe"),
+                ("51361500-c5e7-47c7-8a6e-47ebc99d80e8", "Satisfyer"),
+                ("f0006900-110c-478b-b74b-6f403b364a9c", "MysteryVibe"),
+                ("f60402a6-0293-4bdb-9f20-6758133f7090", "Kiiroo"),
+                ("88f80580-0000-01e6-aace-0002a5d5c51b", "Kiiroo"),
+                ("a0d70001-4c16-4ba7-977a-d394920e13a3", "Kiiroo"))
+_TOY_SERVICE = {bytes.fromhex(text.replace("-", ""))[::-1]: brand for text, brand in TOY_SERVICES}
+_NORDIC_UART = bytes.fromhex("6e400001b5a3f393e0a9e50e24dcca9e")[::-1]
+_LOVESPOUSE = bytes.fromhex("6db643ce97fe427c")
+# Lovense-style names and Kiiroo names that other products share, so they count only with the toy's own service.
+_LOVE_NAME = re.compile(r"LOVE-[A-Za-z0-9]+")
+_KIIROO_NAMES = frozenset(("Cliona", "Pearl3", "Pearl 3", "Pulse Interactive", "Rey"))
 
 
 def adult_name(name):
     return name in _ADULT_NAMES or name.startswith(_ADULT_PREFIXES) or _ADULT_HANDY.match(name) is not None
+
+
+def adult_hint(name):
+    """A name that may belong to an adult toy once its services are known."""
+    return name.startswith("LOVE-") or name in _KIIROO_NAMES
 
 
 def _ssid_shape(name):
@@ -652,8 +671,9 @@ def parse_ble(p, adv_length=0):
                        "axon_service", "smarttag", "biscuit", "flock_service", "snap", "snap_service", "vuzix",
                        "chipolo", "axon_bwc", "raven", "tile", "google", "ibeacon", "serial", "fox",
                        "google_service", "drone_service", "apple_pairing", "ibeacon_extra", "sonos",
-                       "flipper_company", "findmy_near", "airtag_unpaired", "siri", "lovense", "realtek"), False)
-    raven_services, appearance, name, drone, company = 0, 0, "", None, None
+                       "flipper_company", "findmy_near", "airtag_unpaired", "siri", "lovense", "realtek", "uart",
+                       "kiiroo", "lovespouse", "lovense_maker", "svakom"), False)
+    raven_services, appearance, name, drone, company, toy = 0, 0, "", None, None, None
     beacon = owner = None
     other_maker = False
 
@@ -672,6 +692,8 @@ def parse_ble(p, adv_length=0):
         s["google_service"] |= uuid == 0xfeaa
         s["drone_service"] |= uuid == 0xfffa
         s["sonos"] |= uuid == 0xfe07
+        s["uart"] |= uuid == 0xfff0
+        s["kiiroo"] |= uuid == 0x1900
         if 0x3100 <= uuid <= 0x3500 and not uuid & 0xff:
             s["raven"] = True
             raven_services |= 1 << ((uuid >> 8) - 0x31)
@@ -699,6 +721,9 @@ def parse_ble(p, adv_length=0):
             s["sonos"] |= cid == 0x05a7
             s["flipper_company"] |= cid == 0x0e29
             s["realtek"] |= cid == 0x005d
+            s["lovespouse"] |= cid == 0x00ff and d[2:10] == _LOVESPOUSE
+            s["lovense_maker"] |= cid == 0x026c and d[2:4] == b"\xff\x21"
+            s["svakom"] |= cid == 0x0027 and d[2:5] == b"SVA"
             is_ibeacon = cid == 0x004c and z >= 25 and d[2] == 2 and d[3] == 0x15
             s["ibeacon"] |= is_ibeacon
             s["ibeacon_extra"] |= is_ibeacon and z > 25
@@ -749,6 +774,8 @@ def parse_ble(p, adv_length=0):
                 s["flock_service"] |= chunk == _FLOCK_SERVICE
                 s["dult"] |= chunk == _DULT
                 s["lovense"] |= chunk[:10] == _LOVENSE_SERVICE
+                s["uart"] |= chunk == _NORDIC_UART
+                toy = toy or _TOY_SERVICE.get(bytes(chunk))
                 if t == 0x21:
                     break
         if t in (0x21, 0xff, 6, 7):
@@ -788,8 +815,20 @@ def parse_ble(p, adv_length=0):
         match = ("Biscuit", MEDIUM, "Biscuit name + service; Pro/Ultra model unverified")
     elif s["lovense"]:
         match = ("Adult", STRONG, "Lovense-type toy service; heard, never contacted")
+    elif s["lovespouse"]:
+        match = ("Adult", STRONG, "LoveSpouse toy command from its app or a radio tool; heard, never contacted")
+    elif toy:
+        match = ("Adult", MEDIUM, "%s toy service; heard, never contacted" % toy)
+    elif s["lovense_maker"]:
+        match = ("Adult", MEDIUM, "Lovense maker data; spoofable")
+    elif s["svakom"]:
+        match = ("Adult", MEDIUM, "Svakom maker data; spoofable")
     elif adult_name(name):
         match = ("Adult", MEDIUM, "adult toy name; spoofable")
+    elif s["uart"] and _LOVE_NAME.fullmatch(name):
+        match = ("Adult", MEDIUM, "Lovense-style name + serial service; spoofable")
+    elif s["kiiroo"] and name in _KIIROO_NAMES:
+        match = ("Adult", MEDIUM, "Kiiroo name + its service; spoofable")
     elif s["realtek"] and name.startswith("SF "):
         match = ("Adult", MEDIUM, "Satisfyer name + its chip maker ID; spoofable")
     elif s["smarttag"]:
