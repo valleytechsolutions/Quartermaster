@@ -30,6 +30,9 @@ def _rest(ms):
     return (0, 0, ms, "sine", 0.0, "lin")
 
 
+C5 = 523.25
+
+
 TONES = {
     "siren": ("Siren", [_seg(620, 1480, 600, "tri", 1.0, "exp"), _seg(1480, 620, 600, "tri", 1.0, "exp")]),
     "yelp": ("Yelp", [_seg(650, 1650, 170, "tri"), _seg(1650, 650, 170, "tri")] * 4),
@@ -49,16 +52,70 @@ TONES = {
     "horn": ("Ship horn", [_seg(185, 185, 1150, "horn")]),
     "whistle": ("Wolf whistle", [_seg(1000, 2350, 250, "sine", 0.8, "exp"), _rest(120),
                                  _seg(1050, 2500, 540, "sine", 0.8, "arc")]),
+    "oolala": ("Oo la la", [_seg(294, 349, 430, "voice", 1.0, "oo"), _rest(35), _seg(440, 440, 170, "voice", 1.0, "la"),
+                            _rest(25), _seg(392, 349, 520, "voice", 1.0, "la")]),
+    "powerup": ("Power up", [_seg(C5, C5, 120, "chip", 1.0, (step, step + 4, step + 7, step + 12))
+                             for step in (0, 2, 4, 6)] + [_seg(C5, C5, 240, "chip", 1.0, (12, 16, 19, 24) * 4),
+                                                          _seg(C5, C5, 120, "chip", 0.5, (12, 16, 19, 24) * 2)]),
+    "arcade": ("Arcade alarm", [_seg(880, 880, 150, "chip", 1.0, (0, 12) * 5),
+                                _seg(659.26, 659.26, 150, "chip", 1.0, (0, 12) * 5)] * 4),
 }
 TONES["silent"] = ("Silent", [])
 TONES["beep"] = ("Recon beep", [_seg(1760, 1760, 90, level=0.4), _rest(40), _seg(2349, 2349, 120, level=0.4)])
 ORDER = ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "scream", "hilo", "sonar", "laser", "owl",
-         "horn", "whistle", "silent")
+         "horn", "whistle", "oolala", "powerup", "arcade", "silent")
 VOWEL = ((820, 120, 1.0), (1220, 140, 0.85), (2650, 200, 0.5), (3500, 260, 0.3))
+# Mouth shapes of a singing voice: (center Hz, width Hz, gain) of its first four formants.
+VOICE = {"oo": ((380, 160, 1.0), (950, 200, 0.7), (2700, 300, 0.4), (3600, 400, 0.2)),
+         "l": ((380, 160, 0.9), (1300, 200, 0.45), (2900, 300, 0.3), (3700, 400, 0.15)),
+         "a": ((850, 180, 1.0), (1220, 200, 0.8), (2810, 300, 0.4), (3700, 400, 0.2))}
 
 
 def name(tone):
     return TONES.get(tone, ("?",))[0]
+
+
+def _smooth(x):
+    import numpy as np
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * (3 - 2 * x)
+
+
+def _clean_square(angle, freq):
+    """A square wave whose edges are smoothed over one sample (polyBLEP), so its high notes keep their pitch at
+    RATE instead of folding back into the tones a cheap square wave adds."""
+    import numpy as np
+    step = np.minimum(0.5, freq / RATE)
+    phase = (angle / (2 * math.pi)) % 1.0
+
+    def blep(at):
+        before, after = at / step, (at - 1.0) / step
+        return np.where(at < step, 2 * before - before * before - 1,
+                        np.where(at > 1.0 - step, after * after + 2 * after + 1, 0.0))
+
+    return np.where(phase < 0.5, 1.0, -1.0) + blep(phase) - blep((phase + 0.5) % 1.0)
+
+
+def _sing(syllable, angle, freq, n, noise):
+    """One sung syllable, "oo" or "la": a voice through the formants of its mouth shape. An "l" opens into the
+    "a" within 50 ms, a little quieter at first, as a sung "la" does."""
+    import numpy as np
+    seconds = np.arange(n) / RATE
+    start, end = ("l", "a") if syllable == "la" else ("oo", "oo")
+    move = _smooth(seconds / 0.05)
+    # Every partial at once: a loop of small numpy calls waited for the GIL on each call while other threads ran.
+    k = np.arange(1, int(RATE * 0.45 / float(np.max(freq))) + 1, dtype=float)[:, None]
+    partial = k * freq
+    shape = 0.0
+    for (c0, w0, g0), (c1, w1, g1) in zip(VOICE[start], VOICE[end]):
+        center, width, gain = c0 + (c1 - c0) * move, w0 + (w1 - w0) * move, g0 + (g1 - g0) * move
+        shape = shape + gain / (1 + ((partial - center) / (width / 2)) ** 2)
+    voice = np.sum(shape / k ** 0.5 * np.sin(k * angle), axis=0)
+    voice = voice / np.max(np.abs(voice)) + 0.04 * noise.uniform(-1.0, 1.0, n)
+    voice = voice / np.max(np.abs(voice))
+    onset = 0.55 + 0.45 * move if syllable == "la" else np.minimum(1, seconds / 0.06)
+    tail = np.minimum(1, (n / RATE - seconds) / 0.08)
+    return np.tanh(1.8 * voice) / math.tanh(1.8) * onset * tail
 
 
 def render(tone, volume="high"):
@@ -83,6 +140,20 @@ def render(tone, volume="high"):
                 freq = (f0 * (f1 / f0) ** rise) * (1 - 0.2 * np.maximum(0, (t - 0.72) / 0.28) ** 2)
                 seconds = np.arange(n) / RATE
                 freq = freq * (1 + 0.012 * np.sin(2 * math.pi * 5.6 * seconds) + 0.006 * np.sin(2 * math.pi * 31 * seconds))
+            elif kind == "chip":
+                # 8-bit sound: the note changes in whole steps, as an arcade sound chip did, never in a slide.
+                steps = np.asarray(curve, dtype=float)
+                freq = f0 * 2 ** (steps[np.minimum(len(steps) - 1, np.arange(n) * len(steps) // n)] / 12)
+            elif kind == "voice":
+                seconds = np.arange(n) / RATE
+                if f1 > f0:
+                    glide = _smooth(seconds / 0.12)
+                elif f1 < f0:
+                    glide = _smooth((seconds - (n / RATE - 0.2)) / 0.2)
+                else:
+                    glide = 0.0
+                freq = f0 * (f1 / f0) ** glide * (1 + 0.018 * np.sin(2 * math.pi * 5.6 * seconds) *
+                                                  np.minimum(1, seconds / 0.15))
             elif curve == "arc":
                 freq = np.where(t < 0.4, f0 * (f1 / f0) ** (t / 0.4), f1 * (0.8 * f0 / f1) ** ((t - 0.4) / 0.6))
             else:
@@ -93,6 +164,10 @@ def render(tone, volume="high"):
                 wave_ = 2 / math.pi * np.arcsin(np.sin(angle))
             elif kind == "square":
                 wave_ = np.where(np.sin(angle) >= 0, 1.0, -1.0)
+            elif kind == "chip":
+                wave_ = _clean_square(angle, freq)
+            elif kind == "voice":
+                wave_ = _sing(curve, angle, freq, n, noise)
             elif kind == "glass":
                 wave_ = (np.sin(angle) + 0.35 * np.sin(2.76 * angle)) / 1.35 * np.exp(-5 * t)
             elif kind == "caw":

@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import re
 
+from quartermaster.alerts import tones
 from quartermaster.nodes import esp32, flasher
 from quartermaster.system import config, powerguard
 
@@ -28,6 +29,12 @@ def test_the_node_pages_give_the_node_limits_of_this_version():
     for page in (readme, guide):
         more = re.findall(r"\b[Uu]p to (\d+) more\b", page)
         assert more and set(more) == {str(config.MAX_WIRELESS)}, more
+
+
+def test_the_docs_count_every_tone():
+    pages = [ROOT / "README.md", ROOT / "app-builder.json"] + sorted(GUIDE.glob("*.md"))
+    claims = re.findall(r"There are (\d+) tones|one of (\d+) tones|own tone, out of (\d+)", " ".join(map(words, pages)))
+    assert len(claims) >= 5 and {n for claim in claims for n in claim if n} == {str(len(tones.ORDER) - 1)}, claims
 
 
 def test_the_guide_quotes_the_flasher_and_node_messages_as_the_screen_shows_them():

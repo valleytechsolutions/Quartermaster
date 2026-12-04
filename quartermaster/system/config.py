@@ -119,7 +119,8 @@ SECTIONS = [
                                                     ("high", "Strong only")], "Weakest evidence listed in Recon."),
         ("recon_alert_min", "Alert from", [("medium", "Medium evidence"), ("high", "Strong only"),
                                            ("low", "Weak hints")], "Evidence needed before Recon alerts you."),
-        ("recon_sound", "Alert sound", ON_OFF, "Recon uses the Flock and Axon tones from Drive Alerts. Other alerts beep."),
+        ("recon_sound", "Alert sound", ON_OFF, "Recon uses the Flock, Axon and adult device tones from Drive Alerts. "
+         "Other alerts beep."),
         ("recon_categories", "Watch list", None, "Kinds of devices Recon looks for."),
     ]),
     ("SCREEN", [
@@ -150,6 +151,8 @@ DEFAULTS.update(min_rssi=-100, rssi_step=4, relog_meters=25, relog_seconds=30, b
 LISTS = ("ignore", "recon_categories", "nodes", "drive_alert_types", "drive_alert_mute", "drive_watch",
          "drive_alert_skip")
 MAX_IGNORED = 64
+# 2 from 1.4.19, when Oo la la took over from Wolf whistle as the adult device tone.
+SOUNDS_VERSION = 2
 MAX_WATCH, WATCH_LENGTH = 8, 32
 MAX_SKIP, SKIP_LENGTH = 32, 64
 MAX_NODES = 8
@@ -312,6 +315,9 @@ def load(path=PATH):
                 for key in new:
                     sounds.setdefault(key, sounds[old])
         cfg["drive_alert_sounds"].update((k, v) for k, v in sounds.items() if k in TYPES and v in ORDER)
+        version = data.get("sounds_version")
+        if (not isinstance(version, int) or version < 2) and sounds.get("adult") == "whistle":
+            cfg["drive_alert_sounds"]["adult"] = default_sounds()["adult"]
     cfg["country_set"] = data.get("country_set") is True and "country" in data
     cfg["adsb_set"] = data.get("adsb_set") is True
     if cfg["adsb"] is False and not cfg["adsb_set"]:
@@ -351,7 +357,8 @@ def save(cfg, path=PATH):
         _write(_backup(path), json.dumps(old, indent=1) + "\n")
     elif old is False:
         os.replace(path, path.with_name(path.name + ".bad"))
-    _write(path, json.dumps({k: cfg[k] for k in keys if k in cfg}, indent=1) + "\n")
+    saved = dict({k: cfg[k] for k in keys if k in cfg}, sounds_version=SOUNDS_VERSION)
+    _write(path, json.dumps(saved, indent=1) + "\n")
 
 
 def shown(key, value):

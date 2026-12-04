@@ -34,6 +34,8 @@ FOLLOW_MIN_SECONDS = 600
 FOLLOW_MIN_METERS = 800
 MAX_DEVICES = 3000
 ACTIVE_SECONDS = 60
+# Kinds whose alerts sound their own tone from Alert me about in Recon. Every other kind sounds the Recon beep.
+RECON_TONES = ("flock", "axon", "adult")
 
 
 class SignalHistory:
@@ -402,7 +404,7 @@ class Recon:
                 self._write(record)
         if alert and self.cfg.get("recon_sound", True):
             volume = self.cfg.get("drive_alert_volume", "medium")
-            if category in ("flock", "axon"):
+            if category in RECON_TONES:
                 tone = drive_watch.tone_for(self.cfg, category)
                 if tone != "silent" and category not in self.cfg.get("drive_alert_mute", ()):
                     self.sound.play(volume, tone, "recon-" + category)

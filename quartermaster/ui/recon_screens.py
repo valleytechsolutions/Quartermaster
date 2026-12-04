@@ -51,7 +51,7 @@ def device_title(device):
     name = device.get("name") or ""
     if device["transport"] == "wifi":
         return name or "(hidden network)"
-    return name or device.get("vendor") or device.get("label") or device["address"]
+    return name or device.get("vendor") or (device.get("category") and device.get("label")) or device["address"]
 
 
 class Recon(Screen, ListMixin):
