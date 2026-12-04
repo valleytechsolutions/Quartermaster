@@ -54,7 +54,7 @@ HATS = (("st7735-128", 128), ("st7789-240", 240))
 HAT_TILES = ("menu", "settings", "wardrive", "confirm", "hardware")
 HAT_SLOT, HAT_GAP, HAT_LABEL = 256, 2, 19
 HAT_GROUND = (24, 32, 40)
-DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "stats",
+DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "uploads", "stats",
        "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "keyboard", "aircraft",
        "aircraft-detail", "aircraft-route", "recon", "about", "node-menu", "biscuit", "biscuit-node", "jcmk",
        "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed", "pairing")
@@ -412,6 +412,8 @@ def diy(root):
         shot("settings")
         app.open("Logs")
         shot("logs")
+        app.open("Uploads")
+        shot("uploads")
         stats_pages(app, shot, sign_in=False)
         app.open("Keys")
         shot("keys")

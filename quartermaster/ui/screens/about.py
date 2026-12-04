@@ -15,26 +15,38 @@ THANKS = ("Thanks to justcallmekoko, Code_Hedge, Ekoms_Savior, Jesse Hale, Chris
           "Hacker\u00a0Gadgets, LocoSp, Awok and Talking Sasquach")
 
 
-class Updates(Screen):
+class Updates(Details):
     title = "UPDATES"
     refresh = 0.5
     COLORS = {updates_check.LATEST: GREEN, updates_check.STORE: GOLD, updates_check.GITHUB: GOLD}
 
+    def __init__(self):
+        super().__init__(self.title)
+
     def hints(self, app):
         return [("OK", "Check again"), ("Esc", "Back")]
 
-    def render(self, c, app):
+    def message(self, app):
         state, text = app.update_state()
-        c.text((10, TOP + 2), "Quartermaster %s" % __version__, font("bold", 12), GOLD)
         if state in ("busy", ""):
-            text, color = "Checking…", MUTED
-        else:
-            color = self.COLORS.get(state, AMBER)
+            return "Checking…", MUTED
+        return text, self.COLORS.get(state, AMBER)
+
+    @staticmethod
+    def install_note(app):
+        install = "Use the DIY package to update your Pi." if app.square else "Use the AppStore on the Cardputer."
+        return "Apps never update by themselves. %s Quartermaster only asks, and never downloads anything." % install
+
+    def rows(self, app):
+        text, color = self.message(app)
+        return [("", "Version " + __version__, GOLD), ("", text, color), ("", self.install_note(app), FAINT)]
+
+    def render(self, c, app):
+        c.text((10, TOP + 2), "Quartermaster %s" % __version__, font("bold", 12), GOLD)
+        text, color = self.message(app)
         for i, line in enumerate(c.wrap(text, W - 20, font("ui", 10))[:3]):
             c.text((10, TOP + 24 + i * 14), line, font("ui", 10), color)
-        install = "Use the DIY package to update your Pi." if app.square else "Use the AppStore on the Cardputer."
-        note = c.wrap("Apps never update by themselves. %s Quartermaster only asks, and never downloads anything."
-                      % install, W - 20, font("ui", 8))[:3]
+        note = c.wrap(self.install_note(app), W - 20, font("ui", 8))[:3]
         for i, line in enumerate(note):
             c.text((10, CONTENT_BOTTOM - 2 - (len(note) - i) * 11), line, font("ui", 8), FAINT)
 
@@ -42,7 +54,7 @@ class Updates(Screen):
         if key == "ENTER":
             app.check_updates()
             return True
-        return super().handle(key, app)
+        return super().handle(key, app) if app.square else Screen.handle(self, key, app)
 
 
 class About(Screen):

@@ -150,7 +150,7 @@ Both HATs have the same controls: a joystick on one side of the screen and three
 
 **The K3 list.** **K3** opens a list of the actions of the screen you are on. On the CardputerZero, each of these actions has its own key. Move to one and press **OK**. **K2** or **K3** closes the list. While an alert shows, the list also has **Dismiss alert**, and for an alert during a wardrive **Quiet 10 min**. On every screen except the menu and a text box, the list ends with **Pan details**.
 
-**Pan details.** The screens you use most have their own layout for the small square screen. The others, such as Uploads, Recon and the alert list, show the CardputerZero screen at its real size, so only a part of it fits. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done. On a screen with its own small layout, **Pan details** shows the CardputerZero version of it, which has more details.
+**Pan details.** The screens you use most have their own layout for the small square screen. Others, such as the alert history, show the CardputerZero screen at its real size, so only a part of it fits. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done. On a screen with its own small layout, **Pan details** shows the CardputerZero version of it, which has more details.
 
 **Typing.** In a text box, press **K3** to open a keyboard on the screen. Move to a character and press **OK** to type it. **⌫** deletes the last character, **✓** saves, and **␣** is a space. The keyboard shows 32 characters at a time. Move down past the bottom row for more, such as capital letters, numbers and symbols. **K3** or **K2** closes the keyboard. With the keyboard closed, **OK** saves and **K2** cancels. An upload key shows as dots while you type it.
 
@@ -173,10 +173,10 @@ Most other keys, such as **Space**, **Tab**, **Del** and the letter keys, are a 
 | **Space** on the menu | **Start wardrive**, or **Stop wardrive** while one runs |
 | **Tab** on the wardrive screen | **Filter**. Moving the joystick left or right does the same. |
 | **A** on the wardrive screen | **Alerts** |
-| **Q** on the wardrive screen during a quiet time | **End quiet** |
+| **Q** on the wardrive screen with Drive Alerts enabled | **Quiet 10 min**, or **End quiet** while quiet is on |
 | **Del** while an alert shows | **Dismiss alert** |
 | **Q** while an alert shows | **Quiet 10 min** |
-| **L**, **U** and **W** on the summary | **Logs**, **Uploads** and **New wardrive** |
+| **L**, **U**, **W** and **K** on the summary | **Logs**, **Uploads**, **New wardrive** and **Keys** |
 | **U** on the Logs screen | **Upload now** |
 | **U** and **D** on a log | **Upload again** and **Delete** |
 | **T** and **K** on the Uploads screen | **Test keys** and **Keys** |
@@ -209,11 +209,11 @@ These pictures show the main DIY screens on both HATs. The 1.44inch HAT is on th
 | --- | --- |
 | <img src="screens/diy/128/wardrive.png" width="256" alt="A wardrive on the 1.44inch HAT: 26 minutes in with a GPS fix, 412 Wi-Fi networks, 187 Bluetooth devices and 1,677 rows"> | <img src="screens/diy/240/wardrive.png" width="240" alt="A wardrive on the 1.3inch HAT: 26 minutes in with a GPS fix, 412 Wi-Fi networks, 187 Bluetooth devices, 1,677 rows and the devices heard last"> |
 
-**The actions of a wardrive.** **K3** opens this list. **Filter: All** changes which devices the list shows. **Alerts** lists the alerts of this wardrive. **Pan details** shows the CardputerZero screen. Move to one and press **OK**, or press **K2** to close the list.
+**The actions of a wardrive.** **K3** opens this list. **Filter: All** changes which devices the list shows. **Alerts** lists the alerts of this wardrive. **Quiet 10 min** silences the banners and tones while the list keeps updating. **Pan details** shows the CardputerZero screen. Move to one and press **OK**, or press **K2** to close the list.
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
-| <img src="screens/diy/128/actions.png" width="256" alt="The K3 list during a wardrive on the 1.44inch HAT: Filter: All, Alerts and Pan details"> | <img src="screens/diy/240/actions.png" width="240" alt="The K3 list during a wardrive on the 1.3inch HAT: Filter: All, Alerts and Pan details"> |
+| <img src="screens/diy/128/actions.png" width="256" alt="The K3 list during a wardrive on the 1.44inch HAT: Filter: All, Alerts, Quiet 10 min and Pan details"> | <img src="screens/diy/240/actions.png" width="240" alt="The K3 list during a wardrive on the 1.3inch HAT: Filter: All, Alerts, Quiet 10 min and Pan details"> |
 
 **Stopping, with Stop + save.** **OK** on a wardrive asks this question, with **Stop + save** chosen. It says what that choice does: the log is saved and sent to your upload sites. Press **OK** to do it, or **K2** to keep driving.
 
@@ -250,6 +250,12 @@ These pictures show the main DIY screens on both HATs. The 1.44inch HAT is on th
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
 | <img src="screens/diy/128/logs.png" width="256" alt="The Logs screen on the 1.44inch HAT: saved wardrives by date and time, newest first, and 48 KB for the one chosen"> | <img src="screens/diy/240/logs.png" width="240" alt="The Logs screen on the 1.3inch HAT: saved wardrives by date and time, newest first, and 48 KB for the one chosen"> |
+
+**Uploads.** The screen shows the upload mode and each site's key status, log counts and latest message. Scroll with the joystick. Press **OK** to send waiting logs or **K3** for the key actions.
+
+| Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
+| --- | --- |
+| <img src="screens/diy/128/uploads.png" width="256" alt="Upload status and site results on the 128-pixel Waveshare display"> | <img src="screens/diy/240/uploads.png" width="240" alt="Upload status and site results on the 240-pixel Waveshare display"> |
 
 **Keys.** **Phone / PC setup** comes first. Under it are the keys of the three upload sites: **WiGLE API name**, **WiGLE API token**, **WDGWars API key** and **Wardrift API key**. Press **OK** on one to open it.
 
@@ -299,11 +305,11 @@ These pictures show the main DIY screens on both HATs. The 1.44inch HAT is on th
 | --- | --- |
 | <img src="screens/diy/128/aircraft-route.png" width="256" alt="The route of QTM412 on the 1.44inch HAT: its track on a small map, with you as the cross in the middle and rings at 10 and 20 km"> | <img src="screens/diy/240/aircraft-route.png" width="240" alt="The route of QTM412 on the 1.3inch HAT: its track on a small map, with you as the cross in the middle and rings at 10 and 20 km"> |
 
-**Recon.** Recon is running and has flagged four devices: a Flock camera, an Axon body camera, a Ring camera and an AirTag. Recon has no small layout, so you see the left part of the CardputerZero screen. Press **K3** and choose **Pan details** to look across it.
+**Recon.** Recon is running and has flagged four devices: a Flock camera, an Axon body camera, a Ring camera and an AirTag. Both HATs show four live counts above the list. The selected device’s radio and kind appear below it. The 240×240 display also shows each flagged row’s kind beside its name.
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
-| <img src="screens/diy/128/recon.png" width="256" alt="Recon on the 1.44inch HAT in the CardputerZero layout: four flagged devices, a Flock camera, an Axon body camera, a Ring camera and an AirTag"> | <img src="screens/diy/240/recon.png" width="240" alt="Recon on the 1.3inch HAT in the CardputerZero layout: four flagged devices, a Flock camera, an Axon body camera, a Ring camera and an AirTag"> |
+| <img src="screens/diy/128/recon.png" width="256" alt="Recon on the 1.44inch HAT with live counts and the selected device"> | <img src="screens/diy/240/recon.png" width="240" alt="Recon on the 1.3inch HAT with live counts and the selected device"> |
 
 **About.** This screen shows the version, 1.4.19, and **Raspberry Pi DIY**, which tells you that this is the DIY version. On a CardputerZero, this screen says "for the CardputerZero" instead. **K3** offers **Tips**, with a few tips on the controls, wardrives, uploads, Stats and Recon. About is the last setting: open **Settings**, move the joystick up once to go round to it, and press **OK**.
 
@@ -348,7 +354,7 @@ Press **OK** on the wardrive screen. The question "Stop the wardrive?" shows one
 
 When the text is too long for the screen, move the joystick up or down to read all of it.
 
-After **Stop + save**, a summary shows every number of the wardrive and where its log went. Move the joystick up or down when it does not all fit. The **K3** list also offers **Logs**, **Uploads** and **New wardrive**. **OK** or **K2** goes back to the menu.
+After **Stop + save**, a summary shows every number of the wardrive and where its log went. Move the joystick up or down when it does not all fit. The **K3** list offers **Logs**, **Uploads**, **New wardrive** and **Keys**. Choose **Keys** to add upload credentials directly from the summary. **OK** or **K2** goes back to the menu.
 
 ### Alerts while you drive
 
@@ -377,7 +383,7 @@ Under the list, the Keys screen shows whether the key you are on is saved (its l
 
 ### Uploads
 
-Finished logs go to your upload sites by themselves whenever the Pi is online, unless **Settings > Send logs** is set to **Only when asked**. The **Uploads** screen shows the CardputerZero layout, with what was sent, what is waiting and what was refused for each site. **OK** uploads now. **K3** offers **Test keys** and **Keys**.
+Finished logs go to your upload sites by themselves whenever the Pi is online, unless **Settings > Send logs** is set to **Only when asked**. On **Uploads**, scroll up or down to read the sent, waiting and refused counts for each site. Each entry also shows the key status and the latest key test or upload result. **OK** uploads now. **K3** offers **Test keys** and **Keys**.
 
 The Pi uses the Wi-Fi network you gave Raspberry Pi Imager. To join another one, such as the hotspot of your phone, log in and run `sudo nmtui`. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network.
 
@@ -403,10 +409,11 @@ Some settings that are good to know on a Pi:
 - **Start wardrive on launch** makes Quartermaster start a wardrive by itself each time the Pi starts.
 - **Country** sets the Wi-Fi channels that nodes use and that Deep scan listens on. It does not change the Pi's own Wi-Fi country. See **Wi-Fi country** under [Good to know](#good-to-know).
 - **Theme** changes the colors of every screen: **Dark**, **Light**, **BWM** or **WDGWars**. See [Themes](guide/settings.md#themes) in the user guide.
-- **Check for updates**, near the end, asks GitHub for a newer Pi release. **OK** checks again. Nothing is downloaded.
+- **Check for updates**, near the end, asks GitHub for a newer Pi release. Move up or down to read the result and the DIY installation note. **OK** checks again. Nothing is downloaded.
 - **Keys** is the setting before **About**. **OK** opens your upload keys. From the first setting, two steps up go to it.
 - **About** is the last setting. **OK** opens it. From the first setting, one step up goes straight to it.
-- The lists, such as **Ignored networks**, **Alert me about** and **My alerts**, show the CardputerZero layout. Their letter keys are in the **K3** list.
+- **Alert me about** and the **Watch list** show the selected setting directly on each HAT. The 128×128 display shows its state below the list. The 240×240 display shows a state beside each entry. In **Alert me about**, move left or right to change the selected tone. **K3** offers the other actions.
+- **Ignored networks** and **My alerts** use the CardputerZero layout. Their letter keys are in the **K3** list.
 
 [Settings](guide/settings.md) in the user guide explains every setting.
 
@@ -474,10 +481,10 @@ Recon looks for cameras, trackers and other surveillance gear around you, and wa
 
 1. On the menu, choose **Recon** and press **OK**.
 2. Press **K3** and choose **Start**. Before you start, the **K3** list also offers **Watch list**, the kinds of device Recon looks for.
-3. The list shows the devices Recon flagged, each with its kind, such as **FLOCK** or **AIRTAG**. Move up or down to choose one, and press **OK** for its details. Press **OK** again for the signal finder, which helps you walk towards the device.
+3. The list shows the devices Recon flagged. The selected row’s radio and kind appear below it. Move up or down to choose one, and press **OK** for its details. Press **OK** again for the signal finder, which helps you walk towards the device.
 4. While Recon runs, the **K3** list offers **Stop**, **All** to list every device heard (then **Flagged** to go back), and the sort, such as **Threat**. Choosing the sort moves to the next one.
 
-Recon has no small layout. The screen shows the left part of the CardputerZero screen, so press **K3** and choose **Pan details** to look across it. **K2** goes back to the menu, and Recon keeps running. If you start a wardrive while Recon runs, Quartermaster asks first, and Recon stops.
+Before starting, move up or down to read the setup. During Recon, both HATs show the flagged, strong, Wi-Fi and Bluetooth counts above the list. **K3 > Pan details** opens the wider CardputerZero layout. **K2** goes back to the menu, and Recon keeps running. If you start a wardrive while Recon runs, Quartermaster asks first, and Recon stops.
 
 ### Switching off
 

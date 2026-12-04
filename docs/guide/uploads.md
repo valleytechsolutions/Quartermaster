@@ -108,7 +108,7 @@ Open a log on the Logs screen to see what each site did with it, and press **U**
 
 **Entering keys on the Pi.** Move to a key and press **OK**. Then press **K3** for the keyboard on the screen, or type on a USB keyboard. What you type shows as dots. See [Typing in a text box on a Pi](wardrive.md#typing-in-a-text-box-on-a-pi). On a key, **K3** offers **Test** and **Remove**. Under the list you see whether that key is saved, and what its last test said.
 
-**The Uploads screen** shows the CardputerZero layout. **OK** uploads now, and **K3** offers **Test keys** and **Keys**.
+**The Uploads screen** shows the upload mode, the status of each site's key, its log counts and its latest message. Move the joystick up or down to read all three sites. **OK** uploads now, and **K3** offers **Test keys** and **Keys**.
 
 **Where the keys are kept.** A ready SD card image keeps them in another folder. See [Files and logs](files.md#on-a-diy-raspberry-pi).
 

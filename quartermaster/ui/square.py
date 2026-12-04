@@ -79,8 +79,10 @@ class SquareUI:
                 c.rect((2, y, self.size - 3, y + self.row - 2), fill=SURFACE_2, outline=GOLD, radius=3)
             room = self.size - 13
             if value:
+                label_width = min(c.text_width(name, self.body), room // 2)
+                value = c.fit(value, room - label_width - 4, self.small)
                 c.text_right(self.size - 7, y + 1 + self.body.size - self.small.size, value, self.small, tint)
-                room -= int(c.text_width(value, self.small)) + 4
+                room -= c.text_width(value, self.small) + 4
             c.text((6, y + 1), name, self.body, TEXT if i == selected else MUTED, width=room)
             y += self.row
 
@@ -613,13 +615,10 @@ class SquareUI:
             foot = "↕ device · K3 actions"
         elif isinstance(screen, screens.Keys):
             self.keys(c, app, screen)
+        elif isinstance(screen, (recon_screens.Recon, recon_screens.Categories, recon_screens.AlertTypes)):
+            foot = screen.square(self, c, app)
         elif isinstance(screen, screens.Logs):
             self.logs(c, app, screen)
-        elif isinstance(screen, screens.Updates):
-            state, text = app.update_state()
-            y = self.paragraph(c, "Version " + __version__, self.top + 3, GOLD)
-            self.paragraph(c, "Checking…" if state in ("busy", "") else text, y + 3, face=self.small)
-            foot = "OK check · K2 back"
         elif isinstance(screen, sky_screens.AircraftList):
             self.aircraft(c, app, screen)
             foot = "OK details · K3 actions" if screen.chosen is not None else "K2 back · K3 actions"
@@ -636,6 +635,8 @@ class SquareUI:
             ok = next((label for key, label in screen.hints(app) if key == "OK"), "")
             foot = "↕ scroll · OK " + ok.lower() if ok else "↕ scroll · K3 actions" if any(
                 name != "pan" for _, name in self.options(app)) else "↕ scroll · K2 back"
+            if isinstance(screen, screens.Uploads):
+                foot = "↕ · OK send · K3 actions"
         elif isinstance(screen, sky_screens.Captures):
             self.captures(c, app, screen)
             foot = "K2 back · K3 actions"

@@ -200,7 +200,8 @@ Drive Alerts and Recon work as on the CardputerZero. These things are different:
 - The HATs have no speaker. Quartermaster plays alert tones on the Pi's default sound output, if there is one. Alerts always show on the screen.
 - An alert shows as a box with a short line, such as "Flock camera", at the bottom of the screen. **Settings > Alert position** can put it at the top.
 - The small wardrive screen does not show the number of alerts or the quiet time left. Press **K3** and choose **Alerts** to see the alerts of the drive.
-- The alert list, Recon, **Alert me about**, **My alerts** and **No alerts for** show the CardputerZero layout. See [What fits on the small screen](wardrive.md#what-fits-on-the-small-screen).
+- The **Watch list** and **Alert me about** fit both HATs. On the 128×128 HAT, the selected category's state appears below the list. On the 240×240 HAT, each category shows its state beside its name. **Alert me about** also shows the selected tone below the list.
+- Recon shows its live counts and device list on both HATs. The alert history, **My alerts** and **No alerts for** show the CardputerZero layout. See [What fits on the small screen](wardrive.md#what-fits-on-the-small-screen).
 
 With the buttons of the HAT, a quiet time starts from the **K3** list while an alert shows, or from the alert list.
 
@@ -226,4 +227,4 @@ With the buttons of the HAT, a quiet time starts from the **K3** list while an a
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
 | <img src="../screens/diy/128/alert.png" width="256" alt="A wardrive on the 1.44inch HAT with an alert box at the bottom that says Flock camera"> | <img src="../screens/diy/240/alert.png" width="240" alt="A wardrive on the 1.3inch HAT with an alert box at the bottom that says Flock camera"> |
-| <img src="../screens/diy/128/recon.png" width="256" alt="Recon on the 1.44inch HAT in the CardputerZero layout, with flagged devices and their kinds"> | <img src="../screens/diy/240/recon.png" width="240" alt="Recon on the 1.3inch HAT in the CardputerZero layout, with flagged devices and their kinds"> |
+| <img src="../screens/diy/128/recon.png" width="256" alt="Recon on the 1.44inch HAT with counts and a selected device"> | <img src="../screens/diy/240/recon.png" width="240" alt="Recon on the 1.3inch HAT with counts and a selected device"> |
