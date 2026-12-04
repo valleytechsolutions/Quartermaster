@@ -77,6 +77,8 @@ class Wardrive(Screen):
             hints.insert(2, ("A", "Alerts"))
             if app.drive.watch.quiet_left() > 0:
                 hints.insert(3, ("Q", "End quiet"))
+            elif app.square:
+                hints.insert(3, ("Q", "Quiet 10 min"))
         return hints
 
     @staticmethod
@@ -256,7 +258,10 @@ class Summary(Screen):
         self.title = "WARDRIVE SAVED" if saved and not status["failed"] else "WARDRIVE ENDED"
 
     def hints(self, app):
-        return [("Esc", "Menu"), ("L", "Logs"), ("U", "Uploads"), ("W", "New wardrive")]
+        hints = [("Esc", "Menu"), ("L", "Logs"), ("U", "Uploads"), ("W", "New wardrive")]
+        if app.square:
+            hints.append(("K", "Keys"))
+        return hints
 
     @property
     def saved(self):

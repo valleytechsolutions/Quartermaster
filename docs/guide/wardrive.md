@@ -131,7 +131,7 @@ A USB keyboard works on the Pi too, with the same keys as on the CardputerZero. 
 
 ### What fits on the small screen
 
-The screens you use most have their own layout for the small square screen: the menu, the wardrive screen, the stop question, Hardware, Settings, Logs, Keys, Stats, the phone setup, text boxes and the aircraft viewer, among others. Other screens, such as Uploads, Recon and the alert list, show the CardputerZero screen at its real size, so only a part of it fits. On those screens the joystick moves through the list as usual. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done.
+The menu, Wardrive, Recon, Hardware, Settings, Logs, Uploads, Keys, Stats and the aircraft viewer have layouts for both square screens. On Uploads, move the joystick up or down to read each site's status. Some other screens, including alert history, use the wider CardputerZero layout. The joystick moves through their lists. To see the rest of a row, press **K3**, choose **Pan details** and move the joystick. Press **K2** to return.
 
 ### The menu on a Pi
 
