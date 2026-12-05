@@ -2895,6 +2895,23 @@ def test_the_lora_setting_starts_on_auto_and_looks_for_the_cap_again_when_turned
     assert app.cap.started == [True] and app.cap.state == sx1262.CHECKING
 
 
+def test_a_lora_cap_plugged_in_later_is_looked_for_and_announced(tmp_path, drawn):
+    from quartermaster.lora import sx1262
+    from tests.fakes import FakeCap
+    app = mesh_app(tmp_path, cap=FakeCap(sx1262.ABSENT))
+    app.watch_cap()
+    assert app.cap.looked_again == 1 and app.toast_text == ""
+    app.cap.state = sx1262.FOUND
+    app.watch_cap()
+    assert app.cap.looked_again == 1 and app.toast_text.startswith("LoRa cap found") and app.toast_color == gfx.GREEN
+    words = "LoRa cap found. Mesh nodes are logged on a wardrive."
+    assert gfx.Canvas().text_width(words, gfx.font("bold", 10)) <= gfx.W - 40
+    for mode in (True, False):
+        quiet = mesh_app(tmp_path / str(mode), cap=FakeCap(sx1262.ABSENT), lora=mode)
+        quiet.watch_cap()
+        assert quiet.cap.looked_again == 0
+
+
 def test_every_setting_help_fits_in_its_two_lines():
     canvas = gfx.Canvas()
     for key, label, _, help_text in config.SETTINGS:

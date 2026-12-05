@@ -519,9 +519,14 @@ class Wardrive:
         self.mesh.start(gps_epoch(self.gps.snapshot(), self.clock()))
 
     def _follow_mesh(self):
-        """A cap found after the wardrive started, as the look for it takes a moment, starts listening."""
-        if self.mesh is None and not self._stop.is_set() and self._mesh_wanted():
+        """A cap found after the wardrive started, because the look took a moment or it was plugged in later,
+        starts listening."""
+        if self.mesh is not None or self._stop.is_set():
+            return
+        if self._mesh_wanted():
             self._listen_mesh()
+        elif self.cap is not None and self.cfg.get("lora", "auto") == "auto":
+            self.cap.look_again()
 
     def leftovers(self):
         return leftovers(self.logs)

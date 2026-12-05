@@ -275,6 +275,7 @@ class App:
         self.update_watch = selfupdate.Watch()
         self.restart_for, self._restart_told = None, False
         self._announced, self._nodes_at = set(), None
+        self._cap_state = None
         self.uploader = uploader or uploads.Uploader(root, cfg, active=self.active_log, accounts_path=accounts_path)
         self.uploader.reporter.on_change = lambda: self.call_soon(self.save)
         self.hw = hw or HardwareWatch()
@@ -573,6 +574,15 @@ class App:
     def keys_checked(self):
         self.uploader.kick()
         self.stale()
+
+    def watch_cap(self):
+        """A LoRa cap plugged in while Quartermaster runs is looked for again and announced once it is found."""
+        cap, state = self.cap, self.cap.state
+        if state == sx1262.FOUND and self._cap_state == sx1262.ABSENT:
+            self.toast("LoRa cap found. Mesh nodes are logged on a wardrive.", GREEN, 5)
+        self._cap_state = state
+        if state == sx1262.ABSENT and self.cfg.get("lora", "auto") == "auto" and not self.wardriving:
+            cap.look_again()
 
     def watch_nodes(self):
         """Say once per node and session that a node not in the settings was plugged in."""
@@ -1241,6 +1251,7 @@ class App:
         if self._booted:
             self.watch_battery()
             self.watch_nodes()
+            self.watch_cap()
         self._listen()
         for key in self.keyboard.poll(timeout):
             if not self.screen.text_mode:

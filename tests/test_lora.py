@@ -278,6 +278,46 @@ def test_the_cap_is_only_called_found_once_the_look_has_let_the_radio_go(tmp_pat
     assert seen == [sx1262.CHECKING] and cap.found
 
 
+def test_a_cap_plugged_in_after_the_start_is_found_by_looking_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(sx1262, "LOOK_AGAIN_SECONDS", 0.0)
+    plugged = FakeRadio(error=sx1262.ABSENT)
+    (tmp_path / "spidev0.1").write_text("")
+    cap = sx1262.Cap(Rails([]), spi=tmp_path / "spidev0.1", radio=lambda *args: plugged)
+    cap.start()
+    cap.wait(5)
+    assert cap.state == sx1262.ABSENT
+    assert cap.look_again() is True
+    cap.wait(5)
+    assert cap.state == sx1262.ABSENT
+    plugged.error = None
+    assert cap.look_again() is True
+    cap.wait(5)
+    assert cap.found and cap.look_again() is False
+
+
+def test_the_cap_is_only_looked_for_again_when_it_was_not_found_and_not_too_often(tmp_path, monkeypatch):
+    (tmp_path / "spidev0.1").write_text("")
+    looks = []
+
+    def radio(*args):
+        looks.append(1)
+        return FakeRadio(error=sx1262.ABSENT)
+    cap = sx1262.Cap(Rails([]), spi=tmp_path / "spidev0.1", radio=radio)
+    cap.start()
+    cap.wait(5)
+    assert cap.look_again() is False and len(looks) == 1
+    monkeypatch.setattr(sx1262, "LOOK_AGAIN_SECONDS", 0.0)
+    for state in (sx1262.FOUND, sx1262.OFF, sx1262.DENIED, sx1262.MISSING, sx1262.BUSY_ELSEWHERE, sx1262.CHECKING):
+        cap.state = state
+        assert cap.look_again() is False
+    assert len(looks) == 1
+    gone = sx1262.Cap(Rails([]), spi=tmp_path / "missing", radio=radio)
+    gone.state = sx1262.ABSENT
+    assert gone.look_again() is False
+    diy = sx1262.Cap(Rails([]), spi=tmp_path / "spidev0.1", radio=radio, cardputer=False)
+    assert diy.look_again() is False and len(looks) == 1
+
+
 @needs_crypto
 def test_meshtastic_nodeinfo_and_position_are_read_on_the_default_key_only():
     info = meshpackets.decode(meshtastic_packet(0x1A2B3C4D, 4, nodeinfo(0x1A2B3C4D, "Hilltop Rptr", "HTR", 2)),
@@ -765,6 +805,28 @@ def test_a_cap_found_just_after_the_start_is_listened_to(tmp_path, monkeypatch):
     wait_for(lambda: wardrive.mesh is not None)
     wardrive.stop()
     assert cap.the_radio.closed == 1
+
+
+def test_a_cap_plugged_in_during_a_wardrive_with_a_usb_gps_is_listened_to(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "UPKEEP_SECONDS", 0.01)
+    cap = FakeCap(sx1262.ABSENT)
+    wardrive = drive(tmp_path, cap)
+    wardrive.start()
+    assert wardrive.mesh is None
+    wait_for(lambda: cap.looked_again >= 2)
+    cap.state = sx1262.FOUND
+    wait_for(lambda: wardrive.mesh is not None)
+    looked = cap.looked_again
+    time.sleep(0.05)
+    assert cap.looked_again == looked
+    wardrive.stop()
+    for mode in (True, False):
+        other = FakeCap(sx1262.ABSENT, FakeRadio(error=sx1262.ABSENT))
+        held = drive(tmp_path / str(mode), other, lora=mode)
+        held.start()
+        time.sleep(0.05)
+        held.stop()
+        assert other.looked_again == 0
 
 
 def test_on_waits_for_the_look_for_the_cap_before_it_listens(tmp_path, monkeypatch):

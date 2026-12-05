@@ -1253,6 +1253,7 @@ class FakeCap:
         self.state = state
         self.the_radio = radio or FakeRadio()
         self.started = []
+        self.looked_again = 0
 
     @property
     def found(self):
@@ -1260,6 +1261,10 @@ class FakeCap:
 
     def start(self, wanted=True):
         self.started.append(wanted)
+
+    def look_again(self):
+        self.looked_again += 1
+        return False
 
     def radio(self):
         return self.the_radio

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.20
+
+- **The LoRa cap is found when you fit it later.** With **Settings > LoRa mesh** on **Auto**, a Cap LoRa-1262 fitted while Quartermaster runs is found within about 10 seconds, also during a wardrive, and a toast says "LoRa cap found". The wardrive then logs mesh nodes, whichever GPS gives the position, such as a USB GPS. Before, the cap was looked for only once, when Quartermaster opened. See [LoRa mesh](docs/guide/aircraft-and-lora.md#lora-mesh-meshtastic-and-meshcore).
+
 ## 1.4.19
 
 - **ADULT DEVICE alerts.** The kind called 18+ is now **Adult devices**, and its alert says **ADULT DEVICE**. It is still off until you turn it on: in **Settings > Alert me about** for Drive Alerts, and in the **Watch list** for Recon. If you had turned it on, it stays on.
