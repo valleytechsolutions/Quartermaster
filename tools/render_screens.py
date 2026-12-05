@@ -524,14 +524,20 @@ def flagged(app):
 
 
 FOX_LEVELS = (-88, -78, -70, -62, -54, -45, -34)
+FOX_CLOSE = -19
+# A walk that starts off to the south-west, heads north, turns east past the device and comes back to it.
+FOX_WALK = (lambda n: 0.0000135 * min(n, 60) - 0.0000045 * max(0, n - 80) - 0.0009,
+            lambda n: 0.0000045 * n + 0.0000080 * max(0, n - 60) - 0.0007)
 
 
 def fox_hunt(app, shot):
-    """A fox hunt of the Flock camera from Recon, walked from very cold to holy moly, then lost."""
+    """A fox hunt of the Flock camera from Recon, walked from very cold to holy moly and right up to it, with its
+    trail on the map, then lost."""
     if app.square:
         return
     clock = Clock(NOW)
     factory, app.fox_factory = app.fox_factory, lambda cfg, device: Fox(cfg, device, app.gps, clock)
+    fix = app.gps.fix
     app.home()
     press(app, "R")
     app.screen.relist(app)
@@ -539,16 +545,25 @@ def fox_hunt(app, shot):
     app.screen.index = next(i for i, d in enumerate(app.screen.devices) if d["address"] == "B4:1E:52:3A:10:07")
     press(app, "H")
     shot("fox-hunt-listening")
-    for level, rssi in enumerate(FOX_LEVELS):
+    walk = 0
+    for level, rssi in enumerate(FOX_LEVELS + (FOX_CLOSE,)):
         for step in range(14):
+            walk += 1
+            app.gps.fix = dict(fix, latitude=fix["latitude"] + FOX_WALK[0](walk),
+                               longitude=fix["longitude"] + FOX_WALK[1](walk))
             app.fox.hear(rssi - 7 + step * 0.6 + step % 3 - 1, 0.25)
         clock.now = math.floor(clock.now) + 0.1
-        shot("fox-hunt-%d" % level)
+        shot("fox-hunt-%d" % level if level < len(FOX_LEVELS) else "fox-hunt-close")
+    app.gps.fix = dict(fix, latitude=fix["latitude"] + FOX_WALK[0](72), longitude=fix["longitude"] + FOX_WALK[1](72))
+    press(app, "M")
+    shot("fox-hunt-map")
+    press(app, "ESC")
     clock.advance(40)
     shot("fox-hunt-lost")
     press(app, "D")
     shot("fox-hunt-radios")
     press(app, "ESC", "ESC")
+    app.gps.fix = fix
     app.fox_factory = factory
 
 

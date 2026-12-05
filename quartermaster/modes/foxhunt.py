@@ -1,10 +1,14 @@
 """Fox hunt: every radio that can hear one chosen device listens for it alone, and its signal becomes a heat level.
 
 Recon stops first, so nothing else uses the radios. A Wi-Fi device is heard best by a USB adapter in monitor mode
-held on the device's own channel, which hears every beacon it sends; that needs the radio helper (Deep scan, Direct
-scans or Radio tuning on in Settings). Every other adapter that covers the device's band scans for it too, through
-the helper on that one channel when Direct scans is on. A Bluetooth device is heard by every Bluetooth adapter at
-once, with BlueZ reporting each advertisement.
+held on the device's own channel, which hears every beacon it sends. The hunt asks the radio helper for it whatever
+Deep scan is set to, and gives it back when the hunt ends. Every other adapter that covers the device's band scans
+for it too, through the helper on that one channel. A Bluetooth device is heard by every Bluetooth adapter at once,
+with BlueZ reporting each advertisement. Many Bluetooth devices change their address every few minutes; the hunt
+follows the device to its new address by what it advertises.
+
+Up close the top level keeps its own scale up to a reading taken almost touching the device, so the meter and the
+beeps still tell a step closer from a step away once the hunt says HOLY MOLY!.
 
 The readings are smoothed as POOM's Fox Hunt (MIT, THE POOM) does: the median of the last few readings, then a
 moving average, and a level only changes back down after the signal falls 3 dB below the step it climbed. Readings of
@@ -20,6 +24,7 @@ from quartermaster.alerts.fox_sound import FoxSound
 from quartermaster.radio import helper_client
 from quartermaster.radio.monitor import radiotap
 from quartermaster.radio.wifi import AdapterScanner, WifiFleet, band_of, channel_of
+from quartermaster.logbook.tracker import distance_m
 from quartermaster.system import faults, hardware, ownership
 
 LEVELS = ("VERY COLD", "COLD", "WARM", "WARMER", "HOT", "VERY HOT", "HOLY MOLY!")
@@ -27,7 +32,8 @@ HOLY = len(LEVELS) - 1
 # The signal in dBm at which each level after the first begins. Wi-Fi devices send far louder than Bluetooth ones,
 # so the same reading means a longer way off.
 STEPS = {"ble": (-85.0, -78.0, -71.0, -64.0, -57.0, -48.0), "wifi": (-82.0, -74.0, -66.0, -58.0, -50.0, -40.0)}
-SPAN = {"ble": (-95.0, -38.0), "wifi": (-92.0, -28.0)}
+# The quietest reading the meter shows, and the reading almost touching the device, where HOLY MOLY! is full.
+SPAN = {"ble": (-95.0, -22.0), "wifi": (-92.0, -14.0)}
 REFERENCE_1M = -59.0
 MOST_OFFSET = 12.0
 HYSTERESIS = 3.0
@@ -44,6 +50,14 @@ BLE_CHECK = 5.0
 UPKEEP = 4.0
 MONITOR_DWELL = 1000
 MONITOR_AGAIN = 20.0
+ROTATE_AFTER = 6.0
+SEARCH_EVERY = 1.0
+LOOKALIKE_DB = 8.0
+CLEAR_DB = 6.0
+APPLE = 0x004C
+TRAIL_STEP_M = 3.0
+TRAIL_POINTS = 900
+HOT_SPOT_DB = 3.0
 
 STARTING, LISTENING, LIVE, COASTING, LOST = "starting", "listening", "live", "coasting", "lost"
 
@@ -80,6 +94,48 @@ def calibration(device):
     return max(-MOST_OFFSET, min(MOST_OFFSET, at_1m - REFERENCE_1M))
 
 
+def hot_spot(trail):
+    """Where a trail of (latitude, longitude, signal) was hottest: the middle of every point within HOT_SPOT_DB of
+    the strongest, so one lucky reading does not pull it off. (latitude, longitude, signal, points) or None."""
+    if not trail:
+        return None
+    best = max(point[2] for point in trail)
+    near = [point for point in trail if point[2] >= best - HOT_SPOT_DB]
+    return sum(p[0] for p in near) / len(near), sum(p[1] for p in near) / len(near), best, len(near)
+
+
+def fingerprint(props):
+    """What a Bluetooth device advertises that stays the same when it changes its address: who made it and the kind
+    and size of what it sends, its services and its name. None when it advertises nothing to know it by."""
+    makers = []
+    for company, payload in dict(props.get("ManufacturerData") or {}).items():
+        payload = bytes(bytearray(payload))
+        makers.append((int(company), payload[0] if int(company) == APPLE and payload else None, len(payload)))
+    uuids = tuple(sorted(str(u).lower() for u in props.get("UUIDs") or ()))
+    service = tuple(sorted(str(k).lower() for k in dict(props.get("ServiceData") or {})))
+    name = str(props.get("Name") or "")
+    if not makers and not uuids and not service and not name:
+        return None
+    appearance = props.get("Appearance")
+    return (tuple(sorted(makers)), uuids, service, name, int(appearance) if appearance is not None else None)
+
+
+def pick_lookalike(candidates, last):
+    """The new address to follow from those that advertise just as the hunted device did: the only one, or the one
+    whose signal is nearest the last reading when no other comes close to it. None while it is not clear."""
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return next(iter(candidates))
+    if last is None:
+        return None
+    ranked = sorted(candidates.items(), key=lambda item: abs(item[1] - last))
+    nearest, gap = ranked[0], abs(ranked[0][1] - last)
+    if gap <= LOOKALIKE_DB and abs(ranked[1][1] - last) - gap >= CLEAR_DB:
+        return nearest[0]
+    return None
+
+
 def _median(values):
     ordered = sorted(values)
     return ordered[len(ordered) // 2]
@@ -106,6 +162,7 @@ class Tracker:
         self.history = deque()
         self.heard = 0
         self.last_heard = None
+        self.trail = deque(maxlen=TRAIL_POINTS)
 
     def add(self, rssi, source, when=None):
         """One reading from one radio. Returns whether it steered the meter."""
@@ -140,10 +197,13 @@ class Tracker:
             self.history.append((now, self.smoothed))
             while self.history and now - self.history[0][0] > HISTORY_SECONDS:
                 self.history.popleft()
+            fix = self.gps.snapshot() if self.gps is not None else {}
+            place = (fix["latitude"], fix["longitude"]) if fix.get("valid") else None
             if self.peak is None or self.smoothed > self.peak:
                 self.peak = self.smoothed
-                fix = self.gps.snapshot() if self.gps is not None else {}
-                self.peak_fix = (fix["latitude"], fix["longitude"]) if fix.get("valid") else self.peak_fix
+                self.peak_fix = place or self.peak_fix
+            if place is not None:
+                self._walked(place, self.smoothed)
             if self._trend_ref is None:
                 self._trend_ref = (now, self.smoothed)
             elif now - self._trend_ref[0] >= TREND_SECONDS:
@@ -151,6 +211,19 @@ class Tracker:
                 self.trend = 1 if change > TREND_DB else -1 if change < -TREND_DB else 0
                 self._trend_ref = (now, self.smoothed)
             return True
+
+    def _walked(self, place, value):
+        """The trail: one point every few meters walked, holding the strongest smoothed signal heard there."""
+        last = self.trail[-1] if self.trail else None
+        if last is not None and distance_m(place, last[:2]) < TRAIL_STEP_M:
+            if value > last[2]:
+                self.trail[-1] = (last[0], last[1], value)
+            return
+        self.trail.append((place[0], place[1], value))
+
+    def hot_spot(self):
+        with self.lock:
+            return hot_spot(list(self.trail))
 
     @staticmethod
     def _rate(entry, now):
@@ -191,8 +264,10 @@ class Tracker:
             return True, self.level, within(self.smoothed, self.level, self.steps, self.span)
 
     def reset_peak(self):
+        """Start the peak and the trail again from here, as after walking into another building."""
         with self.lock:
             self.peak, self.peak_fix = self.smoothed, None
+            self.trail.clear()
 
     def snapshot(self):
         now = self.clock()
@@ -219,8 +294,9 @@ class Tracker:
             return {"state": state, "level": level, "within": place, "smoothed": self.smoothed, "raw": self.raw,
                     "peak": self.peak, "peak_fix": self.peak_fix, "trend": self.trend if state == LIVE else 0,
                     "age": age, "heard": self.heard, "history": list(self.history), "now": now,
+                    "trail": list(self.trail),
                     "sources": sorted(sources, key=lambda s: (not s["lead"], -s["rate"])), "steps": self.steps,
-                    "rate": round(self._rate(entry, now), 1) if entry else 0.0}
+                    "span": self.span, "rate": round(self._rate(entry, now), 1) if entry else 0.0}
 
 
 def target_of(device):
@@ -260,14 +336,27 @@ class BleWatch:
     """The hunted Bluetooth device's signal from every Bluetooth adapter, read from BlueZ ten times a second.
 
     BlueZ keeps the signal of the last advertisement it heard. A reading counts as new when it differs from the one
-    before, which a live device's signal does from one advertisement to the next."""
+    before, which a live device's signal does from one advertisement to the next.
 
-    def __init__(self, address, add, clock=time.monotonic):
+    follow: the device uses a random address, which phones, earbuds and trackers change every few minutes. Once it
+    has been quiet for ROTATE_AFTER seconds the watch looks at every device BlueZ hears. A new address, unknown when
+    the hunt began, that advertises just as the device did and whose signal is live becomes the one hunted."""
+
+    def __init__(self, address, add, clock=time.monotonic, follow=False, moved=None):
         self.address = address.upper()
         self.add = add
         self.clock = clock
+        self.follow, self.moved = follow, moved
         self.error = ""
         self.adapters = []
+        self.known = set()
+        self.print = None
+        self.searching = False
+        self.lookalikes = 0
+        self.last_rssi = None
+        self._heard_at = clock()
+        self._searched = 0.0
+        self._seen, self._live = {}, set()
         self._stop = threading.Event()
         self._thread = None
         self._last = {}
@@ -307,6 +396,7 @@ class BleWatch:
             self.error = "Bluetooth service (bluetoothd) is not running"
             return False
         paths = sorted(str(p) for p, ifaces in objects.items() if "org.bluez.Adapter1" in ifaces)
+        self._learn(objects)
         started = []
         for path in paths:
             adapter = dbus.Interface(self.bus.get_object("org.bluez", path), "org.bluez.Adapter1")
@@ -328,14 +418,84 @@ class BleWatch:
             self.error = ""
         return bool(started)
 
+    def _learn(self, objects):
+        """Every address BlueZ knows as the hunt begins, none of which can be the device's next one, and what the
+        device itself advertises."""
+        for ifaces in objects.values():
+            device = ifaces.get("org.bluez.Device1")
+            if device is None:
+                continue
+            address = str(device.get("Address", "")).upper()
+            self.known.add(address)
+            if address == self.address and self.print is None:
+                self.print = fingerprint(device)
+
     def _filter(self, adapter):
-        """LE only, every advertisement and, where BlueZ knows the Pattern filter, only this device."""
+        """LE only, every advertisement and, where BlueZ knows the Pattern filter, only this device. While looking
+        for its new address, every device."""
         dbus = self.dbus
         base = {"Transport": dbus.String("le"), "DuplicateData": dbus.Boolean(True)}
+        if self.searching:
+            adapter.SetDiscoveryFilter(base)
+            return
         try:
             adapter.SetDiscoveryFilter(dict(base, Pattern=dbus.String(self.address)))
         except dbus.exceptions.DBusException:
             adapter.SetDiscoveryFilter(base)
+
+    def _refilter(self):
+        for path in list(self.adapters):
+            try:
+                self._filter(self.dbus.Interface(self.bus.get_object("org.bluez", path), "org.bluez.Adapter1"))
+            except self.dbus.exceptions.DBusException:
+                pass
+
+    def search(self, objects=None):
+        """One look for the device under a new address. Returns the address it moved to, or None."""
+        now = self.clock()
+        if not self.searching:
+            self.searching = True
+            self._seen, self._live = {}, set()
+            self._refilter()
+        self._searched = now
+        if objects is None:
+            try:
+                manager = self.dbus.Interface(self.bus.get_object("org.bluez", "/"),
+                                              "org.freedesktop.DBus.ObjectManager")
+                objects = manager.GetManagedObjects()
+            except self.dbus.exceptions.DBusException:
+                return None
+        live = {}
+        for ifaces in objects.values():
+            device = ifaces.get("org.bluez.Device1")
+            if device is None or device.get("RSSI") is None:
+                continue
+            address = str(device.get("Address", "")).upper()
+            if address in self.known or str(device.get("AddressType", "random")) != "random" or \
+                    fingerprint(device) != self.print:
+                continue
+            rssi = int(device["RSSI"])
+            if self._seen.setdefault(address, rssi) != rssi:
+                self._live.add(address)
+            if address in self._live:
+                live[address] = rssi
+        self.lookalikes = len(live)
+        chosen = pick_lookalike(live, self.last_rssi)
+        if chosen is not None:
+            self.adopt(chosen)
+        return chosen
+
+    def adopt(self, address):
+        old = self.address
+        self.known.add(old)
+        self.address = address
+        self._last.clear()
+        self.searching = False
+        self.lookalikes = 0
+        self._heard_at = self.clock()
+        self._refilter()
+        if self.moved is not None:
+            self.moved(old, address)
 
     def _close(self):
         for path in self.adapters:
@@ -357,6 +517,11 @@ class BleWatch:
                     continue
             for path in list(self.adapters):
                 self.read(path)
+            if self._wants_search():
+                try:
+                    self.search()
+                except Exception:
+                    faults.note("Fox hunt looking for a new address")
             if self.clock() - checked >= BLE_CHECK:
                 checked = self.clock()
                 self._keep_discovering()
@@ -375,7 +540,18 @@ class BleWatch:
             return
         if self._last.get(path) != rssi:
             self._last[path] = rssi
+            self.last_rssi = rssi
+            self._heard_at = self.clock()
+            if self.searching:
+                self.searching = False
+                self.lookalikes = 0
+                self._refilter()
             self.add(rssi, self.label(path))
+
+    def _wants_search(self):
+        now = self.clock()
+        return self.follow and self.print is not None and now - self._heard_at >= ROTATE_AFTER and \
+            now - self._searched >= SEARCH_EVERY
 
     def _keep_discovering(self):
         """Start the scan again on an adapter that stopped it, as BlueZ does when an adapter resets."""
@@ -413,6 +589,7 @@ class FoxHunt:
         self.fleet = None
         self.ble = None
         self.notes = []
+        self.moves = 0
         self.lock = threading.Lock()
         self._stop = threading.Event()
         self._threads = []
@@ -453,6 +630,11 @@ class FoxHunt:
         live, level, place = self.tracker.heat()
         return level, place, live
 
+    def _moved(self, old, new):
+        """The hunted device now sends from a new address; the hunt follows it there."""
+        self.target["address"] = new
+        self.moves += 1
+
     def set_volume(self, volume):
         self.cfg["fox_volume"] = volume
         self.sound.set_volume(volume)
@@ -462,7 +644,8 @@ class FoxHunt:
             if self.wifi:
                 self._setup_wifi()
             else:
-                self.ble = self.ble_class(self.target["address"], self.tracker.add, clock=self.clock)
+                self.ble = self.ble_class(self.target["address"], self.tracker.add, clock=self.clock,
+                                          follow=self.target.get("address_type") in (1, 3), moved=self._moved)
                 self.ble.start()
             if self._stop.is_set():
                 return
@@ -486,8 +669,7 @@ class FoxHunt:
             adapters = self._band_adapters(self.adapters_of())
         except OSError:
             adapters = []
-        if helper_client.wanted(self.cfg):
-            self.client, self.helper_state, _ = self._connect()
+        self.client, self.helper_state, detail = self._connect()
         if self._stop.is_set():
             return
         if self.client is not None and self.target["frequency"]:
@@ -499,7 +681,7 @@ class FoxHunt:
             notes.append("No Wi-Fi adapter here covers %s GHz." % band if band else "No Wi-Fi adapter found.")
         elif self.monitor is None:
             if self.client is None:
-                notes.append("Turn on Deep scan in Settings to hear every beacon, about ten times a second.")
+                notes.append(helper_client.words(self.helper_state, detail))
             elif not self.target["frequency"]:
                 notes.append("Its channel is unknown, so no adapter can wait on it.")
             else:
@@ -570,7 +752,7 @@ class FoxHunt:
     def _refresh(self, adapters):
         """Every adapter that covers the device's band and is not the monitor scans for it."""
         busy = {self.monitor["interface"]} if self.monitor else set()
-        direct = self.client is not None and self.cfg.get("direct_scan") is True
+        direct = self.client is not None
         scanning = []
         for adapter in adapters:
             if adapter["interface"] in busy:
@@ -678,4 +860,9 @@ class FoxHunt:
         reading["elapsed"] = max(0.0, self.clock() - self.started) if self.running else 0.0
         reading["notes"] = list(self.notes)
         reading["monitor"] = self.monitor is not None
+        reading["hot_spot"] = hot_spot(reading["trail"])
+        reading["address"] = self.target["address"]
+        reading["moves"] = self.moves
+        reading["searching"] = bool(self.ble is not None and self.ble.searching)
+        reading["lookalikes"] = self.ble.lookalikes if self.ble is not None else 0
         return reading

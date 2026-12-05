@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.23
+
+- **The fox hunt keeps guiding up close.** **HOLY MOLY!** now has a close-range bar that fills from **STEPS AWAY** through **WITHIN REACH** to **RIGHT HERE**, almost touching the device, and the beeps keep closing in to nearly a steady tone, so the last few steps still read hotter or colder.
+- **It follows devices that change their address.** Phones, AirTags and many trackers change their Bluetooth address every few minutes. When the hunted device goes quiet, the hunt says **SEARCHING** and follows it to its new address by what it advertises.
+- **Fast Wi-Fi readings without touching Settings.** A Wi-Fi hunt puts a USB adapter on the device's channel by itself, about ten readings a second, whatever **Deep scan** is set to, and the other USB adapters scan only that channel.
+- **Heat trail map.** Press **M** in a hunt: with a GPS fix, the map shows where you walked in the color of the heat heard there, rings the hottest spot and leads a dotted line to it, with its distance and direction. See [Fox hunt](docs/guide/alerts.md#fox-hunt).
+
 ## 1.4.22
 
 - **Fox hunt.** In Recon, pick a device and press **H**, or open its details and press **OK**. Recon stops and every radio that can hear that device listens for it alone, and a new screen shows how close you are on a heat scale: **VERY COLD**, **COLD**, **WARM**, **WARMER**, **HOT**, **VERY HOT** and **HOLY MOLY!** Every level has its own look, from falling snow to flames and a flashing frame when you are right on top of it. A gauge, an arrow over the scale and the last 30 seconds of signal show the smaller steps, and the strongest signal so far is kept, with how far away and in which direction you heard it best when there is a GPS fix.

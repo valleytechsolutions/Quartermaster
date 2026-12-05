@@ -26,6 +26,8 @@ RETRY_SECONDS = 5.0
 # Per heat level, from very cold to holy moly: (seconds between beeps, pitch in Hz).
 CADENCE = ((1.5, 1000), (1.1, 1250), (0.8, 1500), (0.56, 1800), (0.36, 2150), (0.2, 2550), (0.085, 3000))
 HOLY_PITCHES = (3000, 3400)
+# Within HOLY MOLY! the beeps keep closing in, to nearly a steady tone and a step higher almost touching it.
+CLOSEST_GAP, CLOSEST_RISE = 0.04, 500
 FLOURISH = (2400, 2900, 3400, 3900)
 
 
@@ -38,6 +40,9 @@ def beep_plan(level, within=0.0):
         next_gap, next_pitch = CADENCE[level + 1]
         gap = gap * (next_gap / gap) ** (0.6 * within)
         pitch = pitch + (next_pitch - pitch) * 0.6 * within
+    else:
+        gap = gap * (CLOSEST_GAP / gap) ** within
+        pitch = pitch + CLOSEST_RISE * within
     return gap, pitch
 
 
@@ -81,7 +86,7 @@ class Score:
         if self.last_at is not None and now - self.last_at < gap:
             return []
         if self.level == len(CADENCE) - 1:
-            pitch = HOLY_PITCHES[self.beat % 2]
+            pitch = HOLY_PITCHES[self.beat % 2] + CLOSEST_RISE * max(0.0, min(1.0, self.within))
         self.beat += 1
         self.last_at = now if self.last_at is None or now - self.last_at > gap + CHUNK else self.last_at + gap
         return [(pitch, BEEP_SECONDS, 0.0)]

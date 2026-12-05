@@ -142,7 +142,7 @@ def test_the_score_is_silent_when_nothing_is_heard_and_plays_a_fanfare_at_holy_m
     assert score.due(2.2) == []
     beeps = [score.due(2.3 + i * 0.09) for i in range(1, 6)]
     pitches = [b[0][0] for b in beeps if b]
-    assert len(pitches) == 5 and set(pitches) == set(fox_sound.HOLY_PITCHES)
+    assert len(pitches) == 5 and set(pitches) == {p + 0.5 * fox_sound.CLOSEST_RISE for p in fox_sound.HOLY_PITCHES}
     assert all(a != b for a, b in zip(pitches, pitches[1:]))
     score.set(6, 0.5, False)
     assert score.due(5.0) == []
@@ -210,7 +210,7 @@ def test_one_aplay_plays_the_whole_hunt_and_is_closed_at_the_end(monkeypatch):
 def hunt_with(client=None, cfg=None, adapters=ADAPTERS, device=DEVICE):
     cfg = dict({"deep_scan": True} if cfg is None else cfg)
     made = foxhunt.FoxHunt(cfg, device, Gps(FIX), adapters=lambda: [dict(a) for a in adapters],
-                           connect=lambda: (client, "ready" if client else "off", ""), fleet=QuietFleet,
+                           connect=lambda: (client, "ready" if client else "missing", ""), fleet=QuietFleet,
                            sound=QuietFox())
     return made
 
@@ -247,7 +247,7 @@ def test_without_the_helper_every_adapter_on_the_band_scans_and_the_screen_says_
     hunt = hunt_with(None, cfg={})
     hunt.start()
     hunt._threads[0].join(5)
-    assert hunt.monitor is None and "Deep scan" in hunt.notes[0]
+    assert hunt.monitor is None and hunt.notes[0] == helper_client.WORDS["missing"]
     assert {a["interface"] for a in hunt.fleet.adapters} == {a["interface"] for a in ADAPTERS}
     hunt._networks([{"bssid": AP.lower(), "rssi": -66, "lag": 0.5}, {"bssid": "AA:BB:CC:00:00:01", "rssi": -30}],
                    {"interface": "wlan0", "label": "Built-in Wi-Fi"})
@@ -349,7 +349,7 @@ def test_h_in_recon_stops_it_and_hunts_the_device_and_esc_starts_recon_again(tmp
         text = screen_text(app, drawn)
         level = foxhunt.LEVELS[foxhunt.level_for(rssi, foxhunt.STEPS["wifi"])]
         assert level in text.split("\n")
-    assert "Right on top of it." in text and fox.tracker.snapshot()["level"] == foxhunt.HOLY
+    assert "STEPS AWAY" in text and fox.tracker.snapshot()["level"] == foxhunt.HOLY
     press(app, "V")
     assert app.cfg["fox_volume"] == "high" and fox.sound.volume == "high"
     press(app, "V", "V", "V")
@@ -392,7 +392,18 @@ def test_a_lost_random_address_says_it_may_have_changed(tmp_path, drawn):
     app.fox.hear(-70, 0.2, "Built-in Bluetooth", count=5)
     clock.advance(30)
     text = screen_text(app, drawn)
-    assert "SIGNAL LOST" in text and "address may have changed" in text
+    assert "SIGNAL LOST" in text and "If it changed address, the hunt looks for it." in text
+
+    class Looking:
+        searching, lookalikes = True, 3
+    app.fox.ble = Looking()
+    text = screen_text(app, drawn)
+    assert "SEARCHING" in text and "3 lookalikes. Waiting" in text
+    Looking.lookalikes = 0
+    assert "Listening for it under a new address." in screen_text(app, drawn)
+    app.fox._moved(TAG["address"], "E2:22:33:44:55:77")
+    screen_text(app, drawn)
+    assert app.fox.target["address"] == "E2:22:33:44:55:77" and "Still following" in app.toast_text
     press(app, "ESC")
 
 
@@ -436,3 +447,140 @@ def test_relayed_batches_without_the_device_are_passed_over_unread(monkeypatch):
     monkeypatch.setattr(helper_client, "split_batch", lambda body: pytest.fail("read a batch without the device"))
     body = struct.pack("<IIId", 1, 0, 2437, 0.0) + struct.pack("<H", 10) + bytes(10)
     hunt._frames(body)
+
+
+def test_holy_moly_keeps_its_own_scale_up_close_and_the_beeps_close_in():
+    steps, span = foxhunt.STEPS["wifi"], foxhunt.SPAN["wifi"]
+    assert foxhunt.within(-40, foxhunt.HOLY, steps, span) == 0.0
+    assert foxhunt.within(-27, foxhunt.HOLY, steps, span) == pytest.approx(0.5)
+    assert foxhunt.within(-10, foxhunt.HOLY, steps, span) == 1.0
+    assert fox_sound.beep_plan(6, 0.0) == (0.085, 3000)
+    gap, pitch = fox_sound.beep_plan(6, 1.0)
+    assert gap == pytest.approx(fox_sound.CLOSEST_GAP) and pitch == 3000 + fox_sound.CLOSEST_RISE
+    score = fox_sound.Score()
+    score.set(6, 1.0, True)
+    score.due(0.0)
+    assert score.due(1.0)[0][0] == fox_sound.HOLY_PITCHES[0] + fox_sound.CLOSEST_RISE
+
+
+def test_holy_moly_shows_how_close_on_its_bar(tmp_path, drawn):
+    app = make_app(tmp_path)
+    app.fox_factory = lambda cfg, device: Fox(cfg, device, app.gps)
+    press(app, "R", "SPACE")
+    recon_with_device(app)
+    press(app, "H")
+    app.fox.hear(-38, 0.2, count=25)
+    assert "STEPS AWAY" in screen_text(app, drawn)
+    app.fox.hear(-16, 0.2, count=40)
+    assert "RIGHT HERE" in screen_text(app, drawn)
+    press(app, "ESC")
+
+
+def advertised(address, rssi, makers=None, kind="random", name=None):
+    found = {"Address": address, "AddressType": kind, "RSSI": rssi,
+             "ManufacturerData": {0x004C: bytes([0x12, 0x19]) + bytes(25)} if makers is None else makers}
+    if name:
+        found["Name"] = name
+    return {"org.bluez.Device1": found}
+
+
+def test_what_a_device_advertises_knows_it_again_under_a_new_address():
+    tag = advertised("D1:22:33:44:55:66", -60)["org.bluez.Device1"]
+    same = advertised("E9:00:11:22:33:44", -61)["org.bluez.Device1"]
+    nearby = advertised("E9:00:11:22:33:45", -61, {0x004C: bytes([0x10, 0x05]) + bytes(5)})["org.bluez.Device1"]
+    assert foxhunt.fingerprint(tag) == foxhunt.fingerprint(same) != foxhunt.fingerprint(nearby)
+    assert foxhunt.fingerprint({"Address": "x", "RSSI": -50}) is None
+    assert foxhunt.pick_lookalike({"A": -70}, None) == "A"
+    assert foxhunt.pick_lookalike({"A": -70, "B": -50}, -68) == "A"
+    assert foxhunt.pick_lookalike({"A": -70, "B": -66}, -68) is None
+    assert foxhunt.pick_lookalike({"A": -90, "B": -40}, -68) is None
+    assert foxhunt.pick_lookalike({}, -68) is None
+
+
+def test_a_bluetooth_hunt_follows_the_device_to_its_new_address():
+    clock = Clock(100.0)
+    moved = []
+    watch = foxhunt.BleWatch("D1:22:33:44:55:66", lambda rssi, source: None, clock=clock, follow=True,
+                             moved=lambda old, new: moved.append((old, new)))
+    watch._learn({"/org/bluez/hci0/dev_D1": advertised("D1:22:33:44:55:66", -60),
+                  "/org/bluez/hci0/dev_E1": advertised("E1:00:00:00:00:01", -55)})
+    assert watch.print is not None and "E1:00:00:00:00:01" in watch.known
+    watch.last_rssi = -62
+    assert not watch._wants_search()
+    clock.advance(foxhunt.ROTATE_AFTER)
+    assert watch._wants_search()
+    air = {"/org/bluez/hci0/dev_E1": advertised("E1:00:00:00:00:01", -60),
+           "/org/bluez/hci0/dev_F1": advertised("F1:00:00:00:00:02", -63),
+           "/org/bluez/hci0/dev_F2": advertised("F2:00:00:00:00:03", -30, kind="public"),
+           "/org/bluez/hci0/dev_F3": advertised("F3:00:00:00:00:04", -63, {0x0006: bytes(8)})}
+    assert watch.search(air) is None and watch.searching
+    air["/org/bluez/hci0/dev_F1"] = advertised("F1:00:00:00:00:02", -61)
+    air["/org/bluez/hci0/dev_E1"] = advertised("E1:00:00:00:00:01", -58)
+    assert watch.search(air) == "F1:00:00:00:00:02"
+    assert watch.address == "F1:00:00:00:00:02" and not watch.searching and "D1:22:33:44:55:66" in watch.known
+    assert moved == [("D1:22:33:44:55:66", "F1:00:00:00:00:02")]
+    assert not watch._wants_search()
+
+
+def test_a_bluetooth_hunt_waits_while_lookalikes_are_not_clear():
+    watch = foxhunt.BleWatch("D1:22:33:44:55:66", lambda rssi, source: None, clock=Clock(0.0), follow=True)
+    watch._learn({"/a": advertised("D1:22:33:44:55:66", -60)})
+    watch.last_rssi = -62
+    air = {"/b": advertised("F1:00:00:00:00:02", -63), "/c": advertised("F1:00:00:00:00:03", -60)}
+    watch.search(air)
+    air = {"/b": advertised("F1:00:00:00:00:02", -64), "/c": advertised("F1:00:00:00:00:03", -61)}
+    assert watch.search(air) is None and watch.lookalikes == 2 and watch.address == "D1:22:33:44:55:66"
+
+
+def test_the_trail_keeps_the_strongest_signal_every_few_meters_and_finds_the_hottest_spot():
+    clock = Clock(10.0)
+    gps = Gps(FIX)
+    tracker = foxhunt.Tracker("wifi", clock=clock, gps=gps)
+    for i, rssi in enumerate((-80, -75, -70, -60, -50, -51, -62)):
+        gps.fix = dict(FIX, latitude=FIX["latitude"] + 0.0001 * i)
+        for _ in range(8):
+            clock.advance(0.1)
+            tracker.add(rssi, "monitor")
+        tracker.add(rssi + 1, "monitor")
+    trail = tracker.snapshot()["trail"]
+    assert len(trail) == 7 and trail[4][2] > trail[3][2]
+    spot = tracker.hot_spot()
+    assert spot[2] == max(point[2] for point in trail) and spot[3] >= 2
+    assert FIX["latitude"] + 0.0004 <= spot[0] <= FIX["latitude"] + 0.0006
+    tracker.reset_peak()
+    assert tracker.hot_spot() is None
+    assert foxhunt.hot_spot([]) is None
+
+
+def test_the_map_draws_the_trail_and_says_where_the_hottest_spot_is(tmp_path, drawn):
+    app = make_app(tmp_path)
+    app.fox_factory = lambda cfg, device: Fox(cfg, device, app.gps)
+    press(app, "R", "SPACE")
+    recon_with_device(app)
+    press(app, "H")
+    fix = app.gps.fix
+    app.gps.fix = dict(fix, valid=False)
+    press(app, "M")
+    assert isinstance(app.screen, fox_screen.FoxMap) and "Waiting for a GPS fix" in screen_text(app, drawn)
+    for i, rssi in enumerate((-80, -70, -55, -45, -60)):
+        app.gps.fix = dict(fix, latitude=fix["latitude"] + 0.0002 * i)
+        app.fox.hear(rssi, 0.2, count=10)
+    text = screen_text(app, drawn)
+    assert "HOTTEST SPOT" in text and "m S" in text and "Trail" in text
+    press(app, "R")
+    assert app.fox.tracker.hot_spot() is None
+    press(app, "ESC")
+    assert isinstance(app.screen, fox_screen.FoxHunt)
+    app.gps.fix = fix
+    press(app, "ESC")
+
+
+def test_a_wifi_hunt_asks_the_helper_without_deep_scan_and_scans_through_it():
+    client = FakeClient()
+    hunt = hunt_with(client, cfg={})
+    hunt.start()
+    hunt._threads[0].join(5)
+    assert hunt.monitor is not None and hunt.notes == []
+    assert all(a["helper"] is client for a in hunt.fleet.adapters if a.get("external"))
+    hunt.stop()
+    assert client.closed
