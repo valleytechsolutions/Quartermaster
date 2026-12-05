@@ -82,6 +82,7 @@ def free_radios():
     yield
     ownership.release("wardrive")
     ownership.release("recon")
+    ownership.release("foxhunt")
 
 
 @pytest.fixture(autouse=True)

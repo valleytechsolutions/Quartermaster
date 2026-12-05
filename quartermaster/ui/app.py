@@ -13,6 +13,7 @@ from quartermaster.alerts import drive_watch, tones
 from quartermaster.lora import mesh, sx1262
 from quartermaster.modes import engine
 from quartermaster.modes.engine import DEFAULT_ROOT, Wardrive
+from quartermaster.modes.foxhunt import FoxHunt
 from quartermaster.modes.recon_engine import AlertSound, Recon
 from quartermaster.nodes import flasher
 from quartermaster.nodes.biscuit import BiscuitLink
@@ -22,7 +23,7 @@ from quartermaster.online import accounts, updates_check, uploads
 from quartermaster.online.setup_server import SetupServer
 from quartermaster.online.stats import Stats, path_for
 from quartermaster.system import config, faults, hardware, power, powerguard, selfupdate
-from quartermaster.ui import icons, recon_screens, screens
+from quartermaster.ui import fox_screen, icons, recon_screens, screens
 from quartermaster.ui.gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE,
                                   TEXT, W, Canvas, clock, dim, font, set_theme)
 from quartermaster.ui.keys import navigation
@@ -241,7 +242,7 @@ class App:
     def __init__(self, display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=True, wardrive=None, recon=None,
                  uploader=None, hw=None, accounts_path=None, config_path=None, tester=uploads.test,
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
-                 viewer=None, intro=None, stats=None):
+                 viewer=None, intro=None, stats=None, fox=None):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
         self._restored = cfg.pop("config_restored", None)
         set_theme(cfg.get("theme"))
@@ -264,6 +265,8 @@ class App:
                                                                    player=self.player,
                                                                    display_profile=getattr(display, "profile", "cardputer")))
         self.recon = recon or Recon(cfg, gps, root=root, nodes=self.nodes, sound=AlertSound(self.player))
+        self.fox_factory = fox or (lambda c, device: FoxHunt(c, device, self.gps))
+        self.fox = None
         self.viewer_factory = viewer or (lambda: skyview.Viewer(
             root, gps, drive=lambda: self.drive if self.wardriving else None, diy=bool(self.square)))
         self.sky = None
@@ -324,6 +327,10 @@ class App:
     @property
     def recon_running(self):
         return self.recon.state == "running"
+
+    @property
+    def fox_running(self):
+        return self.fox is not None and self.fox.running
 
     def active_log(self):
         return self.drive.active_log() if self.drive is not None else None
@@ -397,6 +404,9 @@ class App:
         detail = "Finished logs keep uploading next time."
         if self.wardriving or self.recon_running:
             detail = self.ending("The scan stops and its log is saved.", "The scan stops.")
+        elif self.fox_running:
+            detail = "The fox hunt stops."
+
         self.confirm("Quit Quartermaster?", detail, "Quit", lambda: self.leave(said), danger=True)
 
     def leave(self, said=""):
@@ -971,6 +981,37 @@ class App:
             self.push(recon_screens.Recon())
         self.toast("Recon started", GREEN)
 
+    def start_fox(self, device):
+        """Stop Recon and hunt one device from its list with every radio that can hear it."""
+        if self.fox is not None:
+            return
+        hunt = self.fox_factory(self.cfg, device)
+        self.busy("Starting the fox hunt…")
+        self.recon.stop()
+        self.player.hush()
+        try:
+            hunt.start()
+        except RuntimeError as exc:
+            self.start_recon()
+            return self.toast(str(exc) or "The fox hunt could not start", RED, 5)
+        self.fox = hunt
+        self.push(fox_screen.FoxHunt(hunt.target))
+
+    def end_fox(self, resume=False):
+        """Stop the hunt. Going back from it starts Recon again, so the list fills up as before."""
+        hunt, self.fox = self.fox, None
+        if hunt is None:
+            return
+        self.busy("Stopping the fox hunt…")
+        hunt.stop()
+        self.dirty = True
+        if resume and self.running:
+            self.call_soon(self._resume_recon)
+
+    def _resume_recon(self):
+        if not self.recon_running and not self.wardriving and self.fox is None:
+            self.start_recon()
+
     def stop_recon(self):
         if self.recon_running:
             self.busy("Stopping Recon…")
@@ -1268,6 +1309,7 @@ class App:
         drive = self.drive if self.wardriving else None
         self.stop_wardrive()
         self.stop_recon()
+        self.end_fox()
         saved = drive is not None and drive.log_path is not None and not drive.failed
         self._closing = time.monotonic() + CLOSING_SECONDS
         self.toast("Battery almost empty. %s" % ("Wardrive saved. Closing now." if saved else "Closing now."), RED,
@@ -1358,7 +1400,8 @@ class App:
         version = self.update_watch.ready()
         if version is None or self.restart_for is not None:
             return
-        if self.wardriving or self.recon_running or self.flashing() or self.biscuit.running or self.jcmk.running:
+        if self.wardriving or self.recon_running or self.fox_running or self.flashing() or self.biscuit.running or \
+                self.jcmk.running:
             if not self._restart_told:
                 self._restart_told = True
                 self.toast("Quartermaster %s is installed. It starts when you stop." % version, GOLD, 8)
@@ -1386,6 +1429,7 @@ class App:
             self.drive.stop()
         if self.recon_running:
             self.recon.stop()
+        self.end_fox()
         while self.stack:
             self.stack.pop().closed(self)
         if self.flashing():

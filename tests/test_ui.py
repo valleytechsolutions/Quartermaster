@@ -881,7 +881,7 @@ def test_recon_lists_devices_and_never_overlaps_a_wardrive(tmp_path, drawn, monk
     assert "Coffee Shop" in screen_text(app, drawn)
     press(app, "A", "S", "ENTER")
     assert isinstance(app.screen, recon_screens.ReconDetail) and "Axon body camera" in screen_text(app, drawn)
-    press(app, "ENTER")
+    press(app, "T")
     assert isinstance(app.screen, recon_screens.Finder) and "-48" in screen_text(app, drawn)
     press(app, "R", "ESC", "ESC", "ESC")
     assert isinstance(app.screen, screens.Home) and "1 flagged" in screen_text(app, drawn)

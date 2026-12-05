@@ -122,6 +122,8 @@ SECTIONS = [
         ("recon_sound", "Alert sound", ON_OFF, "Recon uses the Flock, Axon and adult device tones from Drive Alerts. "
          "Other alerts beep."),
         ("recon_categories", "Watch list", None, "Kinds of devices Recon looks for."),
+        ("fox_volume", "Fox hunt sound", [("medium", "Medium"), ("high", "Loud"), ("low", "Quiet"), ("off", "Off")],
+         "How loud a fox hunt beeps. Faster and higher as you get closer."),
     ]),
     ("SCREEN", [
         ("theme", "Theme", [("dark", "Dark"), ("light", "Light"), ("bwm", "BWM"), ("wdgwars", "WDGWars")],

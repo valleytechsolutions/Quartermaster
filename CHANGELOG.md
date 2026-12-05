@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.22
+
+- **Fox hunt.** In Recon, pick a device and press **H**, or open its details and press **OK**. Recon stops and every radio that can hear that device listens for it alone, and a new screen shows how close you are on a heat scale: **VERY COLD**, **COLD**, **WARM**, **WARMER**, **HOT**, **VERY HOT** and **HOLY MOLY!** Every level has its own look, from falling snow to flames and a flashing frame when you are right on top of it. A gauge, an arrow over the scale and the last 30 seconds of signal show the smaller steps, and the strongest signal so far is kept, with how far away and in which direction you heard it best when there is a GPS fix.
+- **It beeps like a fox hunt should.** The speaker beeps faster and higher as you get closer, each level with its own rate and pitch and a glide between them, and a short fanfare at **HOLY MOLY!** **V** changes the sound between Medium, Loud, Quiet and Off, and **Settings > Fox hunt sound** keeps it. The beeps follow ChimeraBLE by Matthew Kukanich and the Fox Hunt of POOM.
+- **Every radio helps.** For a Wi-Fi device, a USB adapter such as an AC1200 goes into monitor mode on the device's own channel and hears every beacon, about ten a second, when Deep scan, Direct scans or Radio tuning is on. The other adapters, the built-in Wi-Fi included, scan for it too. For a Bluetooth device, the built-in Bluetooth and any USB Bluetooth adapter listen together. The radio that hears it most often steers the meter, and another takes over if it goes quiet. **D** lists them. **Esc** ends the hunt and starts Recon again. See [Fox hunt](docs/guide/alerts.md#fox-hunt).
+- In a device's details, **T** still opens the signal finder, which works while Recon keeps running. On a DIY Pi, Recon works as before; the fox hunt comes to the square screens in a later version.
+
 ## 1.4.21
 
 - **Plug in and pull out during a wardrive.** Pull the Cap LoRa-1262 off during a wardrive and Quartermaster notices within about 2 seconds, pauses LoRa and says "LoRa cap removed. LoRa paused." Put it back and LoRa listens again within about 5 seconds. Pulling out the RTL-SDR stick pauses aircraft at once, and plugging it back in starts them again within about 5 seconds instead of 30. A short notice also says when a USB Wi-Fi adapter or the GPS is plugged in or pulled out. The wardrive keeps everything heard before. See [Plugging in and pulling out during a wardrive](docs/guide/wardrive.md#plugging-in-and-pulling-out-during-a-wardrive).
