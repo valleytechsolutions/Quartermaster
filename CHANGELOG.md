@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.21
+
+- **Plug in and pull out during a wardrive.** Pull the Cap LoRa-1262 off during a wardrive and Quartermaster notices within about 2 seconds, pauses LoRa and says "LoRa cap removed. LoRa paused." Put it back and LoRa listens again within about 5 seconds. Pulling out the RTL-SDR stick pauses aircraft at once, and plugging it back in starts them again within about 5 seconds instead of 30. A short notice also says when a USB Wi-Fi adapter or the GPS is plugged in or pulled out. The wardrive keeps everything heard before. See [Plugging in and pulling out during a wardrive](docs/guide/wardrive.md#plugging-in-and-pulling-out-during-a-wardrive).
+
 ## 1.4.20
 
 - **The LoRa cap is found when you fit it later.** With **Settings > LoRa mesh** on **Auto**, a Cap LoRa-1262 fitted while Quartermaster runs is found within about 10 seconds, also during a wardrive, and a toast says "LoRa cap found". The wardrive then logs mesh nodes, whichever GPS gives the position, such as a USB GPS. Before, the cap was looked for only once, when Quartermaster opened. See [LoRa mesh](docs/guide/aircraft-and-lora.md#lora-mesh-meshtastic-and-meshcore).

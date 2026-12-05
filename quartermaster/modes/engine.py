@@ -516,7 +516,12 @@ class Wardrive:
                                   max_hdop=self.cfg.get("gps_max_hdop") or None,
                                   epoch=lambda fix: gps_epoch(fix, self.clock()), gate=self._counting)
         self.mesh.lorawan_sink = self._lorawan_heard
+        self.mesh.presence = self._cap_presence
         self.mesh.start(gps_epoch(self.gps.snapshot(), self.clock()))
+
+    def _cap_presence(self, present):
+        """The listener noticed the cap pulled off or put back, so the rest of the app knows it too."""
+        self.cap.state = sx1262.FOUND if present else sx1262.ABSENT
 
     def _follow_mesh(self):
         """A cap found after the wardrive started, because the look took a moment or it was plugged in later,

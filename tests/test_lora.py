@@ -856,22 +856,70 @@ def test_on_without_a_cap_says_why_and_tries_again(tmp_path):
     assert wardrive.mesh_path is None
 
 
-def test_a_cap_that_stops_answering_mid_drive_says_it_tries_again_not_plug_it_in(tmp_path):
-    radio = FakeRadio()
-    listener = mesh.Listener(tmp_path, Gps(FIX), lambda: radio, US, clock=lambda: NOW, retry=0.05)
+def test_a_cap_pulled_off_mid_drive_is_noticed_and_listened_to_again_once_it_is_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(mesh, "REPLUG_SECONDS", 0.05)
+    monkeypatch.setattr(mesh, "ALIVE_SECONDS", 0.0)
+    radio, told = FakeRadio(), []
+    listener = mesh.Listener(tmp_path, Gps(FIX), lambda: radio, US, clock=lambda: NOW)
+    listener.presence = told.append
     listener.start(NOW)
     try:
         wait_for(lambda: listener.state == mesh.LISTENING)
-        radio.error = sx1262.ABSENT
-        wait_for(lambda: listener.state == mesh.FAILED)
-        assert listener.status()["detail"] == mesh.WORDS[mesh.FAILED] and listener.status()["reason"] == ""
+        radio.alive_error = sx1262.ABSENT
+        wait_for(lambda: listener.state == mesh.REMOVED)
+        assert listener.status()["detail"] == mesh.WORDS[mesh.REMOVED] and listener.status()["reason"] == ""
+        radio.alive_error, radio.error = None, sx1262.ABSENT
         time.sleep(0.2)
-        assert listener.status()["detail"] == mesh.WORDS[mesh.FAILED]
+        assert listener.state == mesh.REMOVED and told == [False]
         radio.error = None
         wait_for(lambda: listener.state == mesh.LISTENING)
-        assert len(radio.opened) == 2
+        assert told == [False, True] and len(radio.opened) >= 2 and radio.closed >= 1
     finally:
         listener.stop()
+
+
+def test_a_radio_that_never_answered_still_says_why_and_tries_again_later(tmp_path):
+    radio = FakeRadio(error=sx1262.BUSY_ELSEWHERE)
+    listener = mesh.Listener(tmp_path, Gps(FIX), lambda: radio, US, clock=lambda: NOW, retry=0.05)
+    listener.start(NOW)
+    try:
+        wait_for(lambda: listener.state == mesh.FAILED)
+        assert listener.status()["reason"] == sx1262.BUSY_ELSEWHERE
+        radio.error = None
+        wait_for(lambda: listener.state == mesh.LISTENING)
+    finally:
+        listener.stop()
+
+
+def test_a_cap_pulled_off_mid_wardrive_is_known_to_the_app_and_comes_back(tmp_path, monkeypatch):
+    monkeypatch.setattr(mesh, "REPLUG_SECONDS", 0.05)
+    monkeypatch.setattr(mesh, "ALIVE_SECONDS", 0.0)
+    cap = FakeCap()
+    wardrive = drive(tmp_path, cap)
+    wardrive.start()
+    try:
+        wait_for(lambda: wardrive.status()["lora"]["state"] == mesh.LISTENING)
+        cap.the_radio.alive_error = sx1262.ABSENT
+        wait_for(lambda: cap.state == sx1262.ABSENT)
+        assert wardrive.status()["lora"]["state"] == mesh.REMOVED
+        cap.the_radio.alive_error = None
+        wait_for(lambda: cap.state == sx1262.FOUND)
+        assert wardrive.status()["lora"]["state"] == mesh.LISTENING and cap.looked_again == 0
+    finally:
+        wardrive.stop()
+
+
+def test_the_radio_says_it_is_gone_when_the_cap_stops_answering(monkeypatch, tmp_path):
+    chip = Chip(monkeypatch, tmp_path)
+    radio = chip.radio().open(US[0])
+    try:
+        assert radio.alive() is True
+        chip.transfer = lambda data: [0] * len(data)
+        with pytest.raises(sx1262.RadioError) as raised:
+            radio.alive()
+        assert str(raised.value) == sx1262.ABSENT
+    finally:
+        radio.close()
 
 
 @needs_crypto

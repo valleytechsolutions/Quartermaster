@@ -1217,6 +1217,13 @@ class FakeRadio:
     def __init__(self, error=None):
         self.packets, self.opened, self.tuned, self.closed, self.error = [], [], [], 0, error
         self.profile = None
+        self.alive_error = None
+
+    def alive(self):
+        from quartermaster.lora import sx1262
+        if self.alive_error:
+            raise sx1262.RadioError(self.alive_error)
+        return True
 
     def open(self, profile=None):
         from quartermaster.lora import sx1262

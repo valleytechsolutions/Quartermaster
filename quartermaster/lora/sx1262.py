@@ -329,6 +329,14 @@ class CapRadio:
         self._command(0x02, b"\xff\xff")
         self._command(0x82, b"\xff\xff\xff")
 
+    def alive(self):
+        """Whether the radio still answers as an SX1262 in LoRa mode. A cap pulled off says nothing sensible."""
+        if self._resources is None:
+            raise RadioError("closed")
+        if self._command(0x11, read=1) != b"\x01":
+            raise RadioError(ABSENT)
+        return True
+
     def receive(self, timeout=0.25, wait=None):
         """One packet as (bytes, rssi dBm, snr dB, crc ok), or None when none came in time. wait() returning True
         ends the wait at once."""

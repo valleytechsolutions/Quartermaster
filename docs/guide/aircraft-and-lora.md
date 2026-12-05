@@ -37,6 +37,7 @@ What the Hardware screen says about the stick:
 | In use by another program | Close the other program that uses the stick. |
 | rtl-sdr is missing. Reinstall Quartermaster | Reinstall with `apt` (see [Install](install.md)). |
 | It stopped. Trying again soon. | It restarts by itself. |
+| Removed. Listens again once it is back. | The cap was pulled off during a wardrive. Put it back and LoRa listens again within about 5 seconds. |
 
 ## Aircraft viewer
 
