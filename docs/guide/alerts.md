@@ -5,7 +5,7 @@
 Quartermaster can warn you about cameras, trackers and other gear it hears. There are two ways:
 
 - **Drive Alerts** run during a normal wardrive, from what the wardrive already hears. They use no radio of their own and never change your logs. The one exception is LoRaWAN: when **LoRaWAN networks** is on, the Cap LoRa-1262 adds a 30-second LoRaWAN turn to its listening, which leaves a little less time for Meshtastic and MeshCore.
-- **Recon** is a separate mode (**R** on the menu) that only looks for such devices, with a list and a signal finder. Recon and a wardrive never run together.
+- **Recon** is a separate mode (**R** on the menu) that only looks for such devices, with a list and a fox hunt to find a device. Recon and a wardrive never run together.
 
 A match is broadcast evidence. It is not proof that a device is recording, who owns it, or what it is for. Many products share radio parts, so weak hints are common.
 
@@ -133,7 +133,8 @@ Press **R** on the menu. The first screen shows your radios, how many kinds it w
 | **A** | Show only flagged devices, or all devices heard |
 | **S** | Sort by threat, signal or most recent |
 | **OK** | Details of a device |
-| **OK** again (in details) | The signal finder: a big meter to walk toward the device. **R** resets the peak |
+| **H**, or **OK** again in details | [Fox hunt](#fox-hunt) the device. Recon stops while you hunt |
+| **T** (in details) | The signal finder: a big meter to walk toward the device while Recon keeps running. **R** resets the peak |
 | **Esc** | Back to the menu. Recon keeps running |
 
 Each match is graded as a **Weak indicator**, **Medium evidence** or **Strong signature**, and the details show what matched. A device heard at several places you have been, over ten minutes or more, is marked **FOLLOWING**.
@@ -143,6 +144,48 @@ For **Axon body cams** and **Flock cameras**, read the evidence in the details s
 On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the Flock, body-camera and adult device tones and mutes selected in **Alert me about**. Other categories use the Recon beep. **Settings > Alert sound** turns Recon audio on or off.
 
 Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
+
+### Fox hunt
+
+Pick a device in Recon and press **H**, or open its details and press **OK**. Recon stops, so that every radio can listen for that one device, and the fox hunt screen opens. Walk, and watch the heat.
+
+- **The heat scale** across the screen goes **VERY COLD**, **COLD**, **WARM**, **WARMER**, **HOT**, **VERY HOT** and **HOLY MOLY!** The big word says where you are, the gauge and the small arrow over the scale show how far through that level, and every level has its own look: snow when it is very cold, a sun when it is warm, heat haze when it is hot, flames when it is very hot, and a flashing frame when you are right on top of it.
+- **The beeps** come faster and higher as you get closer, from one slow beep every second and a half to a fast buzz, and a short fanfare plays when you reach **HOLY MOLY!** No sound means the device is not being heard. **V** goes through Medium, Loud, Quiet and Off; **Settings > Fox hunt sound** keeps the choice.
+- **Up close**, **HOLY MOLY!** gets a bar of its own that keeps filling from **STEPS AWAY** through **WITHIN REACH** to **RIGHT HERE**, almost touching the device, and the beeps keep closing in to nearly a steady tone. So the last few steps still tell you hotter or colder.
+- **The numbers**: the smoothed signal in dBm, whether it is getting **WARMER** or **COLDER**, and the strongest signal so far. With a GPS fix, the peak line also says how far away and in which direction the hottest spot is. **R** resets the peak and the trail.
+- **The map**: press **M**. With a GPS fix, every few meters you walk is drawn, north up, in the color of the heat heard there. A ring marks the hottest spot, the middle of everywhere the signal came within 3 dB of its strongest, and a dotted line leads from you to it. The side says how far and in which direction it is. Walk a loop around the area and the map shows which side is hot.
+- **The last 30 seconds** are drawn along the bottom, in the color of each level, with the radio that steers the meter and how many readings a second it gets.
+- **D** lists the radios that listen and how often each hears the device. **Esc** ends the hunt and starts Recon again.
+
+| Every heat level |
+| --- |
+| <img src="../screens/fox-hunt-0.png" width="320" alt="Fox hunt at VERY COLD, with snow falling"> |
+| <img src="../screens/fox-hunt-1.png" width="320" alt="Fox hunt at COLD, with a few snowflakes"> |
+| <img src="../screens/fox-hunt-2.png" width="320" alt="Fox hunt at WARM, with a small sun"> |
+| <img src="../screens/fox-hunt-3.png" width="320" alt="Fox hunt at WARMER, with a bigger sun"> |
+| <img src="../screens/fox-hunt-4.png" width="320" alt="Fox hunt at HOT, with heat haze around the gauge"> |
+| <img src="../screens/fox-hunt-5.png" width="320" alt="Fox hunt at VERY HOT, with flames and a pulsing frame"> |
+| <img src="../screens/fox-hunt-6.png" width="320" alt="Fox hunt at HOLY MOLY!, with flames, a starburst and a flashing frame"> |
+| <img src="../screens/fox-hunt-close.png" width="320" alt="Fox hunt at HOLY MOLY! almost touching the device, its close-range bar saying RIGHT HERE"> |
+| <img src="../screens/fox-hunt-map.png" width="320" alt="The fox hunt map, a trail turning from blue to white with the hottest spot ringed"> |
+| <img src="../screens/fox-hunt-lost.png" width="320" alt="Fox hunt with SIGNAL LOST, not heard for 39 seconds"> |
+
+Which radios listen:
+
+- **A Wi-Fi device** is heard best by a USB adapter in monitor mode that waits on the device's own channel and hears every beacon it sends, about ten a second. The hunt sets this up by itself, whatever **Deep scan** is set to, and puts the adapter back when it ends. Every other adapter that covers the device's band scans for it too, the built-in Wi-Fi included, and the USB adapters scan only the device's channel, several times a second. If the radio helper is missing, the adapters scan as usual, every few seconds, and the screen says why.
+- **A Bluetooth device** is heard by the built-in Bluetooth and by any USB Bluetooth adapter at once, read ten times a second.
+- The radio that hears the device most often steers the meter, because two radios of different strength would make it jump. If it goes quiet, the next one takes over. An adapter plugged in or pulled out during a hunt joins or leaves it within a few seconds.
+
+Good to know:
+
+- Readings are smoothed, so the meter moves about a second after you do. Turn slowly, and stop for a moment when it changes.
+- Your body blocks the signal. If it gets colder when you turn around, the device is behind you.
+- Wi-Fi devices send louder than Bluetooth ones, so their levels sit higher: **HOLY MOLY!** starts at -40 dBm for Wi-Fi and -48 dBm for Bluetooth. A Bluetooth beacon that says how loud it is at one meter moves its levels to match.
+- Phones, AirTags and many trackers change their Bluetooth address every 15 minutes or so. When such a device goes quiet for 6 seconds, the screen says **SEARCHING** and the hunt listens for a new address that advertises just as the device did. When it finds one, it follows it and says "It changed its address. Still following it." If several lookalikes are around, such as a few iPhones, it waits for the one whose signal matches the last reading. If that never comes clear, go back to Recon and pick the device again.
+- **SIGNAL LOST** means it has not been heard for a few seconds. Keep moving; the hunt picks it up again when it is heard.
+- The fox hunt only listens. Nothing is sent to the device.
+- On a DIY Pi, **OK** twice in Recon still opens the signal finder. The fox hunt comes to the square screens in a later version.
+
 
 ## How Flock cameras are found
 

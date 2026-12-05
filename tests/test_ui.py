@@ -881,7 +881,7 @@ def test_recon_lists_devices_and_never_overlaps_a_wardrive(tmp_path, drawn, monk
     assert "Coffee Shop" in screen_text(app, drawn)
     press(app, "A", "S", "ENTER")
     assert isinstance(app.screen, recon_screens.ReconDetail) and "Axon body camera" in screen_text(app, drawn)
-    press(app, "ENTER")
+    press(app, "T")
     assert isinstance(app.screen, recon_screens.Finder) and "-48" in screen_text(app, drawn)
     press(app, "R", "ESC", "ESC", "ESC")
     assert isinstance(app.screen, screens.Home) and "1 flagged" in screen_text(app, drawn)
@@ -2893,6 +2893,68 @@ def test_the_lora_setting_starts_on_auto_and_looks_for_the_cap_again_when_turned
     press(app, "LEFT")
     assert app.cfg["lora"] is True and config.load(tmp_path / "config.json")["lora"] is True
     assert app.cap.started == [True] and app.cap.state == sx1262.CHECKING
+
+
+def test_a_lora_cap_plugged_in_later_is_looked_for_and_announced(tmp_path, drawn):
+    from quartermaster.lora import sx1262
+    from tests.fakes import FakeCap
+    app = mesh_app(tmp_path, cap=FakeCap(sx1262.ABSENT))
+    app.watch_cap()
+    assert app.cap.looked_again == 1 and app.toast_text == ""
+    app.cap.state = sx1262.FOUND
+    app.watch_cap()
+    assert app.cap.looked_again == 1 and app.toast_text.startswith("LoRa cap found") and app.toast_color == gfx.GREEN
+    words = "LoRa cap found. Mesh nodes are logged on a wardrive."
+    assert gfx.Canvas().text_width(words, gfx.font("bold", 10)) <= gfx.W - 40
+    for mode in (True, False):
+        quiet = mesh_app(tmp_path / str(mode), cap=FakeCap(sx1262.ABSENT), lora=mode)
+        quiet.watch_cap()
+        assert quiet.cap.looked_again == 0
+
+
+def test_what_is_plugged_in_or_pulled_out_during_a_wardrive_is_said(tmp_path, drawn):
+    from quartermaster.lora import sx1262
+    app = mesh_app(tmp_path)
+    app.hw.adapters, app.hw.sdr = [], []
+    app.gps.source = "none"
+
+    def look():
+        app._plugs_at = None
+        app.watch_plugs()
+        return app.toast_text
+    look()
+    app.hw.adapters = [{"interface": "wlan1", "chipset": "MT7921AU", "external": True}]
+    assert look() == ""
+    press(app, "W")
+    assert app.wardriving
+    app.toast_text = ""
+    app.hw.adapters = []
+    assert look() == "MT7921AU adapter removed." and app.toast_color == gfx.AMBER
+    app.hw.adapters = [{"interface": "wlan1", "chipset": "MT7921AU", "external": True}]
+    assert look() == "MT7921AU adapter plugged in." and app.toast_color == gfx.GREEN
+    app.cap.state = sx1262.ABSENT
+    assert look() == "LoRa cap removed. LoRa paused."
+    app.cap.state = sx1262.FOUND
+    assert look() == "LoRa cap found. Mesh nodes are logged."
+    app.hw.sdr = [{"usb_id": "0bda:2838", "label": "RTL2838", "port": "1-1.3"}]
+    assert look() == "RTL-SDR stick plugged in."
+    app.hw.sdr = []
+    assert look() == "RTL-SDR stick removed. Aircraft paused."
+    app.gps.source = "LC29H (/dev/ttyUSB0)"
+    assert look() == "GPS found."
+    app.gps.source = "none"
+    assert look() == "GPS lost. Rows wait for a fix."
+    app.hw.adapters, app.cap.state = [], sx1262.ABSENT
+    assert look() == "2 devices changed. See Hardware."
+    app.hw.adapters = [{"interface": "wlan2", "chipset": "", "external": True}]
+    assert look() == "Wi-Fi adapter plugged in."
+    app.toast_text = ""
+    assert look() == ""
+    for words in ("LoRa cap removed. LoRa paused.", "LoRa cap found. Mesh nodes are logged.",
+                  "RTL-SDR stick removed. Aircraft paused.", "GPS lost. Rows wait for a fix.",
+                  "2 devices changed. See Hardware."):
+        assert gfx.Canvas().text_width(words, gfx.font("bold", 10)) <= gfx.W - 40, words
+    press(app, "ENTER", "ENTER")
 
 
 def test_every_setting_help_fits_in_its_two_lines():

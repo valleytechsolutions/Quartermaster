@@ -46,7 +46,7 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 Quartermaster comes in two versions, made from the same code. The CardputerZero version runs on the M5Stack CardputerZero. The DIY version runs on a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. The two versions are installed in different ways, so find the column for your device and follow only that one.
 
-The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.19. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
+The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.4.23. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
 <table>
   <tr>
@@ -83,13 +83,13 @@ The two versions have their own releases, so their version numbers can differ. T
   <tr><th colspan="3">What to download</th></tr>
   <tr>
     <td>Nothing with the AppStore. The one command fetches <code>quartermaster.deb</code> by itself.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.19-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.19-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.23-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.4.23-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
   </tr>
   <tr><th colspan="3">Where it comes from</th></tr>
   <tr>
     <td>The AppStore, or <a href="https://github.com/valleytechsolutions/Quartermaster/releases/latest">the GitHub release with the <b>Latest</b> badge</a>. Its tag starts with <code>v</code>. The package is <code>quartermaster</code>.</td>
-    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.19">Raspberry Pi release pi-v1.4.19</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
+    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.23">Raspberry Pi release pi-v1.4.23</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
   </tr>
   <tr><th colspan="3">How to update</th></tr>
   <tr>
@@ -177,17 +177,17 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. It only asks the AppStore and GitHub, and never downloads anything.
 
-The AppStore and the one command can give you an older version than 1.4.19. Then some things on this page are not on your Cardputer yet, such as the **Stats** tile, the themes, the **Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have.
+The AppStore and the one command can give you an older version than 1.4.23. Then some things on this page are not on your Cardputer yet, such as the **Stats** tile, the themes, the **Node** tile, **Power guard**, **Stop, don't save** and the aircraft viewer. The **About** screen shows which version you have.
 
 ### On a DIY Raspberry Pi
 
-The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.4.19 for the Pi is in the release called [Quartermaster 1.4.19 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.19). A new Pi release is marked **Pre-release** until it has been tested.
+The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.4.23 for the Pi is in the release called [Quartermaster 1.4.23 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.4.23). A new Pi release is marked **Pre-release** until it has been tested.
 
 It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. The easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
 
 1. Install the newest [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer.
-2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.4.19/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
-3. Choose your Pi model, then **Quartermaster 1.4.19**, then the image for your HAT: **Quartermaster 1.4.19 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.4.19 for the Waveshare 1.3inch LCD HAT (240×240)**.
+2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.4.23/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
+3. Choose your Pi model, then **Quartermaster 1.4.23**, then the image for your HAT: **Quartermaster 1.4.23 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.4.23 for the Waveshare 1.3inch LCD HAT (240×240)**.
 4. Choose your microSD card, 8 GB or more. Go through Imager's set-up pages. Give it your Wi-Fi network, and choose your capital city on **Localisation**. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network. Then write the card.
 5. With the Pi off, put the HAT on the 40-pin header and plug in the GPS. On a Zero, plug the GPS into the port marked **USB** and the power into **PWR IN**.
 6. Put the card in the Pi and switch it on. The first start takes a few minutes, and the Pi may restart once. Then the Quartermaster menu shows on the HAT.
@@ -200,8 +200,8 @@ The [DIY guide](docs/diy.md#easiest-way-flash-a-ready-image) has every step in m
 
 | Your HAT | Its image file |
 | --- | --- |
-| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.4.19-waveshare-1.44inch-lcd-hat.img.xz` |
-| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.4.19-waveshare-1.3inch-lcd-hat.img.xz` |
+| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.4.23-waveshare-1.44inch-lcd-hat.img.xz` |
+| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.4.23-waveshare-1.3inch-lcd-hat.img.xz` |
 
 A card written from one of these files has no Wi-Fi network and no Wi-Fi country, because Imager shows no set-up pages for a file you choose yourself. **Flashing an image file yourself** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows how to add them.
 
@@ -243,7 +243,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 **And more**
 
 - **Drive Alerts.** While you wardrive, a banner and a tone warn you about Flock cameras, Axon body cams, Meta glasses and any other kind you pick, from what the wardrive already hears. Each kind can have its own tone, out of 17, such as a siren for body cameras and a crow caw for Flock cameras. See [Drive Alerts](#drive-alerts).
-- **Recon.** A separate mode that watches for ALPR and Flock cameras, body cameras, doorbell and security cameras, Meta glasses, trackers such as AirTag, Samsung SmartTag, Google Find Hub tags and Tile, Remote ID drones and more. It grades the evidence, warns you, tells you if a device seems to follow you, and has a signal finder to walk it down.
+- **Recon.** A separate mode that watches for ALPR and Flock cameras, body cameras, doorbell and security cameras, Meta glasses, trackers such as AirTag, Samsung SmartTag, Google Find Hub tags and Tile, Remote ID drones and more. It grades the evidence, warns you, tells you if a device seems to follow you, and has a fox hunt to walk it down: pick a device and every radio listens for it alone, with a heat scale from Very cold to Holy moly! and beeps that come faster as you close in.
 - **One job at a time.** Recon and a wardrive never run together, so every radio does one job well. Drive Alerts use no radio of their own.
 - **Four themes.** Dark, the classic black and gold, and Light, BWM and WDGWars. See [Themes](#themes).
 - **The battery in view.** The level is at the top of every screen, with a notice at 20 % and at 10 %. At 5 % a running wardrive is saved in full and keeps recording. When the battery is almost empty, a running wardrive is saved and Quartermaster closes, so the Cardputer can switch off safely. A DIY Pi has no battery of its own, so it does this only when its power supply reports a battery.
@@ -349,6 +349,16 @@ If the fix is lost later in the drive, logging pauses and the screen says so, bu
     <td align="center">Recon</td>
     <td align="center">Device details</td>
     <td align="center">Signal finder</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screens/fox-hunt-0.png" width="270" alt="Fox hunt of a Flock camera at VERY COLD, with snow falling behind the words"></td>
+    <td><img src="docs/screens/fox-hunt-3.png" width="270" alt="Fox hunt at WARMER, with a sun, the gauge at 47 percent and the heat scale lit up to WARMER"></td>
+    <td><img src="docs/screens/fox-hunt-6.png" width="270" alt="Fox hunt at HOLY MOLY!, with flames, a flashing frame and the whole heat scale lit"></td>
+  </tr>
+  <tr>
+    <td align="center">Fox hunt: very cold</td>
+    <td align="center">Warmer</td>
+    <td align="center">Holy moly!</td>
   </tr>
   <tr>
     <td><img src="docs/screens/node-menu.png" width="270" alt="The Node menu: My nodes, Flash a node, Biscuit node and JCMK node"></td>
@@ -918,6 +928,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Alert from | Weak hints, Medium evidence, Strong only | Medium evidence |
 | | Alert sound | On, Off | On |
 | | Watch list | The kinds of device Recon looks for. Deauth floods, evil twin APs, LoRaWAN networks and My alerts are Wardrive only | All but proximity beacons, smart speakers and adult devices |
+| | Fox hunt sound | Medium, Loud, Quiet, Off. **V** changes it during a fox hunt | Medium |
 | Screen | Theme | Dark, Light, BWM, WDGWars. See [Themes](#themes) | Dark |
 | | Live list shows | Wi-Fi + BLE, Wi-Fi, Bluetooth | Wi-Fi + BLE |
 | | Start wardrive on launch | No, Yes | No |
@@ -973,7 +984,7 @@ On a very long drive, Quartermaster keeps at most 25,000 devices in memory, or 3
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.4.19,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.4.23,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
@@ -990,7 +1001,7 @@ To copy logs off the Cardputer, open the phone setup page and tap a log, or use 
 
 Recon works on both versions. On a DIY Pi it shows the CardputerZero layout, and its keys are in the **K3** list.
 
-Recon listens on every radio for devices that look like surveillance or tracking equipment. Each match is graded as a weak hint, medium evidence or a strong signature, and the details screen shows exactly what was matched. Press **OK** on a device and **OK** again to open the signal finder, then walk toward the stronger signal.
+Recon listens on every radio for devices that look like surveillance or tracking equipment. Each match is graded as a weak hint, medium evidence or a strong signature, and the details screen shows exactly what was matched. Press **H** on a device, or **OK** and **OK** again, to fox hunt it: Recon stops and every radio that can hear the device listens for it alone. See [Fox hunt](docs/guide/alerts.md#fox-hunt). On a DIY Pi, **OK** twice opens the signal finder, as before.
 
 On other screens, a Recon alert shows as a card at the bottom, where Drive Alerts show theirs, or at the top with **Alert position**. **Del** hides it. On a DIY Pi, press **K3** and choose **Dismiss alert**. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you.
 
@@ -1105,6 +1116,7 @@ Recon and Drive Alerts build on this work and research:
 - Deep scan's deauth, 5 GHz slice and evil-twin logic are ported from SquachWatch-CYD (GPL-3.0).
 - OUI Spy, Unified Blue, Sky Spy and AXEOFF by colonelpanichacks, MIT: body camera research, and the Remote ID element that Parrot drones send.
 - [nyanBOX](https://github.com/jbohack/nyanBOX) by jbohack, MIT: AirTag and Find My adverts.
+- Fox hunt follows two fox hunts for small radios: [ChimeraBLE](https://github.com/MatthewKuKanich/ChimeraBLE) by Matthew Kukanich, GPL-3.0, whose Geiger-counter beeps come faster and higher as the signal grows, and the Fox Hunt of [POOM](https://github.com/The-POOM/the_poom) by THE POOM, MIT, whose heat levels each have their own beep, and whose readings are smoothed with a median and a moving average and only drop a level 3 dB below the step they climbed. Quartermaster's code is its own; the behavior and the sound follow theirs.
 - [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) by justcallmekoko, MIT: Pwnagotchi and DULT details, the maker ID check of its Flock Sniff for the batteries of Flock cameras, and the Remote ID element that Parrot drones send.
 - The device list of [buttplug.io](https://github.com/buttplugio/buttplug), Copyright (c) 2016-2023 Nonpolynomial Labs, LLC, BSD-3-Clause, at commit `179b0d9306f519912c10bdddd111686622b7f63a`: the Bluetooth names, services and maker data of adult devices.
 - The Adult Toys app of [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) for the HackRF PortaPack, GPL-2.0-or-later, and the BLE Spam app of [Momentum](https://github.com/Next-Flip/Momentum-Apps) for the Flipper Zero that it came from: the command advert of LoveSpouse toys.

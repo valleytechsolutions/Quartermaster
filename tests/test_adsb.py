@@ -964,6 +964,23 @@ def test_a_stick_pulled_out_during_a_wardrive_says_so(rtl):
     assert rx.state == adsb.NO_DONGLE
 
 
+def test_a_stick_pulled_out_is_stopped_even_when_rtl_adsb_hangs_and_listens_again_at_once_when_it_is_back(rtl):
+    rx = rtl()
+    rx._tick()
+    process = rx.rtl.processes[0]
+    hear(rx, plane("a1b2c3", *NEAR))
+    rx._tick()
+    plugged = rx.dongles
+    rx.dongles = lambda: []
+    rx._tick()
+    assert signal.SIGTERM in process.signals and rx.proc is None and rx.state == adsb.NO_DONGLE and rx.count == 1
+    rx._tick()
+    assert len(rx.rtl.started) == 1 and rx.state == adsb.NO_DONGLE
+    rx.dongles = plugged
+    rx._tick()
+    assert len(rx.rtl.started) == 2 and rx.state == adsb.RUNNING
+
+
 def test_rtl_adsb_that_ends_mid_wardrive_is_started_again_after_a_while_and_keeps_what_was_heard(rtl, later):
     rx = rtl()
     rx._tick()

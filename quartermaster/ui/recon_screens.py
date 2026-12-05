@@ -69,7 +69,8 @@ class Recon(Screen, ListMixin):
 
     def hints(self, app):
         if app.recon_running:
-            return [("Space", "Stop")] + ([("OK", "Details")] if self.listed else []) + \
+            listed = ([("OK", "Details")] + ([] if app.square else [("H", "Fox hunt")])) if self.listed else []
+            return [("Space", "Stop")] + listed + \
                 [("A", "Flagged" if self.show_all else "All"), ("S", self.SORTS[self.sort].title()), ("Esc", "Menu")]
         return [("Space", "Start"), ("T", "Watch list"), ("Esc", "Menu")]
 
@@ -189,6 +190,9 @@ class Recon(Screen, ListMixin):
         elif key == "ENTER" and devices:
             device = devices[min(self.index, len(devices) - 1)]
             app.push(ReconDetail(device["transport"], device["address"]))
+        elif key == "H" and devices:
+            device = devices[min(self.index, len(devices) - 1)]
+            hunt(app, device["transport"], device["address"])
         elif key == "A" and running:
             self.show_all = not self.show_all
             self.relist(app)
@@ -213,7 +217,9 @@ class ReconDetail(Details):
         self.key = (transport, address)
 
     def hints(self, app):
-        return [("OK", "Find it"), ("F/X", "Scroll"), ("Esc", "Back")]
+        if app.square:
+            return [("OK", "Find it"), ("F/X", "Scroll"), ("Esc", "Back")]
+        return [("OK", "Fox hunt"), ("T", "Find"), ("F/X", "Scroll"), ("Esc", "Back")]
 
     def rows(self, app):
         device = app.recon.device(*self.key)
@@ -289,10 +295,23 @@ class ReconDetail(Details):
         return rows
 
     def handle(self, key, app):
+        if key == "ENTER" and not app.square:
+            hunt(app, *self.key)
+            return True
         if key in ("ENTER", "T"):
             app.push(Finder(*self.key))
             return True
         return super().handle(key, app)
+
+
+def hunt(app, transport, address):
+    """Fox hunt a device of Recon's live list. The square screens of the DIY build keep the signal finder for now."""
+    if app.square:
+        return app.push(Finder(transport, address))
+    device = app.recon.device(transport, address)
+    if device is None:
+        return app.toast("That device is no longer in the list", AMBER)
+    app.start_fox(device)
 
 
 class Finder(Screen):

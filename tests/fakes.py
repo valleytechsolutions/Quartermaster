@@ -14,7 +14,9 @@ import struct
 import subprocess
 import zlib
 
+from quartermaster.modes import foxhunt
 from quartermaster.radio.wifi import band_of, channel_of
+from quartermaster.system import ownership
 
 FIX = {"valid": True, "latitude": 25.07805, "longitude": -77.34312, "satellites": 14, "hdop": 0.8, "age_seconds": 0.3,
        "source": "CP210x USB GPS (/dev/ttyUSB0)", "altMSL": 96.0, "status": "fix"}
@@ -141,8 +143,11 @@ class Fleet:
 
     found = None
 
-    def __init__(self, adapters, sink, interval):
-        self.adapters, self.sink = adapters, sink
+    def __init__(self, adapters, sink, interval, scanner=None):
+        self.adapters, self.sink, self.scanner = adapters, sink, scanner
+
+    def refresh(self, adapters):
+        self.adapters = adapters
 
     def start(self):
         if self.adapters:
@@ -1217,6 +1222,13 @@ class FakeRadio:
     def __init__(self, error=None):
         self.packets, self.opened, self.tuned, self.closed, self.error = [], [], [], 0, error
         self.profile = None
+        self.alive_error = None
+
+    def alive(self):
+        from quartermaster.lora import sx1262
+        if self.alive_error:
+            raise sx1262.RadioError(self.alive_error)
+        return True
 
     def open(self, profile=None):
         from quartermaster.lora import sx1262
@@ -1253,6 +1265,7 @@ class FakeCap:
         self.state = state
         self.the_radio = radio or FakeRadio()
         self.started = []
+        self.looked_again = 0
 
     @property
     def found(self):
@@ -1260,6 +1273,10 @@ class FakeCap:
 
     def start(self, wanted=True):
         self.started.append(wanted)
+
+    def look_again(self):
+        self.looked_again += 1
+        return False
 
     def radio(self):
         return self.the_radio
@@ -1321,3 +1338,53 @@ def meshcore_advert(seed=0, name="Hilltop", role=2, lat=None, lon=None, hops=2, 
     when = struct.pack("<I", stamp)
     return bytes([0x11, hops]) + bytes(range(0xa0, 0xa0 + hops)) + key + when + private.sign(key + when + app) + \
         app, key.hex()
+
+
+class QuietFox:
+    """A fox hunt's sound that makes none."""
+
+    def __init__(self):
+        self.heard = []
+        self.volume = None
+
+    def start(self):
+        return False
+
+    def set(self, level, within, live):
+        self.heard.append((level, round(within, 2), live))
+
+    def set_volume(self, volume):
+        self.volume = volume
+
+    def stop(self):
+        pass
+
+
+class Fox(foxhunt.FoxHunt):
+    """A fox hunt whose radios are the test: it hears what `hear` says, at the time of its clock."""
+
+    RADIOS = [("Hacker Gadgets AC1200 monitor", "Monitor, channel 6", 9.6, ""), ("Built-in Wi-Fi", "Scans", 0.3, "")]
+
+    def __init__(self, cfg, device, gps, clock=None):
+        self.time = clock or Clock(1000.0)
+        super().__init__(cfg, device, gps, sound=QuietFox(), clock=self.time)
+        self.stopped = 0
+
+    def start(self):
+        ownership.claim("foxhunt")
+        self.state = "running"
+        self.started = self.time()
+
+    def stop(self):
+        if self.state != "idle":
+            self.stopped += 1
+        self.state = "idle"
+        ownership.release("foxhunt")
+
+    def radios(self):
+        return list(self.RADIOS)
+
+    def hear(self, rssi, seconds=0.1, source="Hacker Gadgets AC1200 monitor", count=1):
+        for _ in range(count):
+            self.time.advance(seconds)
+            self.tracker.add(rssi, source)

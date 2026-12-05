@@ -37,6 +37,7 @@ What the Hardware screen says about the stick:
 | In use by another program | Close the other program that uses the stick. |
 | rtl-sdr is missing. Reinstall Quartermaster | Reinstall with `apt` (see [Install](install.md)). |
 | It stopped. Trying again soon. | It restarts by itself. |
+| Removed. Listens again once it is back. | The cap was pulled off during a wardrive. Put it back and LoRa listens again within about 5 seconds. |
 
 ## Aircraft viewer
 
@@ -87,7 +88,7 @@ With the **M5Stack Cap LoRa-1262** fitted, Quartermaster also logs the Meshtasti
 
 1. Nothing to install.
 2. Restart the Cardputer once after the first install.
-3. Fit the cap **before** you switch on. Quartermaster checks once, when it opens, that the radio on the cap answers.
+3. Fit the cap. Quartermaster checks that the radio on the cap answers when it opens, and on **Auto** it keeps looking while the cap is not found: a cap fitted while Quartermaster runs is found within about 10 seconds, during a wardrive too, and says "LoRa cap found". The wardrive then listens on it, whichever GPS gives the position, such as a USB GPS.
 4. **Settings > LoRa mesh** is on **Auto**, so every wardrive listens when the cap was found. **On** always listens and says when the cap is missing. **Off** never listens.
 5. Set **Settings > Country**. Quartermaster asks the first time you start a wardrive with the cap.
 
@@ -125,7 +126,7 @@ What the Hardware screen says about the cap:
 | Off in Settings | **LoRa mesh** is set to Off. |
 | Set your country in Settings. | Choose a country first. |
 | Looking for it | It is being checked. |
-| Not found. Plug it in, then switch on. | Fit the cap with the Cardputer off. |
+| Not found. Plug it in, then switch on. | No cap answered. On **Auto**, Quartermaster looks again every 10 seconds. |
 | No permission yet. Restart once. | Restart once after installing. |
 | In use by another app | Close the other app. |
 | Parts are missing. Reinstall Quartermaster. | Reinstall with `apt`. |

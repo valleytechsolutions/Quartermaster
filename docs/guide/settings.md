@@ -105,6 +105,7 @@ See [Drive Alerts and Recon](alerts.md).
 | Alert from | **Medium evidence**, Strong only, Weak hints | Evidence needed before Recon alerts you. |
 | Alert sound | **On**, Off | Enable Recon sounds. Flock, body-camera and adult device alerts use their choices from **Alert me about**. Other alerts use the Recon beep. |
 | Watch list | A list | Kinds of device Recon looks for. By default 14 of 17: all but Proximity beacons, Smart speakers and Adult devices. |
+| Fox hunt sound | **Medium**, Loud, Quiet, Off | How loud a [fox hunt](alerts.md#fox-hunt) beeps. **V** changes it during a hunt. |
 
 ## Screen
 

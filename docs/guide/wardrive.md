@@ -62,6 +62,19 @@ Settings in the Scanning, Deep scan, Logging and GPS sections cannot be changed 
 
 Recon and a wardrive never run together. If you start one while the other runs, Quartermaster asks first and stops the other.
 
+## Plugging in and pulling out during a wardrive
+
+You can plug in or pull out a device while a wardrive runs. The wardrive keeps going, and a short notice says what changed:
+
+| Device | Pulled out | Plugged back in |
+| --- | --- | --- |
+| A USB Wi-Fi adapter | "MT7921AU adapter removed." Its channels go to the adapters that are left. | "MT7921AU adapter plugged in." It scans within a few seconds. |
+| The GPS | "GPS lost. Rows wait for a fix." | "GPS found." Any GPS that is plugged in is used. |
+| The RTL-SDR stick | "RTL-SDR stick removed. Aircraft paused." | "RTL-SDR stick plugged in." Aircraft are heard again within about 5 seconds. |
+| The Cap LoRa-1262 | "LoRa cap removed. LoRa paused." | "LoRa cap found. Mesh nodes are logged." LoRa listens again within about 5 seconds. |
+
+The notice names the adapter by its chip, as the Hardware screen does. When several devices change at once, such as a USB hub pulled out, the notice says "3 devices changed. See Hardware." Nodes say when they are plugged in, as [Nodes](nodes.md) explains. What a device heard before it was pulled out stays in the wardrive. M5Stack does not make its caps for plugging in while switched on, so fit the cap with the Cardputer off when you can.
+
 ## Stopping without saving
 
 For a test drive you do not want to keep, the stop question has three choices: **Cancel**, **Stop + save** and **Stop, don't save**. "Stop + save" is the one selected, so pressing **OK** twice always saves.
