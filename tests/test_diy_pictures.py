@@ -10,7 +10,7 @@ from tools import render_screens
 
 FOLDER = render_screens.ROOT / "docs" / "screens" / "diy"
 SIDES = {"128": 256, "240": 240}
-PLANNED = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "keys",
+PLANNED = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "uploads", "keys",
            "phone-setup", "keyboard", "aircraft", "aircraft-detail", "aircraft-route", "recon", "about", "node-menu",
            "biscuit", "biscuit-node", "jcmk", "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed",
            "pairing", "stats", "stats-wigle", "stats-wdgwars", "stats-wardrift")

@@ -82,15 +82,12 @@ class Recon(Screen, ListMixin):
             self.chosen, self.devices = None, []
             self.ready(c, app)
 
-    def ready(self, c, app):
+    def rows(self, app):
         cfg, r = app.cfg, app.recon
-        y = TOP
-        c.rect((4, y, W - 4, CONTENT_BOTTOM - 30), fill=SURFACE, radius=6)
-        icons.draw(c, "eye", W - 46, y + 8, 32, LINE)
         watching = [k for k in recon.CATEGORIES if k in cfg.get("recon_categories", recon.CATEGORIES)]
         fix = app.gps.snapshot()
         radios = len(app.hw.adapters)
-        rows = [("Radios", "%s + Bluetooth" % plural(radios, "Wi-Fi adapter") if radios else "Bluetooth only", TEXT),
+        return [("Radios", "%s + Bluetooth" % plural(radios, "Wi-Fi adapter") if radios else "Bluetooth only", TEXT),
                 ("Watching", "%d of %d kinds, %d Wardrive only" % (
                     len(watching), len(recon.CATEGORIES),
                     len(supported_alerts(app, drive_watch.KINDS)) - len(recon.CATEGORIES)),
@@ -100,7 +97,12 @@ class Recon(Screen, ListMixin):
                                                  ", with sound" if cfg.get("recon_sound", True) else ""), TEXT),
                 ("GPS", gps_text(fix), GREEN if fix.get("valid") else AMBER),
                 ("Log", "Flagged devices, in quartermaster/recon", MUTED)]
-        for i, (label, value, color) in enumerate(rows):
+
+    def ready(self, c, app):
+        y = TOP
+        c.rect((4, y, W - 4, CONTENT_BOTTOM - 30), fill=SURFACE, radius=6)
+        icons.draw(c, "eye", W - 46, y + 8, 32, LINE)
+        for i, (label, value, color) in enumerate(self.rows(app)):
             c.text((12, y + 6 + i * 13), label, font("ui", 9), MUTED)
             c.text((70, y + 6 + i * 13), value, font("mono", 9), color, width=W - 126 if i < 3 else W - 84)
         by = CONTENT_BOTTOM - 25
@@ -131,8 +133,7 @@ class Recon(Screen, ListMixin):
         if errors:
             c.text((8, y), errors[0], font("ui", 8), AMBER, width=W - 16)
             y += 11
-        devices = self.devices = r.device_list(self.show_all, self.SORTS[self.sort])
-        self.listed = bool(devices)
+        devices = self.list_devices(r)
         if not devices:
             c.text_center(W // 2, y + 16, "Nothing flagged nearby" if not self.show_all else "No devices heard yet",
                           font("bold", 11), TEXT)
@@ -172,6 +173,67 @@ class Recon(Screen, ListMixin):
             c.text_right(W - 12, yy + 3, ago(now - device["last_seen"]), font("mono", 8), MUTED)
         self.scrollbar(c, len(devices), visible, y0=y)
 
+    def list_devices(self, r):
+        self.devices = r.device_list(self.show_all, self.SORTS[self.sort])
+        self.listed = bool(self.devices)
+        return self.devices
+
+    def square(self, ui, c, app):
+        r = app.recon
+        r.unseen_alerts = 0
+        if not app.recon_running:
+            self.chosen, self.devices, self.listed = None, [], False
+            ui.details(c, app, self)
+            return "OK start · K3 actions"
+
+        summary = r.summary()
+        line = ui.small.size + 3
+        y = ui.top + 2
+        counts = (("flagged", "Flagged", AMBER), ("strong", "Strong", RED),
+                  ("wifi", "Wi-Fi", TEXT), ("ble", "Bluetooth" if ui.large else "BLE", TEXT))
+        for i, (key, label, color) in enumerate(counts):
+            x = 4 + (i % 2) * (ui.size // 2)
+            yy = y + (i // 2) * line
+            count = str(summary[key])
+            right = x + ui.size // 2 - 8
+            c.text((x, yy), label, ui.small, MUTED, width=right - x - c.text_width(count, ui.small) - 2)
+            c.text_right(right, yy, count, ui.small, color if summary[key] else TEXT)
+        y += 2 * line + 3
+        c.line((3, y - 2, ui.size - 4, y - 2))
+        errors = sorted(set(r.errors.values()))
+        if errors:
+            c.text((4, y), errors[0], ui.small, AMBER, width=ui.size - 8)
+            y += line
+        devices = self.list_devices(r)
+        if not devices:
+            title = "No devices heard yet" if self.show_all else "Nothing flagged nearby"
+            y = ui.paragraph(c, title, y + 2, face=ui.bold)
+            heard = summary["wifi"] + summary["ble"]
+            hint = "K3 → All for %d heard." % heard if heard else "Listening on Wi-Fi and Bluetooth."
+            ui.paragraph(c, hint, y + 1, MUTED, face=ui.small)
+            return "K2 back · K3 actions"
+
+        self.VISIBLE = max(1, (ui.bottom - y - line - 3) // ui.row)
+        self.keep(devices, self.VISIBLE)
+        for i, device in enumerate(devices[self.top:self.top + self.VISIBLE]):
+            yy = y + i * ui.row
+            selected = self.top + i == self.index
+            if selected:
+                c.rect((2, yy, ui.size - 3, yy + ui.row - 2), fill=SURFACE_2, outline=GOLD, radius=3)
+            room = ui.size - 12
+            if ui.large and device.get("category"):
+                kind = drive_watch.SHORT.get(device["category"], "")
+                c.text_right(ui.size - 7, yy + 3, kind, ui.small, MUTED)
+                room -= c.text_width(kind, ui.small) + 5
+            c.text((5, yy + 1), device_title(device), ui.body, TEXT if selected else MUTED, width=room)
+        self.scrollbar(c, len(devices), self.VISIBLE, x=ui.size - 2, y0=y, y1=y + self.VISIBLE * ui.row - 2)
+        device = devices[self.index]
+        transport = "Wi-Fi" if device["transport"] == "wifi" else "Bluetooth"
+        kind = drive_watch.SHORT.get(device.get("category"))
+        c.text((5, ui.bottom - line - 1), "%s · %s" % (transport, kind) if kind else transport,
+               ui.small, GOLD, width=ui.size - 10)
+        return "OK details · K3 actions"
+
     def keep(self, devices, visible):
         """The cursor stays on the device it was on as the list changes order."""
         if self.chosen is not None:
@@ -185,6 +247,10 @@ class Recon(Screen, ListMixin):
         devices = self.devices if running else []
         if key == "SPACE" or key == "ENTER" and not running:
             app.toggle_recon()
+            if app.square:
+                self.top = 0
+        elif not running and app.square and key.name in ("UP", "DOWN"):
+            self.top = max(0, self.top + (1 if key.name == "DOWN" else -1))
         elif running and self.move(key, len(devices), self.VISIBLE):
             self.chosen = (devices[self.index]["transport"], devices[self.index]["address"])
         elif key == "ENTER" and devices:
@@ -397,6 +463,23 @@ class Finder(Screen):
         return super().handle(key, app)
 
 
+def square_choices(ui, c, entries, index, tone="", tint=MUTED):
+    rows = entries
+    detail = tone
+    if not ui.large:
+        rows = [name for name, _, _ in entries]
+        _, state, state_color = entries[index]
+        detail = "%s · %s" % (state, tone) if tone else state
+        if not tone:
+            tint = state_color
+    bottom = ui.bottom
+    if detail:
+        bottom -= ui.small.size + 5
+        c.line((3, bottom, ui.size - 4, bottom))
+        c.text((5, bottom + 1), detail, ui.small, tint, width=ui.size - 10)
+    ui.rows(c, rows, index, bottom=bottom)
+
+
 class Categories(Screen, ListMixin):
     title = "WATCH LIST"
     VISIBLE = 8
@@ -406,6 +489,20 @@ class Categories(Screen, ListMixin):
 
     def hints(self, app):
         return [("OK", "On / off"), ("A", "All on"), ("Esc", "Back")]
+
+    def square(self, ui, c, app):
+        names = supported_alerts(app, drive_watch.KINDS)
+        self.clamp(len(names), self.VISIBLE)
+        enabled = set(app.cfg.get("recon_categories", recon.CATEGORIES))
+        entries = []
+        for name in names:
+            if name in recon.CATEGORIES:
+                state, tint = ("On", GOLD) if name in enabled else ("Off", MUTED)
+            else:
+                state, tint = "Wardrive only", FAINT
+            entries.append((drive_watch.NAMES[name], state, tint))
+        square_choices(ui, c, entries, self.index)
+        return "OK on/off · K3 actions" if names[self.index] in recon.CATEGORIES else "K2 back · K3 actions"
 
     def render(self, c, app):
         enabled = set(app.cfg.get("recon_categories", recon.CATEGORIES))
@@ -511,6 +608,19 @@ class AlertTypes(Screen, ListMixin):
 
     def hints(self, app):
         return [("OK", "On / off"), ("Z/C", "Tone"), ("T", "Mute"), ("P", "Play"), ("D", "Defaults"), ("Esc", "Back")]
+
+    def square(self, ui, c, app):
+        names = supported_alerts(app, drive_watch.TYPES)
+        self.clamp(len(names), self.VISIBLE)
+        enabled = set(app.cfg.get("drive_alert_types", drive_watch.DEFAULT_TYPES))
+        entries = [(drive_watch.NAMES[name], "On" if name in enabled else "Off", GOLD if name in enabled else MUTED)
+                   for name in names]
+        chosen = names[self.index]
+        muted = chosen in app.cfg.get("drive_alert_mute", ())
+        tone = "Tone off" if muted else tones.name(tone_of(app, chosen))
+        sounding = chosen in enabled and app.cfg.get("drive_alert_tones", True) and not muted
+        square_choices(ui, c, entries, self.index, tone, GOLD if sounding else MUTED)
+        return "↔ tone · K3 actions"
 
     def render(self, c, app):
         enabled = set(app.cfg.get("drive_alert_types", drive_watch.DEFAULT_TYPES))

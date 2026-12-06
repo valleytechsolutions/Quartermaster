@@ -57,6 +57,62 @@ def test_hat_menu_and_native_frames(app):
     assert app.display.last.size == img.size
 
 
+def test_hat_uploads_scrolls_all_three_services_without_panning(app, monkeypatch):
+    app.open("Uploads")
+    status = app.upload_status()
+    status.update(auto=False, keys=2, files=5)
+    status["services"]["wigle"].update(configured=True, sent=5, last="Five logs received")
+    status["services"]["wdgwars"].update(configured=True, blocked=True)
+    app.tests["wdgwars"] = (uploads.AUTH, "The service refused the saved key")
+    monkeypatch.setattr(app, "upload_status", lambda: status)
+    first = words(on_hat(app, monkeypatch))
+    assert "Mode: Manual" in first and "WiGLE: KEY SAVED" in first
+    scroll = [first]
+    for _ in range(24):
+        press(app, "DOWN")
+        scroll.append(words(on_hat(app, monkeypatch)))
+    shown = " ".join(scroll).replace("\u00a0", " ")
+    for text in ("5 sent", "Five logs received", "WDGWars: KEY REFUSED", "Wardrift: NO KEY"):
+        assert text in shown
+    assert "The service refused" in shown and "saved key" in shown
+    assert not app.square.mode and not app.sent
+    press(app, "ESC")
+    assert isinstance(app.screen, screens.Home)
+
+
+def test_hat_updates_show_the_diy_install_note_and_result_color(app, monkeypatch):
+    monkeypatch.setattr(app, "update_state", lambda: ("latest", "You have the latest version."))
+    app.push(screens.Updates())
+    first = on_hat(app, monkeypatch)
+    assert any("latest" in text and color == gfx.GREEN for text, _, _, color in first)
+    scroll = [words(first)]
+    for _ in range(8):
+        press(app, "DOWN")
+        scroll.append(words(on_hat(app, monkeypatch)))
+    shown = " ".join(scroll)
+    assert "Use the DIY package to update your Pi." in shown
+    assert "never downloads anything." in shown
+    press(app, "ESC")
+    assert isinstance(app.screen, screens.Home)
+
+
+def test_hat_name_row_keeps_a_long_node_name_clear_of_its_label(app, monkeypatch):
+    from quartermaster.system.config import NODE_NAME_MAX
+
+    ui, name = app.square, "W" * NODE_NAME_MAX
+    canvas = ui.canvas()
+    ink = {}
+
+    def record(xy, text, face, color, anchor="la"):
+        ink[text] = canvas.ink(xy, text, face, anchor)
+
+    monkeypatch.setattr(canvas, "put", record)
+    ui.rows(canvas, [("Name", name, gfx.GOLD)], 0)
+    value = next(text for text in ink if text.startswith("W"))
+    assert 0 <= ink["Name"][0] < ink["Name"][1] < ink[value][0] < ink[value][1] <= ui.size
+    assert value == name or value.endswith("…")
+
+
 def test_hat_wardrive_actions_and_confirm(app):
     press(app, "ENTER")
     assert app.wardriving
@@ -74,6 +130,25 @@ def test_hat_wardrive_actions_and_confirm(app):
     press(app, "RIGHT", "ENTER")
     assert isinstance(app.screen, screens.Summary)
     assert not app.wardriving
+
+
+def test_hat_can_quiet_a_drive_before_a_banner_and_open_keys_from_the_summary(app):
+    press(app, "ENTER", "TAB")
+    assert not app.banners()
+    labels = [label for label, _ in app.square.actions]
+    assert labels.count("Quiet 10 min") == 1
+    press(app, *(["DOWN"] * labels.index("Quiet 10 min")), "ENTER")
+    assert app.drive.watch.quiet_left() > 0
+    press(app, "TAB")
+    labels = [label for label, _ in app.square.actions]
+    assert "Quiet 10 min" not in labels
+    press(app, *(["DOWN"] * labels.index("End quiet")), "ENTER")
+    assert app.drive.watch.quiet_left() == 0
+    press(app, "ENTER", "ENTER", "TAB")
+    assert isinstance(app.screen, screens.Summary)
+    labels = [label for label, _ in app.square.actions]
+    press(app, *(["DOWN"] * labels.index("Keys")), "ENTER")
+    assert isinstance(app.screen, screens.Keys)
 
 
 def test_hat_throws_a_wardrive_away_with_the_stick_after_asking_once(app, drawn):
@@ -150,6 +225,41 @@ def test_hat_ok_starts_recon_from_its_start_screen(app):
     assert app.recon_running
     press(app, "ENTER")
     assert app.recon_running
+    app.stop_recon()
+
+
+def test_hat_recon_ready_status_wraps_and_scrolls_before_start(app, monkeypatch):
+    app.open("Recon")
+    assert "Radios:" in words(on_hat(app, monkeypatch))
+    for _ in range(16):
+        press(app, "DOWN")
+    text = words(on_hat(app, monkeypatch))
+    assert "Log: Flagged devices, in quartermaster/recon" in text and "OK start" in text
+    press(app, "ENTER")
+    assert app.recon_running
+    app.stop_recon()
+
+
+def test_hat_recon_shows_counts_and_keeps_the_selected_row_when_order_changes(app, monkeypatch):
+    app.open("Recon")
+    press(app, "ENTER")
+    screen, r = app.screen, app.recon
+    devices = [{"transport": "wifi", "address": "02:00:00:00:00:%02x" % i, "name": "Test %d" % i}
+               for i in range(8)]
+    monkeypatch.setattr(r, "device_list", lambda all_devices, order: list(devices) if all_devices else [])
+    monkeypatch.setattr(r, "summary", lambda: dict(flagged=0, strong=0, wifi=8, ble=0, flagged_total=0))
+    app.toast_until = 0
+    text = words(on_hat(app, monkeypatch))
+    assert "Flagged 0 Strong 0 Wi-Fi 8" in text and "Nothing flagged nearby" in text
+    assert "K3 → All for 8 heard." in text
+    press(app, "A", "DOWN", "DOWN")
+    assert screen.chosen == ("wifi", devices[2]["address"])
+    devices.reverse()
+    text = words(on_hat(app, monkeypatch))
+    assert "Test 2" in text and "OK details" in text and screen.chosen == ("wifi", devices[5]["address"])
+    assert "Pan details" in [label for label, key in app.square.options(app)]
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.ReconDetail) and app.screen.key == screen.chosen
     app.stop_recon()
 
 
@@ -357,6 +467,39 @@ def test_every_pi_setting_says_all_of_its_help_on_a_hat(app, drawn):
         if key is not None:
             app.screen.index = index
             assert help_text in screen_text(app, drawn).replace("\n", " "), key
+
+
+def test_hat_watch_list_shows_the_selected_name_and_state_without_panning(app, monkeypatch):
+    app.cfg["recon_categories"] = []
+    screen = recon_screens.Categories()
+    app.push(screen)
+    names = screens.supported_alerts(app, drive_watch.KINDS)
+    for index, name in enumerate(names):
+        screen.index = index
+        text = words(on_hat(app, monkeypatch))
+        assert drive_watch.NAMES[name] in text
+        if name in recon.CATEGORIES:
+            assert "Off" in text
+            press(app, "ENTER")
+            assert "On" in words(on_hat(app, monkeypatch))
+            press(app, "ENTER")
+        else:
+            assert "Wardrive only" in text
+            press(app, "ENTER")
+        assert app.cfg["recon_categories"] == []
+
+
+def test_hat_alert_menu_shows_the_selected_tone_and_mute_setting(app, monkeypatch):
+    screen = recon_screens.AlertTypes()
+    app.push(screen)
+    names = screens.supported_alerts(app, drive_watch.TYPES)
+    for index, name in enumerate(names):
+        screen.index = index
+        text = words(on_hat(app, monkeypatch))
+        assert drive_watch.NAMES[name] in text
+        assert recon_screens.tones.name(recon_screens.tone_of(app, name)) in text
+    press(app, "T")
+    assert "Tone off" in words(on_hat(app, monkeypatch))
 
 
 def test_the_hat_logs_tell_an_aircraft_log_from_a_wardrive_and_say_when_an_upload_was_refused(tmp_path, app,

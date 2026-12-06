@@ -212,8 +212,10 @@ def test_uploader_handles_bad_keys_busy_sites_and_refusals(site, tmp_path):
     assert up.run_pass() is False
     assert [r["path"] for r in site.requests[count:]] == ["/api/v2/upload-csv"]
     # Saving the keys again unblocks WiGLE, and "send again" reopens the refused file.
-    accounts.save(KEYS, tmp_path / "accounts.json")
-    up._stamp = None
+    path = tmp_path / "accounts.json"
+    previous_time = path.stat().st_mtime_ns
+    accounts.save(KEYS, path)
+    os.utime(path, ns=(previous_time, previous_time))
     up.ledger.reopen(log.name)
     assert up.run_pass() is False
     assert up.marks(log.name) == {"wigle": "done", "wdgwars": "done", "wardrift": "done"}

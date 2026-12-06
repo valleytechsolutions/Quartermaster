@@ -180,5 +180,5 @@ What is different on a Pi:
 - **Keys** is the setting before **About**. **OK** opens the Keys screen. See [Uploads](uploads.md#on-a-diy-raspberry-pi).
 - **About** is the last setting. **OK** opens it. On that screen, **K3** offers **Tips**.
 - **Theme** changes the colors of the square screens too.
-- The lists, such as **Ignored networks**, **My alerts** and **Alert me about**, show the CardputerZero layout. Their letter keys are in the **K3** list, such as **Add** and **Remove**. See [Drive Alerts](alerts.md#on-a-diy-raspberry-pi) for **Alert me about**.
+- **Ignored networks** and **My alerts** use the CardputerZero layout. Their letter keys are in the **K3** list, including **Add** and **Remove**. **Alert me about** shows the selected category's state and tone directly on both HATs. See [Drive Alerts](alerts.md#on-a-diy-raspberry-pi).
 - A ready SD card image keeps the settings in another folder. See [Files and logs](files.md#on-a-diy-raspberry-pi).

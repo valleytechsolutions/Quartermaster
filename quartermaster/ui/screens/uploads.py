@@ -6,7 +6,7 @@ from quartermaster.online import accounts, qr, uploads
 from quartermaster.ui import icons
 from quartermaster.ui.gfx import (AMBER, CONTENT_BOTTOM, CONTENT_TOP, FAINT, GOLD, GOLD_DIM, GREEN, MUTED, RED,
                                   SURFACE, SURFACE_2, TEXT, W, clock, font)
-from quartermaster.ui.screens.base import TOP, WHITE, ListMixin, Screen, empty_state, plural
+from quartermaster.ui.screens.base import TOP, WHITE, Details, ListMixin, Screen, empty_state, plural
 from quartermaster.ui.screens.dialogs import TextInput
 
 
@@ -19,8 +19,11 @@ def test_line(app, service):
     return detail, color
 
 
-class Uploads(Screen):
+class Uploads(Details):
     title = "UPLOADS"
+
+    def __init__(self):
+        super().__init__(self.title)
 
     def hints(self, app):
         return [("OK", "Upload now"), ("T", "Test keys"), ("K", "Keys"), ("Esc", "Back")]
@@ -46,6 +49,38 @@ class Uploads(Screen):
             return "%s refused. Open the log to see why" % plural(refused, "upload"), RED
         return "Every log has been sent", GREEN
 
+    @staticmethod
+    def key_status(info):
+        if not info["configured"]:
+            return "NO KEY", MUTED, SURFACE_2
+        if info["blocked"] or info["last_state"] == uploads.AUTH:
+            return "KEY REFUSED", WHITE, (150, 24, 28)
+        return "KEY SAVED", GOLD, GOLD_DIM
+
+    @staticmethod
+    def service_message(app, service, info):
+        checked = test_line(app, service)
+        if checked:
+            return checked
+        if info["last"]:
+            return info["last"], MUTED
+        if info["configured"]:
+            return "Ready", FAINT
+        return ("Press K3 and choose Keys" if app.square else "Press K to add your key"), FAINT
+
+    def rows(self, app):
+        status = app.upload_status()
+        text, color = self.headline(status, app.uploader.clock())
+        rows = [("", text, color), ("Mode", "Automatic" if status["auto"] else "Manual", MUTED)]
+        for service in uploads.SERVICES:
+            info = status["services"][service]
+            label, fg, _ = self.key_status(info)
+            rows.append((info["name"], label, RED if fg == WHITE else fg))
+            rows.append(("", "{sent}\u00a0sent · {waiting}\u00a0waiting · {refused}\u00a0refused".format_map(info), TEXT))
+            message, color = self.service_message(app, service, info)
+            rows.append(("", message, color))
+        return rows
+
     def render(self, c, app):
         status = app.upload_status()
         text, color = self.headline(status, app.uploader.clock())
@@ -56,24 +91,14 @@ class Uploads(Screen):
             y = TOP + 14 + i * 38
             c.rect((4, y, W - 4, y + 35), fill=SURFACE, radius=5)
             c.text((10, y + 3), info["name"], font("bold", 11), TEXT)
-            refused = info["blocked"] or info["last_state"] == uploads.AUTH
-            if not info["configured"]:
-                label, fg, bg = "NO KEY", MUTED, SURFACE_2
-            elif refused:
-                label, fg, bg = "KEY REFUSED", WHITE, (150, 24, 28)
-            else:
-                label, fg, bg = "KEY SAVED", GOLD, GOLD_DIM
+            label, fg, bg = self.key_status(info)
             width = int(c.text_width(label, font("monob", 8))) + 8
             c.pill(W - 10 - width, y + 4, label, font("monob", 8), fg, bg, height=11)
             x = 10
             for count, word, tint in ((info["sent"], "sent", GREEN), (info["waiting"], "waiting", AMBER),
                                       (info["refused"], "refused", RED)):
                 x += c.text((x, y + 17), "%d %s" % (count, word), font("mono", 9), tint if count else FAINT) + 10
-            line = test_line(app, service)
-            if line is None:
-                line = (info["last"], MUTED) if info["last"] else \
-                    (("Ready", FAINT) if info["configured"] else
-                     ("Press K3 and choose Keys" if app.square else "Press K to add your key", FAINT))
+            line = self.service_message(app, service, info)
             c.text_right(W - 10, y + 18, c.fit(line[0], W - 30 - x, font("ui", 8)), font("ui", 8), line[1])
 
     def handle(self, key, app):
@@ -88,7 +113,7 @@ class Uploads(Screen):
         elif key == "K":
             app.push(Keys())
         else:
-            return super().handle(key, app)
+            return super().handle(key, app) if app.square else Screen.handle(self, key, app)
         return True
 
 
