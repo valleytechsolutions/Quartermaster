@@ -12,7 +12,7 @@ LAYERS = {
     "system": 0,
     "logbook": 1, "radio": 1,
     "aircraft": 2, "alerts": 2,
-    "lora": 3, "nodes": 3,
+    "lora": 3, "nodes": 3, "sdr": 3,
     "online": 4,
     "modes": 5,
     "ui": 6,

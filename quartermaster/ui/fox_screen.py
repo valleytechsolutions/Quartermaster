@@ -27,7 +27,19 @@ SUBTITLE = ("Far off. Walk and watch the heat.", "Still far. Try another directi
             "Closer. Keep going this way.", "Close. Slow down and sweep.", "Very close. Look around you.",
             "Right on top of it.")
 CLOSE_WORDS = ((0.34, "STEPS AWAY"), (0.67, "WITHIN REACH"), (1.01, "RIGHT HERE"))
-MAP = (4, TOP, 206, CONTENT_BOTTOM - 1)
+# The keys that move the whole scale by hand: hotter for a quiet device, colder for a loud one.
+SCALE_KEYS = {"+": 1, "=": 1, "-": -1, "_": -1}
+
+
+def scale_words(trim):
+    """What a press of a scale key says: how far the meter now stands from its own scale."""
+    moved = round(trim)
+    if not moved:
+        return "Meter at its own scale"
+    return "Meter reads %d dB %s" % (abs(moved), "hotter" if moved > 0 else "colder")
+
+
+MAP =(4, TOP, 206, CONTENT_BOTTOM - 1)
 MAP_SPANS = (5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000)
 
 
@@ -307,6 +319,8 @@ class FoxHunt(Screen):
             others = len(sources) - 1
             if others > 0:
                 said += "  +%d" % others
+            if reading.get("trim"):
+                said = "scale %+d dB  %s" % (round(reading["trim"]), said)
         else:
             said = "%d radio%s listening" % (len(hunt.radios()), "" if len(hunt.radios()) == 1 else "s")
         c.text_right(x1 - 5, y0 + 2, c.fit(said, 220, font("mono", 7)), font("mono", 7), MUTED)
@@ -327,6 +341,9 @@ class FoxHunt(Screen):
             if app.fox is not None:
                 app.fox.tracker.reset_peak()
             app.toast("Peak reset")
+        elif key in SCALE_KEYS:
+            if app.fox is not None:
+                app.toast(scale_words(app.fox.tracker.nudge(SCALE_KEYS[key])))
         elif key == "D":
             app.push(FoxRadios())
         elif key == "M":
@@ -470,21 +487,57 @@ class FoxRadios(Details):
     def __init__(self):
         super().__init__("FOX HUNT RADIOS")
 
+    def handle(self, key, app):
+        """R and the scale keys do here what they do on the meter, since this page is where they are explained."""
+        hunt = app.fox
+        if hunt is not None and key == "R" and not key.repeat:
+            hunt.tracker.reset_peak()
+            app.toast("Peak reset")
+            return True
+        if hunt is not None and key in SCALE_KEYS:
+            app.toast(scale_words(hunt.tracker.nudge(SCALE_KEYS[key])))
+            return True
+        return super().handle(key, app)
+
     def rows(self, app):
         hunt = app.fox
         if hunt is None:
             return [("", "The hunt has ended.", MUTED)]
         rows = []
+        reading = hunt.snapshot()
+        sources = {s["name"]: s for s in reading.get("sources", ())}
+        gains = {name: s.get("gain", 0.0) for name, s in sources.items()}
         for name, way, rate, error in hunt.radios():
             heard = "%.1f readings/s" % rate if rate else "not heard yet"
+            if not rate and sources.get(name, {}).get("count"):
+                heard = "last heard %d s ago" % round(sources[name].get("age", 0.0))
+            if round(gains.get(name, 0.0)):
+                heard += ", read %+d dB" % round(gains[name])
             rows.append(("", name, AMBER if error else TEXT))
             rows.append(("", "%s, %s" % (way, heard), MUTED))
             if error:
                 rows.append(("", error, AMBER))
         if not rows:
             rows.append(("", "No radio is listening yet.", MUTED))
-        for note in hunt.snapshot().get("notes", ()):
+        for note in reading.get("notes", ()):
             rows.append(("", note, FAINT))
         rows.append(("", "The radio that hears it most often steers the meter. The others take over if it goes "
                          "quiet.", FAINT))
+        steps = reading.get("steps")
+        if steps:
+            kind = "Wi-Fi" if hunt.target["transport"] == "wifi" else "Bluetooth"
+            how = "from the power it says it sends" if reading.get("calibrated") else "usual for %s" % kind
+            lift, trim = reading.get("lift", 0.0), reading.get("trim", 0.0)
+            moved = lift >= 0.5 or bool(trim)
+            rows.append(("", "HOLY MOLY! from %s dBm, %s. Each level under it is 8 dB."
+                         % (fmt_rssi(steps[-1] - lift + trim), how), FAINT))
+            if lift >= 0.5:
+                rows.append(("", "Raised %d dB to stay near the strongest signal heard. R sets it back."
+                             % round(lift), FAINT))
+            if trim:
+                rows.append(("", "Moved %d dB %s by hand." % (abs(round(trim)), "hotter" if trim > 0 else "colder"),
+                             FAINT))
+            if moved:
+                rows.append(("", "So HOLY MOLY! is from %s dBm now." % fmt_rssi(steps[-1]), FAINT))
+        rows.append(("", "+ and - move the scale: + for a quiet device, - for a loud one.", FAINT))
         return rows

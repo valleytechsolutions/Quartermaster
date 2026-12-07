@@ -211,6 +211,17 @@ def data_rows(path, limit=None):
     return count
 
 
+def rows(path):
+    """The observation rows of a log, one at a time, each as its list of fields in the order of COLUMNS. A line that
+    is damaged or cut short comes as None, so that the reader can count it. A file that is not a WiGLE log has no
+    rows at all. A log saved on Windows, with CR LF line ends, reads the same."""
+    with open(path, "r", encoding="utf-8", errors="replace", newline="") as source:
+        if not source.readline().startswith("WigleWifi-") or source.readline().rstrip("\r\n") != ",".join(COLUMNS):
+            return
+        for line in source:
+            yield _fields(line[:-2] + "\n" if line.endswith("\r\n") else line)
+
+
 def prune_empty(directory):
     """Delete logs that hold headers but no observations, and cut the half row a power loss left at the end of a log.
     Unreadable files are left alone."""

@@ -12,8 +12,8 @@ Then the menu shows eight tiles. Press the letter to jump straight to one:
 | --- | --- | --- |
 | **W** | Wardrive | Start a wardrive, or go back to the one running. |
 | **R** | Recon | Look for cameras, trackers and other surveillance gear. See [Drive Alerts and Recon](alerts.md). |
-| **L** | Logs | Your saved wardrives. |
-| **U** | Uploads | What has been sent to WiGLE, WDGWars and Wardrift. |
+| **L** | Logs | Your saved wardrives, a report on each one, and what has been sent to WiGLE, WDGWars and Wardrift. See [Logs screen](wardrive.md#logs-screen). |
+| **A** | Radio | What the radios beside Wi-Fi and Bluetooth hear. With an RTL-SDR stick, the aircraft around you. With the LoRa cap, the mesh nodes around you. See [Aircraft and LoRa](aircraft-and-lora.md#aircraft-viewer). |
 | **H** | Hardware | Everything that is plugged in, and any problem with it. |
 | **S** | Settings | See [Settings](settings.md). |
 | **T** | Stats | Your own numbers and ranks on WiGLE, WDGWars and Wardrift. See [Stats](stats.md). |
@@ -22,6 +22,8 @@ Then the menu shows eight tiles. Press the letter to jump straight to one:
 **About** is the last line of **Settings**, with the version, the credits and **T** for tips. To get there fast, press **S** and move up once: the list goes round to its last line. Before 1.4.0, About was a tile on the menu.
 
 **Keys**, with your upload keys, is the line above About. Press **S** and move up twice. Before 1.4.17, Keys was a tile on the menu, with the key **K**. See [Uploads](uploads.md#where-keys-is).
+
+**Uploads** was a tile of its own, with the key **U**, up to 1.4.23. It is now part of **Logs**, and **Radio** has its place on the menu. See [Uploads](uploads.md#uploads-on-the-logs-screen).
 
 **Settings > Theme** changes the colors of every screen. See [Themes](settings.md#themes).
 

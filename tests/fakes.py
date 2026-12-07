@@ -1223,6 +1223,23 @@ class FakeRadio:
         self.packets, self.opened, self.tuned, self.closed, self.error = [], [], [], 0, error
         self.profile = None
         self.alive_error = None
+        # What it was told to send, as (frame, profile, dBm, packets still waiting, thread), and how a send ends.
+        self.transmitted, self.tx_result, self.tx_error = [], "sent", None
+
+    def transmit(self, frame, profile, dbm, wait=None):
+        import threading
+        from quartermaster.lora import sx1262
+        if profile != self.profile:
+            raise sx1262.TxRefused("profile")
+        if self.packets:
+            return "busy", 0.0
+        self.transmitted.append((bytes(frame), profile, dbm, len(self.packets), threading.current_thread().name))
+        if self.tx_error is not None:
+            raise self.tx_error
+        if self.tx_result == "stopped":
+            while not wait(0.002):
+                pass
+        return self.tx_result, 0.0 if self.tx_result == "busy" else 0.5
 
     def alive(self):
         from quartermaster.lora import sx1262

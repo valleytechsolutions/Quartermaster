@@ -17,7 +17,7 @@ from quartermaster.nodes import esp32, flasher
 from quartermaster.nodes.esp32 import NOT_PLUGGED, UNPLUGGED
 from quartermaster.online import accounts, updates_check, uploads
 from quartermaster.system import config, hardware, ownership
-from quartermaster.ui import gfx, node_screen, recon_screens, screens, sky_screens, stats_screen
+from quartermaster.ui import gfx, node_screen, radio_screens, recon_screens, screens, sky_screens, stats_screen
 from quartermaster.ui.app import App, serial_ports
 from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, NO_FIX, Boards, Display, FakeAir, FakeFlasher, FakeHub, FakeNode, Fleet, Gps,
@@ -111,16 +111,19 @@ def test_menu_opens_every_screen_and_quits(tmp_path, drawn):
     text = screen_text(app, drawn)
     assert "QUARTERMASTER" in text and "3 radios" in text and "0 of 3 linked" in text and "GPS 14" in text
     assert "Stats" in text.split("\n") and "Keys" not in text.split("\n")
-    for letter, kind in (("L", screens.Logs), ("U", screens.Uploads), ("H", screens.Hardware),
+    for letter, kind in (("L", screens.Logs), ("A", radio_screens.RadioMenu), ("H", screens.Hardware),
                          ("S", screens.Settings), ("T", stats_screen.StatsPages), ("N", node_screen.NodeMenu),
                          ("R", recon_screens.Recon)):
         press(app, letter)
         assert isinstance(app.screen, kind) and len(app.stack) == 2
         press(app, "ESC")
         assert isinstance(app.screen, screens.Home)
-    for letter in "AK":
+    for letter in "UK":
         press(app, letter)
         assert isinstance(app.screen, screens.Home) and len(app.stack) == 1
+    press(app, "L", "S")
+    assert isinstance(app.screen, screens.Uploads) and len(app.stack) == 3      # the upload sites are part of Logs
+    press(app, "ESC", "ESC")
     press(app, "S", "UP", "UP", "ENTER")
     assert isinstance(app.screen, screens.Keys) and app.stack[1].items[-2][0] == "keys"
     press(app, "ESC")
@@ -197,7 +200,7 @@ def test_an_empty_list_offers_only_the_keys_that_do_something(tmp_path):
     lists = (screens.Logs(), screens.IgnoreList(), recon_screens.MyAlerts(), recon_screens.SkipList(),
              sky_screens.Captures(Viewer()))
     assert [screen.hints(app) for screen in lists] == [
-        [("U", "Upload now"), ("Esc", "Back")], [("A", "Add"), ("Esc", "Back")], [("A", "Add"), ("Esc", "Back")],
+        [("S", "Sites"), ("Esc", "Back")], [("A", "Add"), ("Esc", "Back")], [("A", "Add"), ("Esc", "Back")],
         [("Esc", "Back")], [("Esc", "Back")]]
     press(app, "W", "A")
     assert isinstance(app.screen, recon_screens.DriveAlerts)
@@ -213,7 +216,7 @@ def test_an_empty_list_offers_only_the_keys_that_do_something(tmp_path):
     Viewer.folder.mkdir()
     (Viewer.folder / "quartermaster_20261118-110640.track.csv").write_text("time\n")
     assert [screen.hints(app) for screen in lists] == [
-        [("OK", "Details"), ("U", "Upload now"), ("F/X", "Move"), ("Esc", "Back")],
+        [("OK", "Details"), ("U", "Upload now"), ("S", "Sites"), ("F/X", "Move"), ("Esc", "Back")],
         [("A", "Add"), ("D", "Remove"), ("Esc", "Back")], [("A", "Add"), ("D", "Remove"), ("Esc", "Back")],
         [("D", "Remove"), ("Esc", "Back")], [("D", "Delete"), ("F/X", "Move"), ("Esc", "Back")]]
 
@@ -584,6 +587,30 @@ def test_the_wardrive_screen_waits_for_the_fix_then_shows_the_counters(tmp_path,
     app.stop_wardrive()
 
 
+def test_a_stopped_bluetooth_scan_shows_on_its_counter_even_behind_a_gps_message(tmp_path, drawn):
+    app = make_app(tmp_path)
+    press(app, "W")
+    app.drive._wifi_sink(networks(2), ADAPTERS[0])
+    app.drive.ble_error = "Bluetooth is restarting. It comes back by itself"
+    app.gps.fix = dict(NO_FIX, source="CP210x USB GPS (/dev/ttyUSB0)")
+    text = screen_text(app, drawn)
+    assert "BLUETOOTH OFF" in text and "GPS fix lost" in text
+    app.drive._node_ble([{"address": "AA:BB:CC:00:00:01", "rssi": -60, "address_type": 0}])
+    text = screen_text(app, drawn)
+    assert "BT: NODES ONLY" in text and "BLUETOOTH OFF" not in text, "nodes still hear Bluetooth for the drive"
+    app.drive._node_ble_at -= 31
+    assert "BT: NODES ONLY" in screen_text(app, drawn), "a node repeats a steady device only every 30 seconds"
+    app.drive._node_ble_at -= 3600
+    assert "BLUETOOTH OFF" in screen_text(app, drawn), "a node that went quiet no longer speaks for Bluetooth"
+    app.drive.ble_error = "Bluetooth discovery is starting"
+    text = screen_text(app, drawn)
+    assert "BLUETOOTH OFF" not in text and "Bluetooth discovery is starting" not in text, \
+        "a scan started again after a quiet spell is not a problem to show"
+    app.drive.ble_error = ""
+    assert "BLUETOOTH OFF" not in screen_text(app, drawn)
+    app.stop_wardrive()
+
+
 def test_a_fix_too_old_to_use_is_said_while_waiting(tmp_path, drawn):
     app = make_app(tmp_path, fix=dict(FIX, age_seconds=30.0, source="gpsd"))
     press(app, "W")
@@ -705,7 +732,7 @@ def test_keys_are_typed_tested_and_removed_on_the_device(tmp_path, drawn):
     assert isinstance(app.screen, screens.Settings) and "1 of 3 set" in screen_text(app, drawn)
     press(app, "ENTER", "DOWN", "DOWN", "DOWN", "D", "Y")
     assert accounts.load(tmp_path / "accounts.json")["wdgwars_key"] == "" and "wdgwars" not in app.tests
-    press(app, "ESC", "ESC", "U")
+    press(app, "ESC", "ESC", "L", "S")
     text = screen_text(app, drawn)
     assert "Add a key to start uploading" in text and text.count("NO KEY") == 3
 
@@ -1018,7 +1045,11 @@ def test_boot_animation_then_menu_and_auto_start(tmp_path, drawn):
 
 def test_uploads_screen_reports_each_site(tmp_path, drawn):
     app = make_app(tmp_path, keys=dict(KEYS, wardrift_key=""))
-    press(app, "W", "ENTER", "ENTER", "ESC", "U")
+    press(app, "W", "ENTER", "ENTER", "ESC", "L")
+    text = screen_text(app, drawn).split("\n")
+    assert "2 uploads waiting" in text and "Automatic" in text and "1 log" in text, "Logs says how the uploads stand"
+    press(app, "S")
+    assert isinstance(app.screen, screens.Uploads) and app.screen.title == "UPLOAD SITES"
     text = screen_text(app, drawn)
     assert "2 uploads waiting" in text and text.count("KEY SAVED") == 2 and "NO KEY" in text
     assert "1 waiting" in text and "0 sent" in text
@@ -1034,6 +1065,22 @@ def test_uploads_screen_reports_each_site(tmp_path, drawn):
     app.cfg["auto_upload"] = False
     app.stale()
     assert "Manual" in screen_text(app, drawn)
+    press(app, "ESC")
+    text = screen_text(app, drawn).split("\n")
+    assert isinstance(app.screen, screens.Logs) and "Every log has been sent" in text and "Manual" in text
+
+
+def test_logs_says_how_to_send_by_hand_when_automatic_uploads_are_off(tmp_path, drawn):
+    app = make_app(tmp_path, keys=KEYS)
+    app.cfg["auto_upload"] = False
+    press(app, "W", "ENTER", "ENTER", "ESC", "L")
+    text = screen_text(app, drawn).split("\n")
+    assert "3 uploads waiting. Press U to send" in text and "Manual" in text
+    assert app.screen.VISIBLE == 6 and app.screen.refresh == 2.0
+    press(app, "U")
+    assert "Uploading now" in app.toast_text
+    press(app, "S")
+    assert "3 uploads waiting. Press OK to send" in screen_text(app, drawn).split("\n")
 
 
 def test_a_key_that_tests_good_after_a_refusal_is_used_again(tmp_path, drawn):
@@ -1050,7 +1097,7 @@ def test_a_key_that_tests_good_after_a_refusal_is_used_again(tmp_path, drawn):
     assert app.uploader.run_pass() is False
     name = app.log_files(refresh=True)[0]["name"]
     app.stale()
-    press(app, "U")
+    press(app, "L", "S")
     assert "KEY REFUSED" in screen_text(app, drawn) and app.uploader.blocked == {"wigle": True}
     assert app.uploader.run_pass() is False and app.sent.count(("wigle", name)) == 1
     press(app, "T")
@@ -2489,6 +2536,18 @@ def card_titles(app, monkeypatch):
     return found
 
 
+@pytest.mark.parametrize("enabled,detail", [(True, "Bluetooth scanning is enabled"),
+                                         (False, "Bluetooth scan is off in Settings")])
+def test_hardware_bluetooth_cards_describe_the_setting_while_idle(tmp_path, enabled, detail):
+    hw = Hardware()
+    hw.bluetooth.append({"name": "hci1", "label": "USB Bluetooth", "external": True})
+    app = make_app(tmp_path, hw=hw, ble=enabled)
+    app.open("Hardware")
+    cards = [card for card in app.screen.cards(app) if card["tag"] == "BT"]
+    assert [(card["title"], card["detail"]) for card in cards] == [
+        ("hci0  Built-in Bluetooth", detail), ("hci1  USB Bluetooth", detail)]
+
+
 def test_long_adapter_names_keep_their_card_titles_whole(tmp_path, monkeypatch):
     axml, ach = hardware.USB_ADAPTERS["0e8d:7961"], hardware.USB_ADAPTERS["0bda:8812"]
     app = make_app(tmp_path, hw=Hardware(adapters=[dict(ADAPTERS[0], label=axml)] + ADAPTERS[1:]))
@@ -2868,8 +2927,8 @@ def mesh_app(tmp_path, cap=None, **settings):
     from tests.fakes import FakeCap
     app = make_app(tmp_path, **dict(dict(country_set=True), **settings))
     app.cap = cap or FakeCap()
-    app.wardrive_factory = lambda c, g: Wardrive(c, g, root=tmp_path, adapters=ADAPTERS, ble=NoBle(), fleet=Fleet,
-                                                 clock=lambda: NOW, cap=app.cap)
+    app.wardrive_factory = lambda c, g, **extra: Wardrive(c, g, root=tmp_path, adapters=ADAPTERS, ble=NoBle(),
+                                                          fleet=Fleet, clock=lambda: NOW, cap=app.cap, **extra)
     return app
 
 

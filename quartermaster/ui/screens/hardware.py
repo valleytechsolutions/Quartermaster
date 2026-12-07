@@ -110,7 +110,7 @@ class Hardware(Screen):
                               "detail": "Bluetooth devices cannot be logged."})
             else:
                 cards.append({"tag": "BT", "color": CYAN, "title": "%s  %s" % (radio["name"], radio["label"]),
-                              "detail": "Scans Bluetooth LE and classic" if app.cfg.get("ble", True)
+                              "detail": "Bluetooth scanning is enabled" if app.cfg.get("ble", True)
                               else "Bluetooth scan is off in Settings"})
         return cards
 
@@ -393,6 +393,9 @@ def sky_ready(app):
         return False, "No RTL-SDR stick is plugged in"
     if use == adsb.BUSY:
         return False, adsb.WORDS[adsb.BUSY]
+    if getattr(getattr(app, "sticks", None), "holder", ""):
+        # A check of the stick ends with its screen, and the stick rests for a moment before the next reader.
+        return False, "One moment. The stick is still being let go"
     if "rtl_adsb" not in os.path.basename(getattr(app.hw, "decoder", "") or ""):
         return False, adsb.WORDS[adsb.NO_TOOLS]
     return True, ""

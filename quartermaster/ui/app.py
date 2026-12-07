@@ -10,7 +10,7 @@ from PIL import Image
 
 from quartermaster.aircraft import adsb, skyview
 from quartermaster.alerts import drive_watch, tones
-from quartermaster.lora import mesh, sx1262
+from quartermaster.lora import mesh, session as lora_session, sx1262
 from quartermaster.modes import engine
 from quartermaster.modes.engine import DEFAULT_ROOT, Wardrive
 from quartermaster.modes.foxhunt import FoxHunt
@@ -22,12 +22,14 @@ from quartermaster.nodes.jcmk import JcmkLink
 from quartermaster.online import accounts, updates_check, uploads
 from quartermaster.online.setup_server import SetupServer
 from quartermaster.online.stats import Stats, path_for
+from quartermaster.sdr import runner as stick_runner
 from quartermaster.system import config, faults, hardware, power, powerguard, selfupdate
-from quartermaster.ui import fox_screen, icons, recon_screens, screens
+from quartermaster.ui import fox_screen, icons, lora_screens, recon_screens, screens
 from quartermaster.ui.gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE,
                                   TEXT, W, Canvas, clock, dim, font, set_theme)
 from quartermaster.ui.keys import navigation
 from quartermaster.ui.node_screen import NodeMenu
+from quartermaster.ui.radio_screens import RadioMenu
 from quartermaster.ui.stats_screen import StatsPages
 
 STALL_SECONDS = 10
@@ -242,7 +244,7 @@ class App:
     def __init__(self, display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=True, wardrive=None, recon=None,
                  uploader=None, hw=None, accounts_path=None, config_path=None, tester=uploads.test,
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
-                 viewer=None, intro=None, stats=None, fox=None):
+                 viewer=None, intro=None, stats=None, fox=None, stick=None):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
         self._restored = cfg.pop("config_restored", None)
         set_theme(cfg.get("theme"))
@@ -260,16 +262,24 @@ class App:
         self.nodes.on_key = lambda key: self.call_soon(lambda: self.change("cluster_key", key))
         self.cap = cap if cap is not None else sx1262.Cap(getattr(gps, "rails", None))
         self.country_asked = False
-        self.player = tones.Player()
-        self.wardrive_factory = wardrive or (lambda c, g: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap,
-                                                                   player=self.player,
-                                                                   display_profile=getattr(display, "profile", "cardputer")))
+        self.player = tones.Player(cardputer=getattr(display, "profile", "cardputer") == "cardputer")
+        self.wardrive_factory = wardrive or (
+            lambda c, g, **extra: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap, player=self.player,
+                                           display_profile=getattr(display, "profile", "cardputer"), **extra))
         self.recon = recon or Recon(cfg, gps, root=root, nodes=self.nodes, sound=AlertSound(self.player))
         self.fox_factory = fox or (lambda c, device: FoxHunt(c, device, self.gps))
         self.fox = None
         self.viewer_factory = viewer or (lambda: skyview.Viewer(
             root, gps, drive=lambda: self.drive if self.wardriving else None, diy=bool(self.square)))
         self.sky = None
+        self.stick_factory = stick or stick_runner.Broker
+        self.sticks = None              # what runs a tool on the RTL-SDR stick, made when the first one is asked for
+        self._drive_waits = False
+        self._drive_wants = (True, False)       # the wardrive last asked for while the stick was let go
+        self.lora = None                # the LoRa screen's own listening, only while no wardrive runs
+        self.lora_feed = lora_session.Feed()
+        self.lora_sender = None         # what the LoRa screen sends through, made when sending is first used
+        self.lora_send_choice = None
         self.biscuit = BiscuitLink()
         self.jcmk = JcmkLink()
         self.flasher_class = flasher_class
@@ -388,7 +398,7 @@ class App:
     def open(self, name):
         if name == "Wardrive":
             return self.start_wardrive()
-        factory = {"Recon": recon_screens.Recon, "Logs": screens.Logs, "Uploads": screens.Uploads,
+        factory = {"Recon": recon_screens.Recon, "Logs": screens.Logs, "Radio": RadioMenu,
                    "Hardware": screens.Hardware, "Settings": lambda: screens.Settings(diy=bool(self.square)),
                    "Keys": screens.Keys, "Node": NodeMenu, "Stats": StatsPages}
         self.home()
@@ -424,7 +434,7 @@ class App:
             return "%s %s." % (stops, failed)
         if self.wardriving and self.drive.waiting:
             return "%s No GPS fix yet, so nothing is logged." % stops
-        if self.wardriving and self.drive.log_path is None:
+        if self.wardriving and self.drive.log_path is None and not self.lora_drive_heard():
             return "%s Nothing has been logged yet." % stops
         return saved
 
@@ -490,6 +500,8 @@ class App:
             self.uploader.kick()
         if key == "country":
             self.nodes.set_country(value)
+        if key in ("lora_tx", "lora"):
+            self.lora_arm()
         if key == "lora" and value is not False and self.cap.state == sx1262.OFF:
             self.cap.state = sx1262.CHECKING
             self.cap.start()
@@ -541,6 +553,8 @@ class App:
             return
         if not self.cfg.get("drive_alert_tones", True):
             return self.toast("Alert tones are off", AMBER)
+        if self.cfg.get("drive_alert_volume") == "off":
+            return self.toast("Tone volume is Silent", AMBER)
         played = self.player.play(tone, self.cfg.get("drive_alert_volume", "medium"), preview=True)
         if not played or getattr(self.player, "unheard", False):
             self.toast("No speaker found", AMBER)
@@ -593,7 +607,8 @@ class App:
         if state == sx1262.FOUND and self._cap_state == sx1262.ABSENT and not self.wardriving:
             self.toast("LoRa cap found. Mesh nodes are logged on a wardrive.", GREEN, 5)
         self._cap_state = state
-        if state == sx1262.ABSENT and self.cfg.get("lora", "auto") == "auto" and not self.wardriving:
+        if state == sx1262.ABSENT and self.cfg.get("lora", "auto") == "auto" and not self.wardriving and \
+                self.lora is None:
             cap.look_again()
 
     def plugged(self):
@@ -626,8 +641,10 @@ class App:
         self._plugs = found
         if before is None or not self.wardriving:
             return
-        added = [found[key] for key in found if key not in before]
-        removed = [before[key] for key in before if key not in found]
+        # A LoRa wardrive uses the cap and the GPS alone: no other radio coming or going matters to it.
+        only = ("gps", "cap") if getattr(self.drive, "lora_only", False) else None
+        added = [found[key] for key in found if key not in before and (only is None or key[0] in only)]
+        removed = [before[key] for key in before if key not in found and (only is None or key[0] in only)]
         if len(added) + len(removed) > 1:
             self.toast("%d devices changed. See Hardware." % (len(added) + len(removed)), AMBER, 5)
         elif added:
@@ -795,6 +812,26 @@ class App:
                                 on_upload=lambda: self.call_soon(self.upload_now), tester=tested,
                                 marks=self.uploader.marks, diy=bool(self.square))
 
+    def stick_tool(self):
+        """What starts the tools that open the RTL-SDR stick outside a wardrive, one at a time."""
+        if self.sticks is None:
+            self.sticks = self.stick_factory()
+        return self.sticks
+
+    def stick_yields(self, then):
+        """True when a tool still has the RTL-SDR stick. It is asked to let go, and then() runs on the screen thread
+        once the stick is free, so that what wanted the stick never opens it while the tool still has it."""
+        if self.sticks is None or not self.sticks.holder:
+            return False
+        if not self._drive_waits:
+            self._drive_waits = True
+
+            def free():
+                self._drive_waits = False
+                then()
+            self.sticks.stop(lambda: self.call_soon(free))
+        return True
+
     def sky_open(self):
         """The aircraft viewer's session, started when its screen opens."""
         if self.sky is None:
@@ -815,6 +852,82 @@ class App:
         if name:
             self.toast("Capture saved in quartermaster/aircraft", GREEN, 5)
 
+    def lora_open(self):
+        """The listener the LoRa screen shows, with the screen's feed on it, or None when nothing listens. During a
+        wardrive that is the wardrive's own listener, which is only looked at. Outside one, listening starts here
+        and lasts until lora_close."""
+        if self.wardriving:
+            self._lora_stop()
+            live = self.drive.mesh
+        else:
+            live = self.lora
+            if live is None and lora_screens.why_quiet(self) is None:
+                live = lora_session.Session(self.gps, self.cap.radio, self.lora_plan())
+                live.presence = self._lora_presence
+                self.lora = live
+                self.lora_arm()
+                live.begin()
+        if live is not None and self.lora_feed not in live.taps:
+            live.taps = (self.lora_feed,)
+        if live is not None and live is self.lora and live.state == mesh.LISTENING and \
+                self.cap.state == sx1262.ABSENT:
+            self.cap.state = sx1262.FOUND       # set to On, the cap was never looked for: listening found it
+        return live
+
+    def lora_sending(self):
+        """What the LoRa screen sends through. Made when first asked for, so nothing of it loads before."""
+        if self.lora_sender is None:
+            from quartermaster.lora import sending
+            self.lora_sender = sending.Sender(lambda: self.cfg, self.lora_feed)
+        return self.lora_sender
+
+    def lora_arm(self):
+        """Let the LoRa screen's own listening send while sending is on, and leave this device's own node out of
+        what it hears. A wardrive's listener is never let: it only listens."""
+        live = self.lora
+        if live is None:
+            return
+        if self.cfg.get("lora_tx") is True and self.cfg.get("lora", "auto") is not False:
+            sender = self.lora_sending()
+            live.own = sender.own()
+            self.lora_feed.own = sender.node
+            live.permit = sender.permit
+        else:
+            live.permit = None
+
+    def lora_plan(self):
+        """What the LoRa screen listens to by itself: the saved choice, or everything in turn where the country has
+        no such channel."""
+        country = self.cfg.get("country", "US")
+        return sx1262.listen(country, self.cfg.get("lora_listen", "all")) or sx1262.plan(country)
+
+    def lora_listen(self, choice):
+        """Listen to another choice of sx1262.LISTEN from now on, and keep it. Only the screen's own listening
+        changes: a wardrive always listens to everything in turn."""
+        self.change("lora_listen", choice)
+        if self.lora is not None:
+            self.lora.replan(self.lora_plan())
+
+    def lora_close(self):
+        """End what the LoRa screen started, and stop telling it of the wardrive's packets."""
+        self._lora_stop()
+        live = getattr(self.drive, "mesh", None)
+        if live is not None:
+            live.taps = ()
+        self.lora_feed.clear()
+
+    def _lora_stop(self):
+        live, self.lora = self.lora, None
+        if live is not None:
+            live.taps = ()
+            try:
+                live.stop()
+            except Exception:
+                faults.note("Closing the LoRa screen")
+
+    def _lora_presence(self, present):
+        self.cap.state = sx1262.FOUND if present else sx1262.ABSENT
+
     def node_mode(self):
         """The name of the node mode that runs, or None."""
         return "Biscuit" if self.biscuit.running else "JCMK" if self.jcmk.running else None
@@ -826,7 +939,15 @@ class App:
             self.toast(NODE_ON % (mode, mode) if self.square else NODE_ON_SHORT % mode, AMBER, 4)
         return bool(mode)
 
-    def start_wardrive(self, ask=True):
+    def lora_drive_heard(self):
+        """How many mesh nodes a running LoRa wardrive has heard: what it has to save. 0 on any other wardrive."""
+        drive = self.drive
+        if not self.wardriving or not getattr(drive, "lora_only", False):
+            return 0
+        return getattr(drive.mesh, "count", 0) or 0
+
+    def start_wardrive(self, ask=True, lora_only=False):
+        """lora_only: a LoRa wardrive, which logs mesh nodes with the LoRa cap and starts no other radio."""
         if self.node_mode_on():
             return False
         if self.wardriving:
@@ -834,17 +955,34 @@ class App:
                 self.home()
                 self.push(screens.Wardrive(self))
             return True
+        if lora_only:
+            quiet = lora_screens.why_quiet(self)
+            if quiet:
+                self.toast(quiet[0], AMBER, 5)
+                return False
+        # The one asked for last is the one that starts: a full Wardrive pressed after a LoRa one, or the other
+        # way round, while the stick is let go.
+        self._drive_wants = (ask, lora_only)
+        if self.stick_yields(lambda: self.start_wardrive(*self._drive_wants)):
+            # A check of the stick is still running. It ends first: the wardrive starts by itself a moment later.
+            self.toast("Letting go of the RTL-SDR stick", GOLD, 3)
+            return False
         if self.sky is not None:
             self.home()
         if self.recon_running:
             self.confirm("Stop Recon first?", "Recon and a wardrive never run together. Recon stops and the "
-                         "wardrive starts.", "Start wardrive", self._swap_to_wardrive, default=1)
+                         "wardrive starts.", "Start wardrive",
+                         (lambda: self._swap_to_wardrive(True)) if lora_only else self._swap_to_wardrive, default=1)
             return False
-        if ask and self.ask_country():
+        if not lora_only and ask and self.ask_country():
             return False
-        drive = self.wardrive_factory(self.cfg, self.gps)
+        drive = self.wardrive_factory(self.cfg, self.gps, **({"lora_only": True} if lora_only else {}))
         if drive.leftovers():
             self.busy("Finishing the last wardrive…")
+        self._lora_stop()       # the wardrive listens with the cap itself: the LoRa screen lets go of it first
+        if self.lora_sender is not None or self.cfg.get("lora_tx") is True:
+            # A relay may still repeat what this device sent a moment ago: that is not a node met on the drive.
+            drive.mesh_own = self.lora_sending().own()
         try:
             drive.start()
         except RuntimeError as exc:
@@ -857,7 +995,7 @@ class App:
         self.stale()
         self.home()
         self.push(screens.Wardrive(self))
-        if self.hw.stalled:
+        if self.hw.stalled and not lora_only:
             label = self.hw.stalled[0]["label"]
             text = "%s is not starting. See Hardware" % label
             if not (screens.Wardrive.warning(self, drive.status()) or ("",))[0].startswith(text):
@@ -880,9 +1018,9 @@ class App:
                                  self.cfg.get("country"), chosen))
         return True
 
-    def _swap_to_wardrive(self):
+    def _swap_to_wardrive(self, lora_only=False):
         self.stop_recon()
-        self.start_wardrive()
+        self.start_wardrive(lora_only=lora_only)
 
     def ask_stop_wardrive(self):
         self.push(screens.Confirm("Stop the wardrive?",
@@ -906,6 +1044,8 @@ class App:
         lost = screens.plural(found["wifi"], "network")
         if found["ble"]:
             lost += " and %s" % screens.plural(found["ble"], "Bluetooth device")
+        if getattr(self.drive, "lora_only", False):
+            lost = screens.plural(self.lora_drive_heard(), "mesh node")
         if self.sent_early(path.name for path in self.drive.log_paths):
             detail = "%s will be removed from this device. Parts already uploaded stay on the upload sites."
         else:
@@ -1310,7 +1450,8 @@ class App:
         self.stop_wardrive()
         self.stop_recon()
         self.end_fox()
-        saved = drive is not None and drive.log_path is not None and not drive.failed
+        saved = drive is not None and not drive.failed and (
+            drive.log_path is not None or bool(getattr(drive, "lora_only", False) and drive.mesh_path is not None))
         self._closing = time.monotonic() + CLOSING_SECONDS
         self.toast("Battery almost empty. %s" % ("Wardrive saved. Closing now." if saved else "Closing now."), RED,
                    CLOSING_SECONDS)
@@ -1401,7 +1542,7 @@ class App:
         if version is None or self.restart_for is not None:
             return
         if self.wardriving or self.recon_running or self.fox_running or self.flashing() or self.biscuit.running or \
-                self.jcmk.running:
+                self.jcmk.running or getattr(self.sticks, "holder", ""):
             if not self._restart_told:
                 self._restart_told = True
                 self.toast("Quartermaster %s is installed. It starts when you stop." % version, GOLD, 8)
@@ -1439,4 +1580,6 @@ class App:
         self.uploader.stop()
         self.nodes.stop()
         self.hw.stop()
+        if self.sticks is not None:
+            self.sticks.close()
         self.player.stop()

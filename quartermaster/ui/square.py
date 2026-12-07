@@ -14,7 +14,9 @@ from quartermaster.ui.gfx import (AMBER, BG, CYAN, FAINT, FOOTER_H, GOLD, GOLD_I
                                   human_distance, rssi_color)
 from quartermaster.ui.jcmk_screen import JcmkNode
 from quartermaster.ui.keys import Key
+from quartermaster.ui.listen_screens import ListenScreen
 from quartermaster.ui.node_screen import NodeMenu
+from quartermaster.ui.radio_screens import RadioMenu
 from quartermaster.ui.stats_screen import StatsPages
 
 
@@ -639,8 +641,8 @@ class SquareUI:
         elif isinstance(screen, sky_screens.Captures):
             self.captures(c, app, screen)
             foot = "K2 back · K3 actions"
-        elif isinstance(screen, (BiscuitNode, JcmkNode, NodeMenu, StatsPages, screens.Nodes, screens.NodeDetail,
-                                 screens.FlashTargets, screens.Flashing, screens.Pairing)):
+        elif isinstance(screen, (BiscuitNode, JcmkNode, ListenScreen, NodeMenu, RadioMenu, StatsPages, screens.Nodes,
+                                 screens.NodeDetail, screens.FlashTargets, screens.Flashing, screens.Pairing)):
             foot = screen.square(self, c, app)
         elif isinstance(screen, screens.About):
             y = self.paragraph(c, "Quartermaster " + __version__, self.top + 3, GOLD)

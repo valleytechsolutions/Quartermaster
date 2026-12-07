@@ -96,8 +96,9 @@ SECTIONS = [
          "Warns you about the devices you pick while you wardrive, from what the scan already hears."),
         ("drive_alert_types", "Alert me about", None, "Which kinds of device alert, and the tone of each."),
         ("drive_alert_tones", "Alert tones", ON_OFF, "Off shows alerts on screen without a sound."),
-        ("drive_alert_volume", "Tone volume", [("high", "Loud"), ("medium", "Medium"), ("low", "Quiet")],
-         "How loud alert tones play, in wardrive alerts and in Recon."),
+        ("drive_alert_volume", "Tone volume", [("high", "Loud"), ("kinda", "Kinda loud"), ("medium", "Medium"),
+                                               ("low", "Quiet"), ("off", "Silent")],
+         "Wardrive alerts and Recon. Kinda loud is 70 %, Medium 45 %, Quiet 20 % of Loud."),
         ("alert_place", "Alert position", [("bottom", "Bottom"), ("top", "Top")],
          "Where alert banners show, in wardrive alerts and in Recon. Del hides one, Q is quiet for 10 min."),
         ("drive_alert_min", "Alert from", [("medium", "Medium evidence"), ("high", "Strong only"),
@@ -119,8 +120,8 @@ SECTIONS = [
                                                     ("high", "Strong only")], "Weakest evidence listed in Recon."),
         ("recon_alert_min", "Alert from", [("medium", "Medium evidence"), ("high", "Strong only"),
                                            ("low", "Weak hints")], "Evidence needed before Recon alerts you."),
-        ("recon_sound", "Alert sound", ON_OFF, "Recon uses the Flock, Axon and adult device tones from Drive Alerts. "
-         "Other alerts beep."),
+        ("recon_sound", "Alert sound", ON_OFF, "Recon plays the tone each kind has in Drive Alerts > Alert me about, "
+         "at the Tone volume."),
         ("recon_categories", "Watch list", None, "Kinds of devices Recon looks for."),
         ("fox_volume", "Fox hunt sound", [("medium", "Medium"), ("high", "Loud"), ("low", "Quiet"), ("off", "Off")],
          "How loud a fox hunt beeps. Faster and higher as you get closer."),
@@ -149,7 +150,15 @@ NODE_SETTINGS = [
 SETTINGS = [item for _, items in SECTIONS for item in items] + NODE_SETTINGS
 DEFAULTS = {key: choices[0][0] for key, _, choices, _ in SETTINGS if choices}
 DEFAULTS.update(min_rssi=-100, rssi_step=4, relog_meters=25, relog_seconds=30, ble_interval=1.0,
-                drive_alert_volume="medium")
+                drive_alert_volume="medium", lora_listen="all", lora_tx=False, lora_tx_dbm=17, sdr_ppm=0,
+                listen_hz=0, listen_mode="wfm", listen_band="", listen_step=0, listen_squelch=0, listen_gain=-1,
+                listen_volume="medium", listen_told=False)
+# What Listen may be set to. The same lists as in quartermaster.sdr.listen, which is a layer above this one.
+LISTEN_HZ = (24_000_000, 1_766_000_000)
+LISTEN_MODES = ("am", "nfm", "wfm")
+LISTEN_STEPS = (0, 5000, 8333, 12500, 25000, 100000, 200000, 1000000)
+LISTEN_GAINS = (-1, 0, 77, 144, 197, 254, 297, 338, 372, 402, 445, 496)
+LISTEN_VOLUMES = ("low", "medium", "high")
 LISTS = ("ignore", "recon_categories", "nodes", "drive_alert_types", "drive_alert_mute", "drive_watch",
          "drive_alert_skip")
 MAX_IGNORED = 64
@@ -282,6 +291,26 @@ def load(path=PATH):
     for key, _, choices, _ in SETTINGS:
         if choices and key in data and any(data[key] == v and type(data[key]) is type(v) for v, _ in choices):
             cfg[key] = data[key]
+    if data.get("lora_listen") in ("all", "longfast", "longturbo", "meshcore"):
+        cfg["lora_listen"] = data["lora_listen"]
+    # Sending on LoRa is off unless the file says a plain true, and the power is one of the three offered.
+    cfg["lora_tx"] = data.get("lora_tx") is True
+    if data.get("lora_tx_dbm") in (10, 17, 22) and type(data["lora_tx_dbm"]) is int:
+        cfg["lora_tx_dbm"] = data["lora_tx_dbm"]
+    # The clock correction of the RTL-SDR stick is a whole number of ppm no working stick is further off than.
+    if type(data.get("sdr_ppm")) is int and -200 <= data["sdr_ppm"] <= 200:
+        cfg["sdr_ppm"] = data["sdr_ppm"]
+    # Where Listen was left: a frequency a stick can tune, and settings from the lists Listen offers.
+    hz = data.get("listen_hz")
+    if type(hz) is int and (hz == 0 or LISTEN_HZ[0] <= hz <= LISTEN_HZ[1]):
+        cfg["listen_hz"] = hz
+    for key, allowed in (("listen_mode", LISTEN_MODES), ("listen_step", LISTEN_STEPS), ("listen_gain", LISTEN_GAINS),
+                         ("listen_volume", LISTEN_VOLUMES), ("listen_squelch", tuple(range(10)))):
+        if key in data and any(data[key] == value and type(data[key]) is type(value) for value in allowed):
+            cfg[key] = data[key]
+    if isinstance(data.get("listen_band"), str) and re.fullmatch(r"[a-z0-9]{0,8}", data["listen_band"]):
+        cfg["listen_band"] = data["listen_band"]
+    cfg["listen_told"] = data.get("listen_told") is True
     adapter = data.get("deep_scan_adapter")
     if isinstance(adapter, str) and _IFACE.fullmatch(adapter):
         cfg["deep_scan_adapter"] = adapter

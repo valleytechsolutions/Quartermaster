@@ -185,6 +185,77 @@ def sample_stats(saved, signed_in=True):
     return held
 
 
+def lora_pages(app, shot):
+    """LoRa in Radio, with the nodes and packets its own listening has heard: the list, the packets and one node."""
+    from types import SimpleNamespace
+    if app.square:
+        return                                              # the LoRa cap only fits the Cardputer
+    absent, app.cap = app.cap, FakeCap()
+    press(app, "DOWN", "ENTER")
+    live, feed = app.lora, app.lora_feed
+    assert live is not None, "the LoRa screen did not start listening"
+    deadline = time.monotonic() + 5
+    while live.state != mesh.LISTENING and time.monotonic() < deadline:
+        time.sleep(0.01)
+    profiles = {profile.protocol: profile for profile in live.plan}
+    now, tick = live.clock(), feed.clock
+    for i in range(9):
+        packet, rssi, snr = MeshNodes.HEARD[i % 3]
+        packet = dict(packet, node=packet["node"][:-1] + str(i))
+        if i > 2:
+            packet.update(name="%s %d" % (packet["name"], i // 3 + 1), short_name="")
+        age = 412 - i * 47
+        with live._lock:
+            live.mesh.hear(packet, rssi - i, snr, now - age, None)
+        feed.clock = lambda age=age: tick() - age
+        raw = bytes([0x11]) + bytes(40) if packet["network"] == "meshcore" else bytes(40)
+        feed(SimpleNamespace(profile=profiles.get(packet["network"]), mesh=live.mesh), raw, rssi - i, snr, packet)
+    for age, network, packet in (
+            (95, "meshtastic", {"network": "meshtastic", "node": "1a2b3c40", "id": "a", "hops": 0,
+                                "text": "Anyone on the hill tonight?"}),
+            (61, "meshcore", {"network": "meshcore", "sender": "Ridge", "id": "b", "hops": 2,
+                              "text": "Copy, 5 by 5 from the ridge"}),
+            (18, "meshtastic", {"network": "meshtastic", "node": "0badcaf1", "id": "c", "hops": 1,
+                                "text": "Net at 8 tonight on LongFast"})):
+        feed.clock = lambda age=age: tick() - age
+        feed(SimpleNamespace(profile=profiles.get(network), mesh=live.mesh), bytes([0x15]) + bytes(40), -97.0, 5.5,
+             packet)
+    # A message of our own, sent and repeated by two relays, under a made-up name that no file is written for.
+    from quartermaster.lora import sending, session as lora_session
+    sender = sending.Sender(lambda: app.cfg, feed)
+    sender.identity = {"version": 1, "meshtastic": {"node": "5ca1ab1e", "long_name": "Quartermaster ab1e",
+                                                    "short_name": "ab1e"}, "meshcore": {"name": "QM-7c21"}}
+    held, app.lora_sender = app.lora_sender, sender
+    sending_was, app.cfg["lora_tx"] = app.cfg.get("lora_tx", False), True
+    feed.clock = lambda: tick() - 9
+    feed.sent(lora_session.Said(feed.clock(), "meshtastic", "Quartermaster ab1e", "On the ridge road, heading north",
+                                "", None, None, None, "mine-1", True))
+    feed.mark("mine-1", lora_session.SENT, "sent")
+    with feed._lock:
+        feed._status["mine-1"][2].update({b"B", b"C"})
+    feed.clock = tick
+    live.packets = 12
+    press(app)
+    shot("lora")
+    press(app, "TAB")
+    shot("lora-chat")
+    press(app, "S")
+    shot("lora-send")
+    press(app, "ENTER")
+    app.screen.value = "Net check from the car park"
+    press(app)
+    shot("lora-compose")
+    press(app, "ESC")
+    app.cfg["lora_tx"], app.lora_sender = sending_was, held
+    app.lora_arm()
+    press(app, "TAB")
+    shot("lora-packets")
+    press(app, "TAB", "ENTER")
+    shot("lora-node")
+    press(app, "ESC", "ESC", "UP")
+    app.cap = absent
+
+
 def stats_pages(app, shot, sign_in=True):
     """The four Stats pages, opened from the menu, and the Wardrift page before anyone has signed in."""
     app.open("Stats")
@@ -523,8 +594,8 @@ def flagged(app):
     r.unseen_alerts = 1
 
 
-FOX_LEVELS = (-88, -78, -70, -62, -54, -45, -34)
-FOX_CLOSE = -19
+FOX_LEVELS = (-88, -70, -62, -54, -46, -38, -29)
+FOX_CLOSE = -15
 # A walk that starts off to the south-west, heads north, turns east past the device and comes back to it.
 FOX_WALK = (lambda n: 0.0000135 * min(n, 60) - 0.0000045 * max(0, n - 80) - 0.0009,
             lambda n: 0.0000045 * n + 0.0000080 * max(0, n - 60) - 0.0007)
@@ -565,6 +636,77 @@ def fox_hunt(app, shot):
     press(app, "ESC", "ESC")
     app.gps.fix = fix
     app.fox_factory = factory
+
+
+def listen_page(app, shot):
+    """Listen in Radio, playing marine channel 16. No program is started for it: the picture is of the screen, with
+    what a radio would tell it filled in by hand. Starts and ends on the Radio list."""
+    from quartermaster.sdr import listen as radio
+    from quartermaster.sdr import runner
+    from quartermaster.ui import radio_screens
+    absent = not hasattr(app.hw, "sdr")
+    before, factory, told = getattr(app.hw, "sdr", None), app.stick_factory, app.cfg.get("listen_told")
+    tool, app.sticks = app.sticks, None
+    app.hw.sdr = [{"usb_id": "0bda:2838", "label": "RTLSDRBlog Blog V4", "port": "1-1.3"}]
+    app.stick_factory = lambda: runner.Broker(which=lambda name: None, rest=0.0)
+    app.cfg["listen_told"] = True
+    app.screen.index = [entry[0] for entry in radio_screens.entries(app)].index("listen")
+    press(app, "ENTER")
+    screen = app.screen
+    if isinstance(screen, radio_screens.RadioMenu):
+        app.toast_until = 0             # this machine cannot play it: there is no screen to show
+    else:
+        deadline = time.monotonic() + 10
+        while (screen.job is not None or app.sticks is not None and app.sticks.holder) and                 time.monotonic() < deadline:
+            app.step(0.01)
+        screen.preset(radio.band("marine", screen.country))
+        screen.squelch, screen.failed = 3, ""
+        screen.session = radio.Session(screen.want(app), screen.squelch, screen.volume)
+        screen.session.view = radio.View(radio.PLAYING, screen.hz, screen.mode, 0.78, True, "auto", "", None)
+        screen.job = runner.Stream(radio.NAME, lambda hold: "")
+        screen.job.state = runner.RUNNING
+        steady(app)
+        shot("listen")
+        screen.job = None
+        press(app, "ESC")
+    if app.sticks is not None:
+        app.sticks.close()
+    app.sticks, app.stick_factory = tool, factory
+    app.cfg["listen_told"] = told
+    app.cfg.update(listen_hz=0, listen_mode="wfm", listen_band="", listen_step=0, listen_squelch=0)
+    app.screen.index = 0
+    if absent:
+        del app.hw.sdr
+    else:
+        app.hw.sdr = before
+    steady(app)
+
+
+def stick_page(app, shot):
+    """Stick in Radio, after a check and a clock measurement of a healthy RTL-SDR Blog V4. Starts and ends on the
+    Radio list, and leaves the stick as unplugged as it found it."""
+    from quartermaster.sdr import check
+    from quartermaster.system import sticks
+    from quartermaster.ui import radio_screens
+    absent = not hasattr(app.hw, "sdr")
+    before = getattr(app.hw, "sdr", None)
+    port = "1-1.3"
+    app.hw.sdr = [{"usb_id": "0bda:2838", "label": "RTLSDRBlog Blog V4", "port": port}]
+    app.screen.index = [entry[0] for entry in radio_screens.entries(app)].index("stick")
+    press(app, "ENTER")
+    screen = app.screen
+    screen.stick(app)
+    screen.facts = {port: sticks.Stick(port, "0bda:2838", "RTLSDRBlog", "Blog V4", "00000001", "")}
+    screen.checks[port] = (check.OK, "Good. No samples lost in 5 s.", "Rafael Micro R828D, 29 gains to 49.6 dB")
+    screen.clocks[port] = (check.OK, "The stick runs +1 ppm off.", 1)
+    shot("stick")
+    press(app, "ESC")
+    app.screen.index = 0
+    if absent:
+        del app.hw.sdr
+    else:
+        app.hw.sdr = before
+    steady(app)
 
 
 def plug_in_stick(app):
@@ -798,8 +940,23 @@ def tour(app, root, shot):
     shot("logs")
     press(app, "ENTER")
     shot("log-detail")
-    press(app, "ESC", "ESC", "U")
+    press(app, "R")
+    report = app.screen
+    report.notice(app)
+    if report.worker is not None:
+        report.worker.join(10)
+    press(app)
+    shot("report")
+    for name in ("report-security", "report-signal", "report-drive", "report-findings"):
+        press(app, "RIGHT")
+        shot(name)
+    press(app, "ESC", "ESC", "S")
     shot("uploads")
+    press(app, "ESC", "ESC", "A")
+    shot("radio")
+    lora_pages(app, shot)
+    listen_page(app, shot)
+    stick_page(app, shot)
     stats_pages(app, shot)
     press(app, "S", "UP", "UP")
     shot("settings-keys")

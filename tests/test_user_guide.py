@@ -27,7 +27,7 @@ SCREEN_WORDS = {
                                  "GPS searching", "No fix yet", "Start wardrive", "Stop wardrive",
                                  "New wardrive", "Upload again", "Test keys", "Radio for aircraft (RTL-SDR)",
                                  "K3: Aircraft", "Add your upload keys under Settings > Keys.",
-                                 "Automatic uploads are off. Open Uploads to send it.",
+                                 "Automatic uploads are off. Press K3 and choose Upload now.",
                                  "GPS fix lost. Logging pauses until it is back."),
     "quartermaster/radio/helper_client.py": ("Radio helper not found. Reinstall the Pi package from GitHub.",
                                              "Restart the Pi once so the new permission applies."),

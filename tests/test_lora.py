@@ -78,11 +78,23 @@ class Chip:
         self.expander = {0x01: expander_id, 0x03: 0x40, 0x05: 0xC0, 0x07: 0x0F}
         self.registers, self.sent, self.irq, self.packet = {}, [], 0, b""
         self.released = self.spi_closed = self.bus_closed = 0
+        # What a send is seen to do: every transfer whole, the mode the radio is left in, which interrupts reach
+        # the DIO1 line, and what the radio does with a frame it is told to send.
+        self.frames, self.mode, self.dio_mask, self.busy = [], "standby", 0xFFFF, False
+        self.buffer, self.pa, self.power, self.packet_params = b"", None, None, None
+        self.transmitted, self.tx_result, self.tx_polls, self._due = [], "done", 0, None
         chip = self
 
         class Lines:
             def get_value(self, pin):
-                return "ACTIVE" if pin == sx1262.IRQ and chip.irq else "INACTIVE"
+                if pin == sx1262.BUSY:
+                    return "ACTIVE" if chip.busy else "INACTIVE"
+                if pin == sx1262.IRQ and chip._due is not None:
+                    polls, bits = chip._due
+                    chip._due = (polls - 1, bits) if polls > 0 else None
+                    if polls <= 0:
+                        chip.irq |= bits
+                return "ACTIVE" if pin == sx1262.IRQ and chip.irq & chip.dio_mask else "INACTIVE"
 
             def reconfigure_lines(self, config):
                 pass
@@ -142,9 +154,39 @@ class Chip:
         return sx1262.CapRadio(self.rails, self.supply, self.spi_path, self.mux)
 
     def transfer(self, data):
+        if self.tx_result == "dead":
+            raise OSError(errno.EIO, "gone")
         self.sent.append(data[0])
+        self.frames.append(bytes(data))
         out = bytearray(len(data))
         opcode = data[0]
+        if opcode == 0x80:
+            self.mode, self._due = "standby", None
+        elif opcode == 0x82:
+            self.mode = "rx"
+        elif opcode == 0x08:
+            self.dio_mask = int.from_bytes(bytes(data[3:5]), "big")
+        elif opcode == 0x0E:
+            self.buffer = bytes(data[2:])
+        elif opcode == 0x95:
+            self.pa = bytes(data[1:])
+        elif opcode == 0x8E:
+            self.power = struct.unpack(">b", bytes(data[1:2]))[0]
+        elif opcode == 0x8C:
+            self.packet_params = bytes(data[1:])
+        elif opcode == 0x83:
+            self.mode = "tx"
+            self.transmitted.append(dict(frame=self.buffer, power=self.power, pa=self.pa, mask=self.dio_mask,
+                                         steps=int.from_bytes(bytes(data[1:]), "big"), size=self.packet_params[3],
+                                         quality=self.registers.get(0x0889), ocp=self.registers.get(0x08E7)))
+            if self.tx_result == "done":
+                self._due = (self.tx_polls, 0x0001)
+            elif self.tx_result == "timeout":
+                self._due = (self.tx_polls, 0x0200)
+            elif self.tx_result == "silent":
+                self.irq, self.dio_mask = self.irq | 0x0001, 0
+            elif self.tx_result == "dies":
+                self.tx_result = "dead"
         if opcode in (0x0D, 0x1D):
             address = int.from_bytes(bytes(data[1:3]), "big")
             if opcode == 0x0D:

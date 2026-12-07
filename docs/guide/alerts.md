@@ -55,7 +55,7 @@ Open **Settings > Alert me about**:
 
 Fresh settings use **Crow caw** for Flock cameras, **Siren** for Axon body cams, **Ping** for Meta glasses, **Oo la la** for adult devices and **Blip** for the other kinds. An upgrade keeps every saved tone, including Chirp. The one exception: if adult devices still have **Wolf whistle**, their old tone, 1.4.19 gives them **Oo la la**. To change just the Flock tone, highlight **Flock cameras** in **Alert me about** and select **Crow caw**.
 
-There are 17 tones to choose from, and **Silent**:
+There are 22 tones to choose from, and **Silent**:
 
 | Tone | What you hear |
 | --- | --- |
@@ -76,12 +76,17 @@ There are 17 tones to choose from, and **Silent**:
 | Oo la la | A voice that sings "oo-la-la": a low "oo", a high "la" and a lower one |
 | Power up | An 8-bit power-up: four quick runs up the scale, then a sparkle |
 | Arcade alarm | An 8-bit alarm that jumps between two notes, four times |
+| Pixel sprint | A syncopated pulse-wave tune with a high closing note |
+| Bit boost | Three groups of rising 8-bit notes with a ringing finish |
+| Beacon fanfare | A five-note brass call with a sustained final note |
+| Wrist call | Two pairs of short electronic chirps that answer each other |
+| Yes! Oh my God! | A synthesized voice speaking the phrase |
 | Silent | Nothing. The alert still shows. |
 
-**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game, and they are the loudest tones. Quartermaster makes every tone itself. None of them is a recording.
+**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game, and they are the loudest tones. Quartermaster synthesizes the musical tones. The spoken alert uses an offline render of the standard American English voice in eSpeak NG 1.52.0, at 162 words per minute, pitch 64 and pitch range 69. The app plays the bundled voice without a speech engine. [eSpeak NG](https://github.com/espeak-ng/espeak-ng/tree/1.52.0)
 
 - **Settings > Alert tones** turns off Drive Alerts audio. Alerts still show on screen.
-- **Settings > Tone volume** sets the volume in Drive Alerts and Recon. Choose Loud, Medium (default) or Quiet.
+- **Settings > Tone volume** sets the volume in Drive Alerts and Recon, whatever the speaker volume of the CardputerZero is. Choose Loud (the most the speaker gives), Kinda loud (70 %), Medium (45 %, the default), Quiet (20 %) or Silent. Each step sounds that share as loud as Loud. Silent shows alerts on the screen with no tone.
 - If no speaker is found, a note says "No speaker found: alerts show on screen only".
 
 ### The banner
@@ -141,7 +146,7 @@ Each match is graded as a **Weak indicator**, **Medium evidence** or **Strong si
 
 For **Axon body cams** and **Flock cameras**, read the evidence in the details screen. A vendor match can come from a related device, such as a Flock battery. A name alone is a weak hint. The alert does not establish the camera model, whether it is recording, or who is nearby.
 
-On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the Flock, body-camera and adult device tones and mutes selected in **Alert me about**. Other categories use the Recon beep. **Settings > Alert sound** turns Recon audio on or off.
+On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the tone and the mute each kind has in **Alert me about**. A kind with no tone there uses the Recon beep. **Settings > Alert sound** turns Recon audio on or off.
 
 Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 
@@ -150,12 +155,13 @@ Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch li
 Pick a device in Recon and press **H**, or open its details and press **OK**. Recon stops, so that every radio can listen for that one device, and the fox hunt screen opens. Walk, and watch the heat.
 
 - **The heat scale** across the screen goes **VERY COLD**, **COLD**, **WARM**, **WARMER**, **HOT**, **VERY HOT** and **HOLY MOLY!** The big word says where you are, the gauge and the small arrow over the scale show how far through that level, and every level has its own look: snow when it is very cold, a sun when it is warm, heat haze when it is hot, flames when it is very hot, and a flashing frame when you are right on top of it.
-- **The beeps** come faster and higher as you get closer, from one slow beep every second and a half to a fast buzz, and a short fanfare plays when you reach **HOLY MOLY!** No sound means the device is not being heard. **V** goes through Medium, Loud, Quiet and Off; **Settings > Fox hunt sound** keeps the choice.
+- **The beeps** come faster and higher as you get closer, from one slow beep every second and a half to a fast buzz, and a short fanfare plays once **HOLY MOLY!** has held for a second. It plays once for each time you get there, not again while you stay close. No sound means the device is not being heard. **V** goes through Medium, Loud, Quiet and Off; **Settings > Fox hunt sound** keeps the choice. Loud is as loud as the speaker goes, whatever the speaker volume is set to.
 - **Up close**, **HOLY MOLY!** gets a bar of its own that keeps filling from **STEPS AWAY** through **WITHIN REACH** to **RIGHT HERE**, almost touching the device, and the beeps keep closing in to nearly a steady tone. So the last few steps still tell you hotter or colder.
 - **The numbers**: the smoothed signal in dBm, whether it is getting **WARMER** or **COLDER**, and the strongest signal so far. With a GPS fix, the peak line also says how far away and in which direction the hottest spot is. **R** resets the peak and the trail.
 - **The map**: press **M**. With a GPS fix, every few meters you walk is drawn, north up, in the color of the heat heard there. A ring marks the hottest spot, the middle of everywhere the signal came within 3 dB of its strongest, and a dotted line leads from you to it. The side says how far and in which direction it is. Walk a loop around the area and the map shows which side is hot.
 - **The last 30 seconds** are drawn along the bottom, in the color of each level, with the radio that steers the meter and how many readings a second it gets.
-- **D** lists the radios that listen and how often each hears the device. **Esc** ends the hunt and starts Recon again.
+- **+** and **-** move the whole scale by 4 dB: **+** makes every reading count as hotter, for a quiet device that never gets off the cold end, and **-** as colder, for a loud one that reads hot from far away. The bottom line shows how far the scale was moved.
+- **D** lists the radios that listen, how often each hears the device, and where **HOLY MOLY!** begins for this device. **Esc** ends the hunt and starts Recon again.
 
 | Every heat level |
 | --- |
@@ -174,13 +180,16 @@ Which radios listen:
 
 - **A Wi-Fi device** is heard best by a USB adapter in monitor mode that waits on the device's own channel and hears every beacon it sends, about ten a second. The hunt sets this up by itself, whatever **Deep scan** is set to, and puts the adapter back when it ends. Every other adapter that covers the device's band scans for it too, the built-in Wi-Fi included, and the USB adapters scan only the device's channel, several times a second. If the radio helper is missing, the adapters scan as usual, every few seconds, and the screen says why.
 - **A Bluetooth device** is heard by the built-in Bluetooth and by any USB Bluetooth adapter at once, read ten times a second.
-- The radio that hears the device most often steers the meter, because two radios of different strength would make it jump. If it goes quiet, the next one takes over. An adapter plugged in or pulled out during a hunt joins or leaves it within a few seconds.
+- The radio that hears the device most often steers the meter, because two radios of different strength would make it jump. If it goes quiet, the next one takes over from where the meter stood. An adapter plugged in or pulled out during a hunt joins or leaves it within a few seconds.
+- A USB Wi-Fi adapter hears louder than the built-in radio, so its readings are brought down to the built-in radio's scale: by 8 dB to begin with, and by the real difference once both have heard the device together. **D** shows it for each radio.
 
 Good to know:
 
 - Readings are smoothed, so the meter moves about a second after you do. Turn slowly, and stop for a moment when it changes.
 - Your body blocks the signal. If it gets colder when you turn around, the device is behind you.
-- Wi-Fi devices send louder than Bluetooth ones, so their levels sit higher: **HOLY MOLY!** starts at -40 dBm for Wi-Fi and -48 dBm for Bluetooth. A Bluetooth beacon that says how loud it is at one meter moves its levels to match.
+- **HOLY MOLY!** begins where a usual device reads from about a meter away: -36 dBm for Wi-Fi, which sends louder, and -48 dBm for Bluetooth. Every level under it is 8 dB, about twice as far each time, so **VERY HOT** is a couple of meters, **HOT** the same room and **WARMER** the next one. A Bluetooth device that says how loud it sends moves its levels to match.
+- No device tells its true power, and a loud one reads hot from further away. So **HOLY MOLY!** also never begins more than 8 dB under the strongest signal the hunt has heard: once you have passed close to the device, the top level means back at that spot. **R** sets that back along with the peak, as after a reflection that read stronger than the device ever does.
+- Once a hunt has its first few readings, a single odd reading never moves a level. A radio that hears the device often changes a level only after two readings in a row ask for it. The first two or three readings of a hunt, or after **SIGNAL LOST**, set the level directly.
 - Phones, AirTags and many trackers change their Bluetooth address every 15 minutes or so. When such a device goes quiet for 6 seconds, the screen says **SEARCHING** and the hunt listens for a new address that advertises just as the device did. When it finds one, it follows it and says "It changed its address. Still following it." If several lookalikes are around, such as a few iPhones, it waits for the one whose signal matches the last reading. If that never comes clear, go back to Recon and pick the device again.
 - **SIGNAL LOST** means it has not been heard for a few seconds. Keep moving; the hunt picks it up again when it is heard.
 - The fox hunt only listens. Nothing is sent to the device.

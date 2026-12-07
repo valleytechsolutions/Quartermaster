@@ -90,9 +90,16 @@ Deep scan lines (**MON** and **DEEP**) are explained in [Deep scan](deep-scan.md
 
 | Message | Meaning |
 | --- | --- |
-| Scans Bluetooth LE and classic | All is fine. |
+| Bluetooth scanning is enabled | Linux sees the controller and the wardrive Bluetooth setting is on. |
 | Bluetooth scan is off in Settings | Turn **Settings > Bluetooth scan** on. |
-| No Bluetooth adapter found. Bluetooth devices cannot be logged. | The built-in Bluetooth is not available. Restart the Cardputer. |
+| No Bluetooth adapter found. Bluetooth devices cannot be logged. | Check whether Linux lists a controller under `/sys/class/bluetooth/`. A USB Wi-Fi adapter adds Bluetooth only if it also exposes a Bluetooth controller. |
+
+While a wardrive or Recon is running, use the controller name from Hardware in place of `hci0` below. BlueZ reports `b true` for both properties when that controller is powered and discovery is active. Repeat for each controller.
+
+```sh
+busctl --system get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Powered
+busctl --system get-property org.bluez /org/bluez/hci0 org.bluez.Adapter1 Discovering
+```
 
 ### Aircraft and LoRa
 
@@ -120,7 +127,7 @@ See the message tables in [Aircraft and LoRa mesh](aircraft-and-lora.md).
 | LoRa uses the X band. Set your country in Settings. | Choose your country. |
 | No speaker found: alerts show on screen only | Alerts still show. |
 | Bluetooth is switched off: run sudo rfkill unblock bluetooth | Run that command in a terminal. |
-| Bluetooth adapter is not ready: run sudo rfkill unblock bluetooth | Run that command in a terminal. |
+| Bluetooth adapter is not ready: run sudo rfkill unblock bluetooth | Run that command in a terminal. If it stays, restart the Cardputer. |
 | No Bluetooth permission: reboot once after installing | Restart the Cardputer once. |
 | Bluetooth service (bluetoothd) is not running | Restart the Cardputer. |
 | Cannot write the log: ... | Storage is full or broken. Free some space. |
@@ -172,7 +179,7 @@ A site's logo that stays a lettered badge is not a fault. The WiGLE and WDGWars 
 
 **The phone setup page says "Not on a network".** Join Wi-Fi in the CardputerZero settings first. The screen updates by itself.
 
-**Uploads do not go out.** Check the Uploads screen (**U**). See [Uploads](uploads.md#common-upload-messages).
+**Uploads do not go out.** Check the line over the Logs screen (**L**), then its upload sites (**S**). See [Uploads](uploads.md#common-upload-messages).
 
 **The AppStore shows "not found" right after a release.** This has been seen when a new version had just come out. Wait a few minutes and try again.
 
@@ -216,7 +223,7 @@ See also [Troubleshooting](../diy.md#troubleshooting) in the DIY guide.
 | --- | --- |
 | Restart the Pi once | Restart the Pi with `sudo reboot`. |
 | Update Quartermaster | Install the newest Pi package, as **Updating** under [Good to know](../diy.md#good-to-know) in the DIY guide shows. Run only step 3 of the manual install, then restart the Pi. |
-| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.4.23_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
+| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.5.0_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
 | Radio helper not found. Reinstall the Pi package from GitHub. | Switch the radio helper on with `sudo systemctl enable --now quartermaster-radio.socket`. If the message stays, reinstall the Pi package as the line above shows. |
 
 **Quartermaster closed.** After **Quit** on the menu, Quartermaster stays closed until the Pi starts again. Restart the Pi to open it. If Quartermaster stops because of an error, it opens again by itself after a few seconds.

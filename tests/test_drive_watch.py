@@ -1,5 +1,7 @@
+import errno
 import io
 import json
+from pathlib import Path
 import random
 import struct
 import time
@@ -605,7 +607,8 @@ def test_alerts_turn_on_and_off_during_a_wardrive(tmp_path):
 
 def test_the_tone_picker_has_only_our_own_tones():
     assert tones.ORDER == ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "scream", "hilo", "sonar",
-                           "laser", "owl", "horn", "whistle", "oolala", "powerup", "arcade", "silent")
+                           "laser", "owl", "horn", "whistle", "oolala", "powerup", "arcade",
+                           "sprinter", "boost", "beacon", "wrist", "yesohmy", "silent")
     assert not [key for key in tones.TONES if key.startswith("dd_") or "Dragon" in tones.name(key)]
     assert set(tones.TONES) == set(tones.ORDER) | {"beep"}
 
@@ -613,6 +616,15 @@ def test_the_tone_picker_has_only_our_own_tones():
 def dominant(samples):
     spectrum = np.abs(np.fft.rfft(samples * np.hanning(len(samples))))
     return int(np.argmax(spectrum) * tones.RATE / len(samples))
+
+
+def test_bundled_spoken_alert_uses_the_native_mono_format():
+    path = Path(tones.__file__).resolve().parents[1] / "assets/sounds/yes-oh-my-god.wav"
+    with wave.open(str(path), "rb") as voice:
+        assert (voice.getnchannels(), voice.getsampwidth(), voice.getframerate()) == (1, 2, tones.RATE)
+        frames = voice.getnframes()
+        assert tones.RATE < frames < 2 * tones.RATE
+        assert len(tones.render("yesohmy")) == frames
 
 
 def test_every_tone_is_a_valid_wav_and_the_siren_rises_and_falls():
@@ -823,6 +835,31 @@ def test_a_failed_tone_backs_off_and_tries_again(tmp_path, monkeypatch):
     broken = tones.Player(tmp_path, missing, clock)
     broken._thread = object()
     assert broken.play("chirp") and broken.step() is None and broken.failed and not broken.available()
+
+
+@pytest.mark.parametrize("number", [errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE])
+def test_a_temporary_player_launch_failure_allows_a_later_tone(tmp_path, monkeypatch, number):
+    monkeypatch.setattr(tones, "find_player", lambda: "/usr/bin/aplay")
+    (tmp_path / "ping-high.wav").touch()
+    attempts = []
+
+    def popen(argv, **kwargs):
+        attempts.append(Child(argv))
+        if len(attempts) == 1:
+            raise OSError(number, "temporarily out of resources")
+        return attempts[-1]
+
+    clock = Clock()
+    player = tones.Player(tmp_path, popen, clock)
+    player._thread = object()
+    assert player.play("ping", preview=True) and player.step() is None
+    assert player.available() and player.failures == 1
+    assert player.play("ping", preview=True) and player.step() is None and len(attempts) == 1
+    clock.advance(tones.RETRY_SECONDS[0])
+    assert player.step() == "preview" and len(attempts) == 2
+    attempts[-1].code = 0
+    player.step()
+    assert player.failures == 0
 
 
 def test_a_sound_device_that_never_plays_says_no_speaker_until_a_tone_plays(tmp_path, monkeypatch):

@@ -23,7 +23,8 @@ from tools import render_screens
 NAMES = re.compile(r"cardputer|app ?store", re.I)
 LACKS = re.compile(r"\b[Pp]ress [A-Z0-9]\b|\bSPACE\b|\b[A-Z]: [a-z]|\b(?:Del|Q) (?:hide|quiet)\b")
 UPLOADS = [("Press K to add your upload keys.", "Add your upload keys under Settings > Keys."),
-           ("Automatic uploads are off. Press U to send it.", "Automatic uploads are off. Open Uploads to send it."),
+           ("Automatic uploads are off. Press U to send it.",
+            "Automatic uploads are off. Press K3 and choose Upload now."),
            ("Press K to add your key", "Press K3 and choose Keys"),
            ("Add a key first: press K", "Add a key first: K3, then Keys"),
            ("Or pick a key below and type it on the Cardputer.",
@@ -144,7 +145,8 @@ def test_the_summary_uploads_and_keys_say_how_to_add_a_key_in_the_words_of_the_d
     app.stop_wardrive()
     assert isinstance(app.screen, screens.Summary)
     look(app)
-    app.open("Uploads")
+    app.open("Logs")
+    act(app, "Sites")
     look(app)
     act(app, "Test keys")
     app.open("Keys")

@@ -3,6 +3,7 @@
 The tone queue rules come from Dragon Detector (MIT, Valleytech Custom Solutions).
 """
 
+import errno
 import importlib.util
 import io
 import math
@@ -16,10 +17,22 @@ import time
 import wave
 
 RATE = 22050
-VOLUMES = {"high": 0.7, "medium": 0.4, "low": 0.2}
+# Tone volume: how loud each step sounds next to Loud, the most the speaker gives. Heard loudness goes with about the
+# 0.6th power of the sound's amplitude, so a step that sounds 45 % as loud plays at 0.45 ** (1 / 0.6) of it.
+LOUDNESS = {"high": 1.0, "kinda": 0.70, "medium": 0.45, "low": 0.20, "off": 0.0}
+PEAK = 0.95             # the loudest a tone may peak, kept just under full scale so it never clips
+VOLUMES = {name: round(PEAK * share ** (1 / 0.6), 4) for name, share in LOUDNESS.items()}
+CARDPUTER_VOLUMES = VOLUMES
+# What aplay plays at, as up to 1.4.23. Its sound is turned down by the speaker slider, so only the stream that asks
+# back what the slider took plays at the levels above.
+PLAIN_VOLUMES = {"high": 0.7, "kinda": 0.55, "medium": 0.4, "low": 0.2, "off": 0.0}
+# A boosted player that ends this soon after it started could not play: aplay plays from then on.
+EARLY_SECONDS = 2.0
 REPEAT_SECONDS, EXPIRE_SECONDS = 4.0, 10.0
 PREEMPT, PREVIEW = 95, 1000
 RETRY_SECONDS = (2.0, 10.0, 60.0)
+# A speaker slider under 10 % keeps part of its cut: PipeWire takes stream volumes up to 10.
+MAX_GAIN, GAIN_SECONDS, GAIN_TIMEOUT = 10.0, 10.0, 2.0
 
 
 def _seg(f0, f1, ms, kind="sine", level=1.0, curve="lin"):
@@ -59,11 +72,29 @@ TONES = {
                                                           _seg(C5, C5, 120, "chip", 0.5, (12, 16, 19, 24) * 2)]),
     "arcade": ("Arcade alarm", [_seg(880, 880, 150, "chip", 1.0, (0, 12) * 5),
                                 _seg(659.26, 659.26, 150, "chip", 1.0, (0, 12) * 5)] * 4),
+    "sprinter": ("Pixel sprint", [_seg(659, 659, 105, "chip", 0.56, (0,)), _rest(38),
+                                  _seg(831, 831, 66, "chip", 0.52, (0,)), _rest(18),
+                                  _seg(740, 740, 147, "tri", 0.88), _rest(32),
+                                  _seg(1109, 1109, 72, "chip", 0.53, (0,)), _rest(22),
+                                  _seg(988, 988, 166, "tri", 0.90),
+                                  _seg(1245, 1245, 108, "chip", 0.48, (0,))]),
+    "boost": ("Bit boost", [_seg(311, 311, 205, "chip", 0.52, (0, 3, 5, 8)),
+                            _seg(311, 311, 185, "chip", 0.55, (7, 10, 12, 17, 19)),
+                            _rest(38), _seg(311, 311, 94, "chip", 0.55, (19, 22, 24)),
+                            _seg(1245, 1245, 165, "decay", 0.9)]),
+    "beacon": ("Beacon fanfare", [_seg(370, 370, 145, "brass"), _rest(38), _seg(554, 554, 195, "brass"),
+                                  _rest(55), _seg(494, 494, 94, "brass"), _rest(26),
+                                  _seg(659, 659, 142, "brass"), _seg(740, 740, 365, "brass")]),
+    "wrist": ("Wrist call", [_seg(1180, 1930, 63, level=0.78), _rest(31),
+                              _seg(2075, 1820, 85, level=0.74), _rest(143),
+                              _seg(965, 1510, 92, level=0.85), _rest(29),
+                              _seg(1700, 1330, 158, "decay", 0.93)]),
+    "yesohmy": ("Yes! Oh my God!", []),
 }
 TONES["silent"] = ("Silent", [])
-TONES["beep"] = ("Recon beep", [_seg(1760, 1760, 90, level=0.4), _rest(40), _seg(2349, 2349, 120, level=0.4)])
+TONES["beep"] = ("Recon beep", [_seg(1760, 1760, 90, level=0.9), _rest(40), _seg(2349, 2349, 120, level=0.9)])
 ORDER = ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "scream", "hilo", "sonar", "laser", "owl",
-         "horn", "whistle", "oolala", "powerup", "arcade", "silent")
+         "horn", "whistle", "oolala", "powerup", "arcade", "sprinter", "boost", "beacon", "wrist", "yesohmy", "silent")
 VOWEL = ((820, 120, 1.0), (1220, 140, 0.85), (2650, 200, 0.5), (3500, 260, 0.3))
 # Mouth shapes of a singing voice: (center Hz, width Hz, gain) of its first four formants.
 VOICE = {"oo": ((380, 160, 1.0), (950, 200, 0.7), (2700, 300, 0.4), (3600, 400, 0.2)),
@@ -118,12 +149,17 @@ def _sing(syllable, angle, freq, n, noise):
     return np.tanh(1.8 * voice) / math.tanh(1.8) * onset * tail
 
 
-def render(tone, volume="high"):
-    """The tone as signed 16-bit samples at RATE."""
+def render(tone, volume="high", *, cardputer=False, plain=False):
+    """The tone as signed 16-bit samples at RATE. plain: for aplay, at the levels it always played at."""
     import numpy as np
-    peak = 32767 * VOLUMES.get(volume, VOLUMES["high"])
+    levels = PLAIN_VOLUMES if plain else CARDPUTER_VOLUMES if cardputer else VOLUMES
+    peak = 32767 * levels.get(volume, levels["high"])
     noise = np.random.default_rng(7)
     out, phase = [], 0.0
+    if tone == "yesohmy":
+        voice = Path(__file__).resolve().parents[1] / "assets" / "sounds" / "yes-oh-my-god.wav"
+        with wave.open(str(voice), "rb") as source:
+            out.append(np.frombuffer(source.readframes(source.getnframes()), dtype="<i2") / 32768.0)
     for f0, f1, ms, kind, level, curve in TONES[tone][1]:
         n = int(RATE * ms / 1000)
         if n <= 0:
@@ -170,6 +206,10 @@ def render(tone, volume="high"):
                 wave_ = _sing(curve, angle, freq, n, noise)
             elif kind == "glass":
                 wave_ = (np.sin(angle) + 0.35 * np.sin(2.76 * angle)) / 1.35 * np.exp(-5 * t)
+            elif kind == "brass":
+                bloom = np.minimum(1, t / 0.18)
+                wave_ = (0.61 * np.sin(angle) + bloom * (0.26 * np.sin(2 * angle) + 0.13 * np.sin(3 * angle)))
+                wave_ *= bloom * np.minimum(1, (1 - t) / 0.24)
             elif kind == "caw":
                 # A crow's call has a rough, nasal voice with a short attack and a fading tail.
                 voice = (np.sin(angle) + 0.8 * np.sin(2 * angle) + 0.65 * np.sin(3 * angle)
@@ -210,13 +250,13 @@ def render(tone, volume="high"):
     return np.clip(samples * peak, -32767, 32767).astype("<i2")
 
 
-def wav_bytes(tone, volume="high"):
+def wav_bytes(tone, volume="high", *, cardputer=False, plain=False):
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(RATE)
-        out.writeframes(render(tone, volume).tobytes())
+        out.writeframes(render(tone, volume, cardputer=cardputer, plain=plain).tobytes())
     return buffer.getvalue()
 
 
@@ -224,6 +264,28 @@ def find_player():
     if importlib.util.find_spec("numpy") is None:
         return None
     return shutil.which("aplay")
+
+
+def speaker_gain(run=subprocess.run):
+    """pw-play and how much louder than 1.0 a tone's stream must be to reach its own level, or None for aplay.
+
+    PipeWire scales every stream by the speaker volume, which wpctl shows on a cubic scale: the CardputerZero's
+    60 % is 0.216, about a fifth of full, and turned Loud alerts into a whisper in a car. An alert stream asks back
+    what the slider took, so Loud is loud whatever the slider says. The CardputerZero's speaker volume is in software
+    and PipeWire mixes in floating point, so the louder stream comes out at the tone's own level, unclipped. A muted
+    speaker stays muted, and a slider above 100 % keeps its extra."""
+    command, wpctl = shutil.which("pw-play"), shutil.which("wpctl")
+    if not command or not wpctl:
+        return None
+    try:
+        said = run([wpctl, "get-volume", "@DEFAULT_AUDIO_SINK@"], capture_output=True, text=True,
+                   timeout=GAIN_TIMEOUT).stdout or ""
+        level = float(said.split()[1]) ** 3 if said.startswith("Volume:") else None
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+    if level is None:
+        return None
+    return command, min(MAX_GAIN, max(1.0, 1.0 / max(level, 1e-6)))
 
 
 class ToneQueue:
@@ -257,19 +319,23 @@ class ToneQueue:
 class Player:
     """Plays tones with aplay on a thread of its own, one at a time. Asking never waits for anything."""
 
-    def __init__(self, directory=None, popen=subprocess.Popen, clock=time.monotonic):
+    def __init__(self, directory=None, popen=subprocess.Popen, clock=time.monotonic, *, cardputer=False, gain=None):
         self.command = find_player()
         self.directory = Path(directory) if directory else None
+        self.cardputer = cardputer
         self.popen, self.clock = popen, clock
         self.queue = ToneQueue()
         self.failed = False
         self.played = 0
         self.failures, self.retry_at = 0, 0.0
-        self._child, self._child_priority = None, 0
+        self._child, self._child_priority, self._child_boosted = None, 0, False
+        self._child_at = 0.0
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._thread = None
         self._stopping = False
+        self.gain = gain
+        self._route, self._route_at, self._pipewire = None, None, True
 
     def available(self):
         return bool(self.command) and not self.failed
@@ -280,7 +346,7 @@ class Player:
         return self.failures >= len(RETRY_SECONDS)
 
     def play(self, tone, volume="high", kind=None, priority=50, preview=False):
-        if tone not in TONES or tone == "silent" or not self.available():
+        if tone not in TONES or tone == "silent" or volume == "off" or not self.available():
             return False
         with self._lock:
             if preview:
@@ -327,6 +393,10 @@ class Player:
                 from quartermaster.system import faults
                 faults.note("Alert tone")
 
+    def _backoff(self, now):
+        self.retry_at = now + RETRY_SECONDS[min(self.failures, len(RETRY_SECONDS) - 1)]
+        self.failures += 1
+
     def step(self):
         """Start the next tone when the speaker is free. Returns the kind started, if any."""
         with self._lock:
@@ -336,8 +406,9 @@ class Player:
             if child is not None and not running:
                 self._child = None
                 if child.poll():
-                    self.retry_at = now + RETRY_SECONDS[min(self.failures, len(RETRY_SECONDS) - 1)]
-                    self.failures += 1
+                    if self._child_boosted and now - self._child_at < EARLY_SECONDS:
+                        self._pipewire = False      # pw-play could not play: aplay plays the next tones
+                    self._backoff(now)
                 else:
                     self.failures = 0
             best = self.queue.best(now)
@@ -349,24 +420,48 @@ class Player:
                 self._end_child()
             kind, priority, (tone, volume) = self.queue.take(now)
         try:
-            path = self.path(tone, volume)
-            child = self.popen([self.command, "-q", str(path)], stdout=subprocess.DEVNULL,
-                               stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError:
-            self.failed = True
+            route = self.route()
+            path = self.path(tone, volume, plain=not route)
+            if route:
+                argv = [route[0], "--media-role=Notification", "--volume=%.3f" % route[1], str(path)]
+            else:
+                argv = [self.command, "-q", str(path)]
+            child = self.popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as error:
+            with self._lock:
+                if error.errno in (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE):
+                    self._backoff(self.clock())
+                else:
+                    self.failed = True
             return None
         with self._lock:
-            self._child, self._child_priority = child, priority
+            self._child, self._child_priority, self._child_boosted = child, priority, bool(route)
+            self._child_at = self.clock()
             self.played += 1
         return kind
 
-    def path(self, tone, volume):
+    def route(self):
+        """pw-play and its stream volume, read again every GAIN_SECONDS at most, or None to play with aplay.
+        Runs on the tone thread only, so the speaker check never holds up a scan or the screen."""
+        if not self._pipewire or not self.cardputer:
+            # Only the CardputerZero's speaker volume is in software. Elsewhere the slider may be the sound card's
+            # own, and a louder stream would clip: aplay plays at the slider there, as it always did.
+            return None
+        now = self.clock()
+        if self._route_at is None or now - self._route_at >= GAIN_SECONDS:
+            self._route, self._route_at = (self.gain or speaker_gain)(), now
+        return self._route
+
+    def path(self, tone, volume, plain=False):
         directory = self.directory or Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / (
-            "quartermaster-tones-%d" % os.getuid())
-        path = directory / ("%s-%s.wav" % (tone, volume))
+            "quartermaster-tones-%d-v4" % os.getuid())       # a new name whenever a tone changes
+        if self.cardputer:
+            directory = directory / "cardputer-v2"
+        # Off the CardputerZero aplay always plays, so its tones are the plain ones under their own names.
+        path = directory / ("%s-%s%s.wav" % (tone, volume, "-plain" if plain and self.cardputer else ""))
         if not path.exists():
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             tmp = path.with_name("." + path.name + ".%d" % threading.get_ident())
-            tmp.write_bytes(wav_bytes(tone, volume))
+            tmp.write_bytes(wav_bytes(tone, volume, cardputer=self.cardputer, plain=plain))
             os.replace(tmp, path)
         return path

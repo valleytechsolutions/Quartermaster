@@ -87,9 +87,9 @@ See [Drive Alerts and Recon](alerts.md).
 | Setting | Choices | What it does |
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
-| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 21). There are 17 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 21). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
-| Tone volume | Loud, **Medium**, Quiet | How loud alert tones play, in wardrive alerts and in Recon. |
+| Tone volume | Loud, Kinda loud, **Medium**, Quiet, Silent | How loud alert tones play, in wardrive alerts and in Recon, whatever the speaker volume is: Loud is the most the speaker gives, Kinda loud 70 %, Medium 45 %, Quiet 20 % and Silent none. |
 | Alert position | **Bottom**, Top | Where alert banners show, in wardrive alerts and in Recon. |
 | Alert from | **Medium evidence**, Strong only, Weak hints | How sure Quartermaster must be before a wardrive alert. Weaker finds are still saved. |
 | Alert again (moving devices) | **After 15 min**, After 1 h, Once per drive | When a body camera or other moving device may alert again after it has gone. Fixed cameras alert once per drive. |
@@ -103,7 +103,7 @@ See [Drive Alerts and Recon](alerts.md).
 | --- | --- | --- |
 | Show devices from | **Weak hints**, Medium evidence, Strong only | The weakest evidence listed in Recon. |
 | Alert from | **Medium evidence**, Strong only, Weak hints | Evidence needed before Recon alerts you. |
-| Alert sound | **On**, Off | Enable Recon sounds. Flock, body-camera and adult device alerts use their choices from **Alert me about**. Other alerts use the Recon beep. |
+| Alert sound | **On**, Off | Enable Recon sounds. Each kind uses its tone and mute from **Alert me about**. A kind with no tone there uses the Recon beep. |
 | Watch list | A list | Kinds of device Recon looks for. By default 14 of 17: all but Proximity beacons, Smart speakers and Adult devices. |
 | Fox hunt sound | **Medium**, Loud, Quiet, Off | How loud a [fox hunt](alerts.md#fox-hunt) beeps. **V** changes it during a hunt. |
 

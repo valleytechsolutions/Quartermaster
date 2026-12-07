@@ -28,7 +28,7 @@ Each site gives you a key on its own website. Uploads never need your password. 
   <img src="../screens/settings-keys.png" width="320" alt="The end of Settings: Check for updates, then Keys with 2 of 3 set, then About">
 </p>
 
-Two screens have a shortcut. **K** opens Keys from the summary of a wardrive and from the Uploads screen.
+Two screens have a shortcut. **K** opens Keys from the summary of a wardrive and from the upload sites of Logs.
 
 In versions before 1.4.17, Keys is a tile on the menu, with the key **K**. Its place on the menu now belongs to [Stats](stats.md).
 
@@ -65,25 +65,29 @@ Keys are stored on the Cardputer in a file only your user can read.
 
 ## When logs are sent
 
-With **Settings > Send logs** on **Automatic** (the default), finished logs are sent whenever the Cardputer is online. A wardrive's log is sent once you stop the wardrive, never while it is still being written. On a very long drive the log is split into parts of 8 MB, and a finished part may be sent while you still drive. With **Only when asked**, press **U** on the Logs screen or **OK** on the Uploads screen.
+With **Settings > Send logs** on **Automatic** (the default), finished logs are sent whenever the Cardputer is online. A wardrive's log is sent once you stop the wardrive, never while it is still being written. On a very long drive the log is split into parts of 8 MB, and a finished part may be sent while you still drive. With **Only when asked**, press **U** on the Logs screen or on the summary of a wardrive.
 
 If a site cannot be reached, Quartermaster tries again later, waiting longer each time (1, 2, 5, 10 and 15 minutes).
 
-## The Uploads screen
+## Uploads on the Logs screen
 
-Press **U** on the menu. The top line says how things stand, for example "Every log has been sent", "2 uploads waiting" or "Add a key to start uploading". Each site shows:
+Press **L** on the menu. The line over the list of logs says how the uploads stand, for example "Every log has been sent", "2 uploads waiting" or "Add a key to start uploading". On the right it says **Automatic** or **Manual**, as **Settings > Send logs** is set. **U** uploads now.
+
+Press **S** for **Sites**. Each site shows:
 
 - **NO KEY**, **KEY SAVED** or **KEY REFUSED**,
 - how many files were sent, are waiting, or were refused,
 - the last thing that happened.
 
-| Key | What it does |
+| Key on Sites | What it does |
 | --- | --- |
 | **OK** | Upload now |
 | **T** | Test your keys |
 | **K** | Go to Keys |
 
 Open a log on the Logs screen to see what each site did with it, and press **U** to send it again.
+
+Up to 1.4.23, Uploads was a screen of its own, with the tile **Uploads** and the key **U** on the menu. Everything it showed is now on the Logs screen and its Sites.
 
 ## Common upload messages
 
@@ -102,13 +106,13 @@ Open a log on the Logs screen to see what each site did with it, and press **U**
 
 **Wi-Fi.** The Pi uses the Wi-Fi network you entered in Raspberry Pi Imager. To join another network, [log in to the Pi](../diy.md#log-in) and run `sudo nmtui`. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network.
 
-**Where Keys is.** Open **Settings**, move the joystick up twice to **Keys** and press **OK**. On the Uploads screen, **K3** offers **Keys** too.
+**Where Keys is.** Open **Settings**, move the joystick up twice to **Keys** and press **OK**. On the **Sites** screen of Logs, **K3** offers **Keys** too.
 
 **Entering keys from your phone or computer.** Open **Settings > Keys** and press **OK** on **Phone / PC setup**. The screen shows the QR code with the PIN under it. To see the address to type into a browser, press **K3** and choose **Address and PIN**. While the Pi is not on a network, the screen says "Connect the Pi and phone to the same network." **K2** closes the screen, and the page closes with it. While the address and PIN show, the first **K2** goes back to the QR code, so press **K2** twice.
 
 **Entering keys on the Pi.** Move to a key and press **OK**. Then press **K3** for the keyboard on the screen, or type on a USB keyboard. What you type shows as dots. See [Typing in a text box on a Pi](wardrive.md#typing-in-a-text-box-on-a-pi). On a key, **K3** offers **Test** and **Remove**. Under the list you see whether that key is saved, and what its last test said.
 
-**The Uploads screen** shows the CardputerZero layout. **OK** uploads now, and **K3** offers **Test keys** and **Keys**.
+**Uploads on the Logs screen.** On Logs, **K3** offers **Upload now** and **Sites**. The Sites screen shows the CardputerZero layout. **OK** uploads now, and **K3** offers **Test keys** and **Keys**.
 
 **Where the keys are kept.** A ready SD card image keeps them in another folder. See [Files and logs](files.md#on-a-diy-raspberry-pi).
 

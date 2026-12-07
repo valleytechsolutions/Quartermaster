@@ -11,9 +11,17 @@ Up close the top level keeps its own scale up to a reading taken almost touching
 beeps still tell a step closer from a step away once the hunt says HOLY MOLY!.
 
 The readings are smoothed as POOM's Fox Hunt (MIT, THE POOM) does: the median of the last few readings, then a
-moving average, and a level only changes back down after the signal falls 3 dB below the step it climbed. Readings of
-one radio at a time steer the meter, the one that hears the device most often, because two radios of different
-gains would make it jump.
+moving average, and a level only changes back down after the signal falls 3 dB below the step it climbed. Here,
+once a hunt has its first few readings, one lucky reading never moves a level: from a radio that reads often a
+level has to be asked for twice in a row, and a radio that reads every few seconds steers by the median of three.
+Readings of one radio at a time steer the meter, the one that hears the device most often. A USB adapter hears
+louder than the built-in radio, so its readings are brought to the built-in radio's scale first, by a usual
+difference that is corrected whenever both hear the device at once.
+
+The scale is set by how loud the device should read a meter away: what a beacon says of its own power, or what is
+usual for a Wi-Fi or Bluetooth device. HOLY MOLY! begins there, and each level below it is 8 dB, about twice as far.
+No device tells its true power, so the top level also never reaches further than 8 dB under the strongest signal the
+hunt has heard: after one close pass, HOLY MOLY! means back at that spot. + and - move the whole scale by hand.
 """
 
 from collections import deque
@@ -29,17 +37,49 @@ from quartermaster.system import faults, hardware, ownership
 
 LEVELS = ("VERY COLD", "COLD", "WARM", "WARMER", "HOT", "VERY HOT", "HOLY MOLY!")
 HOLY = len(LEVELS) - 1
-# The signal in dBm at which each level after the first begins. Wi-Fi devices send far louder than Bluetooth ones,
-# so the same reading means a longer way off.
-STEPS = {"ble": (-85.0, -78.0, -71.0, -64.0, -57.0, -48.0), "wifi": (-82.0, -74.0, -66.0, -58.0, -50.0, -40.0)}
+# What the built-in radio reads a meter from a usual device, in dBm: an access point sends far louder than a phone
+# or a tag. HOLY MOLY! begins here.
+REFERENCE = {"ble": -48.0, "wifi": -36.0}
+# How far under that reading each level after the first begins. 8 dB is about twice the distance indoors.
+MARGINS = (40.0, 32.0, 24.0, 16.0, 8.0, 0.0)
+STEPS = {kind: tuple(at_1m - margin for margin in MARGINS) for kind, at_1m in REFERENCE.items()}
 # The quietest reading the meter shows, and the reading almost touching the device, where HOLY MOLY! is full.
-SPAN = {"ble": (-95.0, -22.0), "wifi": (-92.0, -14.0)}
-REFERENCE_1M = -59.0
+BELOW, ABOVE = 50.0, 24.0
+SPAN = {kind: (at_1m - BELOW, at_1m + ABOVE) for kind, at_1m in REFERENCE.items()}
 MOST_OFFSET = 12.0
 HYSTERESIS = 3.0
-RING = 6
-ALPHA, ALPHA_SLOW = 0.3, 0.55
-TREND_SECONDS, TREND_DB = 1.5, 2.0
+# A level changes after this many readings in a row ask for it, from a radio that reads often enough to wait.
+DWELL, DWELL_RATE = 2, 2.0
+# From such a radio a level also waits this long, since its readings follow one another too closely to differ.
+DWELL_SECONDS = 0.8
+RING = 5
+SETTLE = 3
+ALPHA, ALPHA_MID, ALPHA_SLOW = 0.3, 0.4, 0.55
+# Under this many readings a second a radio is slow, as one that scans every few seconds: it steers by its last
+# three readings alone, and a level follows at once, however many steps.
+SLOW_RATE, SLOW_RING = 0.5, 3
+TREND_SECONDS = 1.5
+TREND_DB = {"ble": 2.0, "wifi": 2.0}
+# Readings outside these are a driver's placeholder, not a signal.
+QUIETEST, LOUDEST = -105.0, -5.0
+# HOLY MOLY! never begins further than this under the strongest signal of the hunt, and its bar is full just above it.
+HEADROOM, TOUCHING = 8.0, 2.0
+# The strongest signal is that of a slow average, once the lead radio gave this many readings: a lone lucky reading
+# never raises the scale.
+LIFT_ALPHA, LIFT_AFTER = 0.1, 8
+# That average counts less by this many times its own spread, so noise does not walk the scale up over minutes.
+LIFT_SPREAD = 2.0
+TRIM_STEP, MOST_TRIM = 4.0, 20.0
+# How much louder than the built-in radio a USB adapter usually reads. Each reading of the built-in radio moves that
+# a little toward what both read at that moment, and never further than GAIN_ROOM from where it began.
+USB_GAIN, GAIN_ROOM, GAIN_ALPHA, GAIN_SETTLED = -8.0, 10.0, 0.1, 0.03
+# The readings compared for that: the adapter's within NEAR seconds of the built-in one, and the built-in radio's
+# own of the TOGETHER seconds before it.
+NEAR, TOGETHER = 1.0, 2.0
+# Another radio takes the lead from one still heard only when it hears the device this many times as often.
+LEAD_RATIO, LEAD_RATE = 2.0, 0.7
+# How long a radio heard only once or twice is waited for, before its own pace is known.
+FIRST_HOLD = 12.0
 FRESH, HOLD, LONGEST_HOLD = 2.5, 5.0, 30.0
 OLDEST = 10.0
 PULSE = 0.05
@@ -73,25 +113,29 @@ def level_for(rssi, steps, current=None):
     return level
 
 
-def within(rssi, level, steps, span):
-    """How far through its level the reading is, from 0 at the level's step to 1 at the next one."""
+def within(rssi, level, steps, span, close=None):
+    """How far through its level the reading is, from 0 at the level's step to 1 at the next one. close: where the
+    top level's own close-range scale begins, when that is not at its step."""
     low = steps[level - 1] if level > 0 else span[0]
+    if level == HOLY and close is not None:
+        low = min(low, close)
     high = steps[level] if level < HOLY else span[1]
     return max(0.0, min(1.0, (rssi - low) / (high - low))) if high > low else 1.0
 
 
 def calibration(device):
-    """How much louder than a usual tag the device says it sends, from an iBeacon's power at 1 m or the TX power a
-    Bluetooth advertisement carries. Zero when it says nothing. Bounded, as a few devices say odd things."""
+    """How much louder than a usual Bluetooth device this one says it reads a meter away, from an iBeacon's power at
+    1 m or the TX power an advertisement carries. None when it says nothing, as most devices and all of Wi-Fi do.
+    Bounded, as a few devices say odd things."""
     if device.get("transport") != "ble":
-        return 0.0
+        return None
     beacon = device.get("beacon") or {}
     at_1m = beacon.get("measured_power")
     if not isinstance(at_1m, (int, float)) and isinstance(device.get("tx_power"), (int, float)):
         at_1m = device["tx_power"] - 41
-    if not isinstance(at_1m, (int, float)) or not -100 <= at_1m <= 10:
-        return 0.0
-    return max(-MOST_OFFSET, min(MOST_OFFSET, at_1m - REFERENCE_1M))
+    if not isinstance(at_1m, (int, float)) or isinstance(at_1m, bool) or not -100 <= at_1m <= 10:
+        return None
+    return max(-MOST_OFFSET, min(MOST_OFFSET, at_1m - REFERENCE["ble"]))
 
 
 def hot_spot(trail):
@@ -137,8 +181,10 @@ def pick_lookalike(candidates, last):
 
 
 def _median(values):
+    """The middle value, or the mean of the two middle ones: never the higher of them, which would read hot."""
     ordered = sorted(values)
-    return ordered[len(ordered) // 2]
+    half = len(ordered) // 2
+    return ordered[half] if len(ordered) % 2 else (ordered[half - 1] + ordered[half]) / 2.0
 
 
 class Tracker:
@@ -146,54 +192,179 @@ class Tracker:
 
     Thread-safe: radios add readings from their own threads and the screen reads a snapshot."""
 
-    def __init__(self, transport, offset=0.0, clock=time.monotonic, gps=None):
+    def __init__(self, transport, offset=0.0, clock=time.monotonic, gps=None, calibrated=False):
         self.transport = transport if transport in STEPS else "wifi"
-        self.steps = tuple(step + offset for step in STEPS[self.transport])
-        self.span = tuple(edge + offset for edge in SPAN[self.transport])
-        self.offset = offset
+        self.offset, self.calibrated = offset, calibrated
+        self.trim = self.lift = 0.0
+        self._rescale()
         self.clock, self.gps = clock, gps
         self.lock = threading.Lock()
         self.sources = {}
+        self.gains = {}
         self.lead = None
-        self.ring = deque(maxlen=RING)
         self.smoothed = self.level = self.peak = self.peak_fix = None
+        self.best = self._slow = self._best_source = None
+        self._dev = 0.0
         self.raw = None
+        self._settled = self._slow_n = 0
+        self._want, self._asks, self._asked = 0, 0, 0.0
         self.trend, self._trend_ref = 0, None
         self.history = deque()
         self.heard = 0
         self.last_heard = None
         self.trail = deque(maxlen=TRAIL_POINTS)
 
+    def _rescale(self):
+        """Where each level begins now: the usual scale, moved by what the device says of its power, by hand, and
+        up to stay within HEADROOM of the strongest signal heard. The close-range bar of the top level keeps its
+        own scale, from a meter away to touching, so a raised top level begins with its bar part full."""
+        shift = self.offset + self.trim
+        self.steps = tuple(step + shift + self.lift for step in STEPS[self.transport])
+        low, high = SPAN[self.transport]
+        self.close = STEPS[self.transport][-1] + shift
+        self.span = (low + shift + self.lift, max(high + shift, self.steps[-1] + HEADROOM + TOUCHING))
+
+    def radio(self, name, gain=0.0, learn=False):
+        """Says how much louder than the built-in radio one radio reads, before its first reading. learn: correct
+        that whenever a radio of the built-in scale hears the device at the same time."""
+        with self.lock:
+            self.gains[name] = (float(gain), bool(learn))
+            entry = self.sources.get(name)
+            if entry is not None and not entry["count"]:
+                entry["gain"], entry["learn"] = float(gain), bool(learn)
+                entry["start"], entry["learned"] = entry["gain"], 0
+
+    def _entry(self, source):
+        entry = self.sources.get(source)
+        if entry is None:
+            gain, learn = self.gains.get(source, (0.0, False))
+            entry = self.sources[source] = {"times": deque(maxlen=64), "count": 0, "last": None, "rssi": None,
+                                            "ring": deque(maxlen=RING), "gain": gain, "learn": learn,
+                                            "start": gain, "learned": 0}
+        return entry
+
+    def _middle(self, entry, now, slow=False):
+        """The median of a radio's last readings, leaving out any too old to say where the device is now. A slow
+        radio's readings are seconds apart, so only its last three count, and none older than a few of its gaps."""
+        oldest, ring = OLDEST, list(entry["ring"])
+        if slow:
+            oldest, ring = min(LONGEST_HOLD, max(OLDEST, 2.5 * self._gap(entry))), ring[-SLOW_RING:]
+        recent = [rssi for when, rssi in ring if now - when <= oldest]
+        return _median(recent) if recent else None
+
+    def _learn(self, entry, other, when):
+        """Moves a USB radio's difference a little toward what it is at one reading of a radio of the built-in
+        scale: the USB radio's readings of that same moment against it, so a walk between the two is not taken
+        for a difference. Returns how far it moved."""
+        own = [rssi for at, rssi in entry["ring"] if abs(at - when) <= NEAR]
+        base = [rssi for at, rssi in other["ring"] if 0.0 <= when - at <= TOGETHER]
+        if not own or not base:
+            return 0.0
+        wanted = _median(base) + other["gain"] - _median(own)
+        low, high = entry["start"] - GAIN_ROOM, entry["start"] + GAIN_ROOM
+        # Each comparison counts for less once there have been a few, so a settled difference holds still.
+        entry["learned"] += 1
+        weight = max(GAIN_SETTLED, min(GAIN_ALPHA, 1.0 / entry["learned"]))
+        gain = max(low, min(high, entry["gain"] + weight * (wanted - entry["gain"])))
+        moved, entry["gain"] = gain - entry["gain"], gain
+        return moved
+
+    def _raise(self):
+        """Keeps the top level within HEADROOM of the strongest signal of the hunt. The hand trim comes on top."""
+        lift = 0.0
+        if self.best is not None:
+            lift = max(0.0, self.best - HEADROOM - (STEPS[self.transport][-1] + self.offset))
+        if lift != self.lift:
+            self.lift = lift
+            self._rescale()
+
+    def _forget(self):
+        """The device was lost: what comes next starts afresh, from wherever it is heard again."""
+        for entry in self.sources.values():
+            entry["ring"].clear()
+        self.smoothed = self.level = self._slow = None
+        self._settled = self._slow_n = self._want = self._asks = 0
+        self._dev = 0.0
+        self.trend, self._trend_ref = 0, None
+
+    def _step(self, dwell, now, wait=0.0):
+        """One level up or down once the smoothed signal has asked for it `dwell` readings in a row, and for
+        `wait` seconds where a radio reads often. Down needs HYSTERESIS dB under the step as well, so a signal
+        sitting on a step does not flap. A signal that keeps asking moves on after `dwell` more readings."""
+        value, level = self.smoothed, self.level
+        if level < HOLY and value >= self.steps[level]:
+            want = 1
+        elif level > 0 and value < self.steps[level - 1] - HYSTERESIS:
+            want = -1
+        else:
+            want = 0
+        if want != self._want:
+            self._want, self._asks, self._asked = want, 0, now
+        if not want:
+            return
+        self._asks += 1
+        if self._asks >= dwell and now - self._asked >= wait:
+            self.level, self._asks = level + want, 0
+
     def add(self, rssi, source, when=None):
         """One reading from one radio. Returns whether it steered the meter."""
-        if not isinstance(rssi, (int, float)) or not -127 < rssi < 20:
+        if not isinstance(rssi, (int, float)) or isinstance(rssi, bool) or not QUIETEST < rssi < LOUDEST:
             return False
         now = self.clock()
         when = now if when is None else min(when, now)
         if now - when > OLDEST:
             return False
         with self.lock:
-            entry = self.sources.setdefault(source, {"times": deque(maxlen=64), "count": 0, "last": None,
-                                                     "rssi": None})
+            steering = self._steering(now)
+            if steering is not None and self.smoothed is not None and \
+                    now - steering["last"] > self._windows(steering)[1]:
+                self._forget()
+            entry = self._entry(source)
             entry["times"].append(when)
             entry["count"] += 1
             entry["rssi"] = rssi
+            entry["ring"].append((when, rssi))
             entry["last"] = when if entry["last"] is None else max(entry["last"], when)
             self.heard += 1
             self.last_heard = when if self.last_heard is None else max(self.last_heard, when)
+            if not entry["learn"]:
+                for name, other in self.sources.items():
+                    moved = self._learn(other, entry, when) if other["learn"] else 0.0
+                    if moved and name == self._best_source and self.best is not None:
+                        # The strongest signal moves with the difference of the radio that read it.
+                        self.best += moved
+                        if self._slow is not None and name == self.lead:
+                            self._slow += moved
+                        self._raise()
             lead = self._choose_lead(now)
             if source != lead:
                 return False
-            if lead != self.lead:
-                self.lead = lead
-                self.ring.clear()
-                self.smoothed = None
+            # A new lead radio carries on from the smoothed signal and the level of the one before it.
+            self.lead = lead
             self.raw = rssi
-            self.ring.append(rssi)
-            middle = _median(self.ring)
-            alpha = ALPHA if self._rate(entry, now) >= 3.0 else ALPHA_SLOW
-            self.smoothed = middle if self.smoothed is None else self.smoothed + alpha * (middle - self.smoothed)
-            self.level = level_for(self.smoothed, self.steps, self.level)
+            rate = self._rate(entry, now)
+            slow = rate < SLOW_RATE
+            middle = self._middle(entry, now, slow)
+            if middle is None:
+                return False
+            middle += entry["gain"]
+            if self.smoothed is None or self._settled < SETTLE:
+                # The first readings: their median as it stands, and the level it falls in.
+                self._settled += 1
+                self.smoothed = middle
+                self.level = level_for(middle, self.steps)
+                self._want = self._asks = 0
+            elif slow:
+                # Seconds between readings: the level follows the smoothed signal at once, however many steps.
+                self.smoothed += ALPHA_SLOW * (middle - self.smoothed)
+                self.level = level_for(self.smoothed, self.steps, self.level)
+                self._want = self._asks = 0
+            elif rate < DWELL_RATE:
+                self.smoothed += ALPHA_MID * (middle - self.smoothed)
+                self._step(DWELL, now)
+            else:
+                self.smoothed += ALPHA * (middle - self.smoothed)
+                self._step(DWELL, now, DWELL_SECONDS)
             self.history.append((now, self.smoothed))
             while self.history and now - self.history[0][0] > HISTORY_SECONDS:
                 self.history.popleft()
@@ -202,13 +373,30 @@ class Tracker:
             if self.peak is None or self.smoothed > self.peak:
                 self.peak = self.smoothed
                 self.peak_fix = place or self.peak_fix
+            if self._settled >= SETTLE:
+                self._slow_n += 1
+                weight = max(LIFT_ALPHA, 1.0 / self._slow_n)
+                if self._slow is None:
+                    self._slow = self.smoothed
+                else:
+                    self._dev += weight * (abs(self.smoothed - self._slow) - self._dev)
+                    self._slow += weight * (self.smoothed - self._slow)
+                steady = self._slow - LIFT_SPREAD * self._dev
+                enough = LIFT_AFTER if rate >= DWELL_RATE else SETTLE
+                if self._slow_n >= enough and (self.best is None or steady > self.best):
+                    self.best, self._best_source = steady, source
+                    self._raise()
             if place is not None:
                 self._walked(place, self.smoothed)
             if self._trend_ref is None:
                 self._trend_ref = (now, self.smoothed)
             elif now - self._trend_ref[0] >= TREND_SECONDS:
-                change = self.smoothed - self._trend_ref[1]
-                self.trend = 1 if change > TREND_DB else -1 if change < -TREND_DB else 0
+                # The mean of the last moments against the mean of those before: two lone readings say little.
+                new = [value for at, value in self.history if now - at <= TREND_SECONDS]
+                old = [value for at, value in self.history if TREND_SECONDS < now - at <= 2 * TREND_SECONDS]
+                if new and old:
+                    change, dead = sum(new) / len(new) - sum(old) / len(old), TREND_DB[self.transport]
+                    self.trend = 1 if change > dead else -1 if change < -dead else 0
                 self._trend_ref = (now, self.smoothed)
             return True
 
@@ -234,22 +422,50 @@ class Tracker:
 
     def _gap(self, entry):
         times = list(entry["times"])[-8:]
-        if len(times) < 3:
+        if len(times) < 2:
             return 0.0
         return _median([b - a for a, b in zip(times, times[1:])])
 
     def _windows(self, entry):
         """How long a reading of this radio stays fresh, and how long the meter coasts on it after that. A radio
-        that scans every few seconds gets longer windows than one that hears every beacon."""
-        gap = self._gap(entry) if entry else 0.0
-        return max(FRESH, 2.5 * gap), min(LONGEST_HOLD, max(HOLD, 4.0 * gap))
+        that scans every few seconds gets longer windows than one that hears every beacon, and one heard only
+        once or twice is waited for as a slow one would be, since its pace is not known yet."""
+        if not entry:
+            return FRESH, HOLD
+        gap = self._gap(entry)
+        hold = min(LONGEST_HOLD, max(HOLD, 4.0 * gap))
+        if len(entry["times"]) < 3:
+            return FRESH, max(hold, FIRST_HOLD)
+        return max(FRESH, 2.5 * gap), hold
+
+    def _steering(self, now):
+        """The radio the meter goes by right now. When the lead has gone quiet while another radio still hears the
+        device, that one takes the lead and carries on from the same signal and level: the device is not lost."""
+        lead = self.sources.get(self.lead)
+        if lead is not None and now - lead["last"] <= self._windows(lead)[0]:
+            return lead
+        fresh = [(self._rate(e, now), e["last"], name) for name, e in self.sources.items()
+                 if now - e["last"] <= self._windows(e)[0]]
+        if not fresh and lead is not None and now - lead["last"] <= self._windows(lead)[1]:
+            return lead
+        held = fresh or [(0.0, e["last"], name) for name, e in self.sources.items()
+                         if now - e["last"] <= self._windows(e)[1]]
+        if not held:
+            return lead
+        self.lead = max(held, key=lambda item: (item[0], item[1]))[2]
+        return self.sources[self.lead]
 
     def _choose_lead(self, now):
+        """The radio that steers: the one leading while it still hears the device, unless another hears it far
+        more often, as a monitor that started late does beside a scan every few seconds."""
         current = self.sources.get(self.lead)
-        if current is not None and now - current["last"] <= self._windows(current)[0]:
-            return self.lead
         fresh = [(self._rate(e, now), e["rssi"], name) for name, e in self.sources.items()
                  if now - e["last"] <= self._windows(e)[0]]
+        if current is not None and now - current["last"] <= self._windows(current)[0]:
+            rate, _, name = max(fresh) if fresh else (0.0, None, self.lead)
+            if name == self.lead or rate < max(LEAD_RATE, LEAD_RATIO * self._rate(current, now)):
+                return self.lead
+            return name
         if not fresh:
             return self.lead if current is not None else next(iter(self.sources), None)
         return max(fresh)[2]
@@ -258,21 +474,41 @@ class Tracker:
         """(live, level, how far through it) for the sound, without copying the history."""
         now = self.clock()
         with self.lock:
-            entry = self.sources.get(self.lead)
+            entry = self._steering(now)
             if self.level is None or entry is None or now - entry["last"] > self._windows(entry)[0]:
                 return False, 0, 0.0
-            return True, self.level, within(self.smoothed, self.level, self.steps, self.span)
+            return True, self.level, within(self.smoothed, self.level, self.steps, self.span, self.close)
 
     def reset_peak(self):
-        """Start the peak and the trail again from here, as after walking into another building."""
+        """Start the peak, the trail and the scale's own rise again from here, as after walking into another
+        building or after a reflection read stronger than the device ever does."""
         with self.lock:
             self.peak, self.peak_fix = self.smoothed, None
+            self.best, self._slow, self._slow_n, self.lift = None, None, 0, 0.0
+            self._best_source, self._dev = None, 0.0
+            self._rescale()
+            self._placed()
             self.trail.clear()
+
+    def _placed(self):
+        """After the scale moved by hand: the level the signal is in on it, at once."""
+        if self.smoothed is not None and self.level is not None:
+            self.level = level_for(self.smoothed, self.steps)
+            self._want = self._asks = 0
+
+    def nudge(self, steps):
+        """Moves the whole scale by hand: +1 makes every reading count as hotter, -1 as colder. Returns how far
+        the scale now stands from its own, in dB, with hotter as more."""
+        with self.lock:
+            self.trim = max(-MOST_TRIM, min(MOST_TRIM, self.trim - TRIM_STEP * steps))
+            self._rescale()
+            self._placed()
+            return -self.trim
 
     def snapshot(self):
         now = self.clock()
         with self.lock:
-            entry = self.sources.get(self.lead)
+            entry = self._steering(now)
             fresh, hold = self._windows(entry)
             age = None if self.last_heard is None else max(0.0, now - (entry["last"] if entry else self.last_heard))
             if self.last_heard is None:
@@ -283,20 +519,19 @@ class Tracker:
                 state = COASTING
             else:
                 state = LOST
-                self.ring.clear()
-                self.smoothed = self.level = None
-                self.trend, self._trend_ref = 0, None
+                self._forget()
             level = self.level
-            place = within(self.smoothed, level, self.steps, self.span) if level is not None else 0.0
+            place = within(self.smoothed, level, self.steps, self.span, self.close) if level is not None else 0.0
             sources = [{"name": name, "rate": round(self._rate(e, now), 1), "rssi": e["rssi"], "count": e["count"],
-                        "age": max(0.0, now - e["last"]), "lead": name == self.lead}
+                        "age": max(0.0, now - e["last"]), "lead": name == self.lead, "gain": e["gain"]}
                        for name, e in self.sources.items()]
             return {"state": state, "level": level, "within": place, "smoothed": self.smoothed, "raw": self.raw,
                     "peak": self.peak, "peak_fix": self.peak_fix, "trend": self.trend if state == LIVE else 0,
                     "age": age, "heard": self.heard, "history": list(self.history), "now": now,
                     "trail": list(self.trail),
                     "sources": sorted(sources, key=lambda s: (not s["lead"], -s["rate"])), "steps": self.steps,
-                    "span": self.span, "rate": round(self._rate(entry, now), 1) if entry else 0.0}
+                    "span": self.span, "rate": round(self._rate(entry, now), 1) if entry else 0.0,
+                    "calibrated": self.calibrated, "trim": -self.trim, "lift": self.lift}
 
 
 def target_of(device):
@@ -308,7 +543,8 @@ def target_of(device):
             "name": device.get("name") or "", "category": device.get("category"), "label": device.get("label"),
             "vendor": device.get("vendor"), "frequency": freq,
             "channel": device.get("channel") or channel_of(freq), "address_type": device.get("address_type"),
-            "offset": calibration(device), "first_rssi": device.get("rssi")}
+            "offset": calibration(device) or 0.0, "calibrated": calibration(device) is not None,
+            "first_rssi": device.get("rssi")}
 
 
 class FoxScanner(AdapterScanner):
@@ -579,7 +815,8 @@ class FoxHunt:
         self.adapters_of, self._connect = adapters, connect
         self.fleet_class, self.ble_class = fleet, ble
         self.clock = clock
-        self.tracker = Tracker(self.target["transport"], self.target["offset"], clock, gps)
+        self.tracker = Tracker(self.target["transport"], self.target["offset"], clock, gps,
+                               calibrated=self.target["calibrated"])
         self.sound = sound if sound is not None else FoxSound(self.cfg.get("fox_volume", "medium"))
         self.state = "idle"
         self.started = 0.0
@@ -716,8 +953,10 @@ class FoxHunt:
                         pass
                 continue
             adapter = usable[found["interface"]]
-            self.monitor = {"vif": vif, "interface": found["interface"], "label": adapter.get("label") or "USB Wi-Fi",
-                            "frames": 0, "since": self.clock()}
+            label = adapter.get("label") or "USB Wi-Fi"
+            self.tracker.radio(label + " monitor", USB_GAIN, learn=True)
+            self.monitor = {"vif": vif, "interface": found["interface"], "label": label, "frames": 0,
+                            "since": self.clock()}
             return
 
     def _frames(self, body):
@@ -759,6 +998,8 @@ class FoxHunt:
                 continue
             entry = dict(adapter, helper=self.client if direct and adapter.get("external") else None)
             scanning.append(entry)
+            if adapter["interface"] not in self._scanning and adapter.get("external"):
+                self.tracker.radio(adapter.get("label") or adapter["interface"], USB_GAIN, learn=True)
             self._scanning[adapter["interface"]] = adapter.get("label") or adapter["interface"]
         with self.lock:
             if self._stop.is_set():

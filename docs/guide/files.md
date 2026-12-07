@@ -16,6 +16,7 @@ Everything Quartermaster writes is in the `quartermaster` folder in your home fo
 | `logs/quartermaster_<date>-<time>.mesh.csv` | One line per mesh node, for you. |
 | `aircraft/quartermaster_<date>-<time>.track.csv` | A capture from the [aircraft viewer](aircraft-and-lora.md#aircraft-viewer): one line per position heard. Never uploaded. |
 | `aircraft/quartermaster_<date>-<time>.frames.avr` | The raw Mode S frames of that capture. Never uploaded. |
+| `listen/quartermaster_<date>-<time>_<frequency>MHz_<mode>.wav` | A recording from [Listen](aircraft-and-lora.md#listen): what was heard, as 16-bit sound on one channel. Never uploaded. |
 | `recon/recon_<date>-<time>.jsonl` | What Recon flagged. |
 | `recon/drive_<date>-<time>.jsonl` | What Drive Alerts found during a wardrive, alerted or not. Never uploaded. |
 | `uploads.json` | Which site already has which file. |
@@ -59,10 +60,10 @@ To end a wardrive and keep none of it, choose **Stop, don't save** when you stop
 
 | What | Where on a ready image |
 | --- | --- |
-| Logs, Recon and Drive Alert files, aircraft captures, `uploads.json` and `errors.log` | `/var/lib/quartermaster/quartermaster` |
+| Logs, Recon and Drive Alert files, aircraft captures, Listen recordings, `uploads.json` and `errors.log` | `/var/lib/quartermaster/quartermaster` |
 | Your settings, your upload keys and what Stats read last | `/var/lib/quartermaster/.config/quartermaster` |
 
-Your login has a link called `quartermaster` in its home folder. So `~/quartermaster/logs`, `~/quartermaster/recon` and `~/quartermaster/aircraft` are the folders above, and your login may read the files in them. The settings, the keys and `errors.log` can only be read with `sudo`, for example `sudo cat ~/quartermaster/errors.log`.
+Your login has a link called `quartermaster` in its home folder. So `~/quartermaster/logs`, `~/quartermaster/recon`, `~/quartermaster/aircraft` and `~/quartermaster/listen` are the folders above, and your login may read the files in them. The settings, the keys and `errors.log` can only be read with `sudo`, for example `sudo cat ~/quartermaster/errors.log`.
 
 **After a manual install,** Quartermaster runs under your own login. Its files are in your home folder, as on the CardputerZero.
 

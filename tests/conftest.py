@@ -7,8 +7,9 @@ from quartermaster.alerts import drive_watch, tones
 from quartermaster.lora import sx1262
 from quartermaster.modes import engine
 from quartermaster.online import sitelogos, stats
+from quartermaster.sdr import runner
 from quartermaster.radio import wifi
-from quartermaster.system import faults, hardware, ownership, power, powerguard
+from quartermaster.system import faults, hardware, ownership, power, powerguard, sticks
 from quartermaster.system.names import one_line
 from quartermaster.ui import gfx, keys
 
@@ -22,6 +23,45 @@ def no_real_power_readings(tmp_path_factory, monkeypatch):
     for name in ("SYS_USB", "SYS_NET", "HWMON", "SUPPLIES", "KMSG"):
         monkeypatch.setattr(powerguard, name, nowhere)
     monkeypatch.setattr(power, "SUPPLIES", nowhere)
+
+
+@pytest.fixture
+def no_stray_radios(monkeypatch):
+    """For the tests of a tool that keeps the stick: one that fails half-way must not leave its radio running for the
+    tests after it, and a stand-in must never be signalled as if it were a program, because its pid is made up."""
+    from quartermaster.aircraft import adsb
+
+    def refuse(pid, sig):
+        raise ProcessLookupError(pid)
+    with adsb._children_lock:
+        before = set(adsb._children)
+    made, begin = [], runner.Broker.__init__
+
+    def remember(self, *args, **more):
+        made.append(self)
+        begin(self, *args, **more)
+    monkeypatch.setattr(runner.Broker, "__init__", remember)
+    monkeypatch.setattr(os, "killpg", refuse, raising=False)
+    yield
+    for broker in made:
+        try:
+            broker.close(3.0)
+        except Exception:
+            pass
+    with adsb._children_lock:
+        for proc in set(adsb._children) - before:
+            adsb._children.discard(proc)
+
+
+@pytest.fixture(autouse=True)
+def no_real_lora_identity(tmp_path_factory, monkeypatch):
+    """The name a Cardputer sends under on LoRa is the user's own file: no test reads or makes the real one."""
+    import sys
+    path = tmp_path_factory.mktemp("lora") / "lora-identity.json"
+    monkeypatch.setenv("QUARTERMASTER_LORA_IDENTITY", str(path))
+    module = sys.modules.get("quartermaster.lora.identity")
+    if module is not None:
+        monkeypatch.setattr(module, "PATH", path)
 
 
 @pytest.fixture(autouse=True)
@@ -148,6 +188,18 @@ def no_usb_of_this_machine(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_stick_tool_of_this_machine(tmp_path, monkeypatch):
+    """No test starts rtl_test or any other program on a stick of the machine it runs on, or reads what its USB says
+    about one: a test that wants a tool hands the broker its own."""
+    def refuse(*args, **more):
+        raise OSError("no test starts a program on the stick")
+    monkeypatch.setattr(runner, "launch", refuse)
+    monkeypatch.setattr(runner, "find", lambda name: None)
+    monkeypatch.setattr(runner, "run_dir", lambda: tmp_path / "no-stick-run")
+    monkeypatch.setattr(sticks.found, "__defaults__", (tmp_path / "no-usb",))
+
+
+@pytest.fixture(autouse=True)
 def no_lora_cap_of_this_machine(tmp_path, monkeypatch):
     """A Cap LoRa-1262 on the machine the tests run on must not be powered or looked for."""
     missing = (tmp_path / "no-spidev", tmp_path / "no-supply", tmp_path / "no-mux")
@@ -167,8 +219,9 @@ def later(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def no_speaker(monkeypatch):
-    """No test plays a tone on the machine it runs on."""
+    """No test plays a tone on the machine it runs on, or asks its speaker how loud it is."""
     monkeypatch.setattr(tones, "find_player", lambda: None)
+    monkeypatch.setattr(tones, "speaker_gain", lambda *args, **kwargs: None)
 
 
 @pytest.fixture(autouse=True)

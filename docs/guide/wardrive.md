@@ -10,7 +10,7 @@
 | **OK** (Enter) | Open or confirm |
 | **Esc** | Back |
 | **Space** | On the menu: start or stop a wardrive |
-| **W R L U H S T N** | On the menu: jump to Wardrive, Recon, Logs, Uploads, Hardware, Settings, Stats or Node |
+| **W R L A H S T N** | On the menu: jump to Wardrive, Recon, Logs, Radio, Hardware, Settings, Stats or Node |
 | **Esc** or **Q** on the menu | Quit Quartermaster. It asks first, with **Cancel** picked: move to **Quit** with **Z** or **C** and press **OK**, or press **Y** |
 
 In a text box (for example when you type a key):
@@ -102,7 +102,7 @@ The summary shows the numbers of the drive and the file it was saved as. It also
 | Key | What it does |
 | --- | --- |
 | **L** | Logs |
-| **U** | Uploads |
+| **U** | Upload now |
 | **K** | Keys |
 | **W** | Start a new wardrive |
 | **Esc** or **OK** | Back to the menu |
@@ -121,7 +121,27 @@ Each saved log shows its date and size, and one dot per upload site (WiGLE, WDG,
 
 **AIR** marks an aircraft file, **MESH** a mesh file, **REC** the log being written now.
 
-Keys: **OK** opens a log, **U** uploads now. In a log: **U** sends it again, **D** deletes it.
+The line over the list says how the uploads stand, such as "Every log has been sent" or "2 uploads waiting". See [Uploads](uploads.md#uploads-on-the-logs-screen).
+
+Keys: **OK** opens a log, **U** uploads now, **S** opens the upload sites. In a log: **R** opens its report, **U** sends it again, **D** deletes it.
+
+### The report of a log
+
+Open a wardrive log and press **R**. Quartermaster reads the log once and shows what the drive found on five pages. **Z** and **C**, or the left and right arrows, go through them.
+
+| Page | What it shows |
+| --- | --- |
+| Overview | A grade from **A** to **F** for the Wi-Fi security you drove past, with its score out of 100, and the Wi-Fi networks, Bluetooth devices, distance and time of the drive. |
+| Security | How many networks are Open, WEP, WPA, WPA2, WPA2/WPA3, WPA3, Enhanced Open and Enterprise, and how many have WPS on, offer only TKIP or hide their name. |
+| Signal | The networks on 2.4, 5 and 6 GHz with the busiest channels of each, and the best signal of each network in steps of 10 dBm. |
+| Drive | When the drive started, how long and how far it went, the average and top speed, and how many devices it found per km and per minute. |
+| Findings | What stands out, in plain sentences, the most important first. |
+
+The grade is the average of what each network's security is worth: an open network 0, WEP 5, WPA 25, WPA2 70, WPA2/WPA3 88 and WPA3 or Enterprise 100. A network with WPS on loses 10, and one that offers only TKIP loses 15. The grade and the counts match the Analyze page of Quartermaster Desktop.
+
+Each device counts once, however often it was heard. The distance and the speeds come from the GPS positions in the log. A jump of the GPS and the time you stood still are left out, so a stop of a minute or more is not moving time, and the top speed is taken over stretches of 5 seconds. Desktop counts a long stop as moving time, so its average speed can be lower for the same log.
+
+The report is read only while no wardrive and no Recon runs, so that it never slows a scan. During one, it says "The scan comes first". The log that is being written has no report yet: it says "Still recording". Aircraft and mesh files have no report.
 
 ## Starting a wardrive by itself
 
@@ -144,7 +164,7 @@ A USB keyboard works on the Pi too, with the same keys as on the CardputerZero. 
 
 ### What fits on the small screen
 
-The screens you use most have their own layout for the small square screen: the menu, the wardrive screen, the stop question, Hardware, Settings, Logs, Keys, Stats, the phone setup, text boxes and the aircraft viewer, among others. Other screens, such as Uploads, Recon and the alert list, show the CardputerZero screen at its real size, so only a part of it fits. On those screens the joystick moves through the list as usual. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done.
+The screens you use most have their own layout for the small square screen: the menu, the wardrive screen, the stop question, Hardware, Settings, Logs, Keys, Stats, the phone setup, text boxes and the aircraft viewer, among others. Other screens, such as the upload sites, Recon and the alert list, show the CardputerZero screen at its real size, so only a part of it fits. On those screens the joystick moves through the list as usual. To see the rest, press **K3** and choose **Pan details**. Then move the joystick to look across the screen, and press **K2** when you are done.
 
 ### The menu on a Pi
 
@@ -193,9 +213,9 @@ Press **K3** to open a keyboard on the screen. Move to a character with the joys
 
 ### The summary and the Logs screen on a Pi
 
-The summary shows every number and where the log went. Move the joystick up or down to scroll. **K3** offers **Logs**, **Uploads** and **New wardrive**. **OK** or **K2** goes back to the menu. When no upload keys are saved, the summary says "Add your upload keys under Settings > Keys." When **Settings > Send logs** is on **Only when asked**, it says "Automatic uploads are off. Open Uploads to send it." To send the log, press **K3**, choose **Uploads** and press **OK** on the Uploads screen.
+The summary shows every number and where the log went. Move the joystick up or down to scroll. **K3** offers **Logs**, **Upload now** and **New wardrive**. **OK** or **K2** goes back to the menu. When no upload keys are saved, the summary says "Add your upload keys under Settings > Keys." When **Settings > Send logs** is on **Only when asked**, it says "Automatic uploads are off. Press K3 and choose Upload now."
 
-The Logs screen lists your logs by date. The line under the list shows the size of the log you are on, with **REC** for the log being written now, **AIR** or **MESH** for aircraft and mesh files, and **refused** or **waiting** when a site refused it or has not got it yet. **K3** offers **Upload now**. The dot for each site is only on the CardputerZero layout: press **K3** and choose **Pan details**. **OK** opens a log, and there **K3** offers **Upload again** and **Delete**.
+The Logs screen lists your logs by date. The line under the list shows the size of the log you are on, with **REC** for the log being written now, **AIR** or **MESH** for aircraft and mesh files, and **refused** or **waiting** when a site refused it or has not got it yet. **K3** offers **Upload now** and **Sites** (the upload sites). The dot for each site is only on the CardputerZero layout: press **K3** and choose **Pan details**. **OK** opens a log, and there **K3** offers **Report** (wardrive logs only), **Upload again** and **Delete**. On the small screen the report is one list: move the joystick up or down to scroll it.
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |

@@ -29,7 +29,7 @@ kept=(NetworkManager.service bluetooth.service systemd-timesyncd.service rpi-res
       regenerate_ssh_host_keys.service cloud-init-local.service cloud-init-main.service cloud-init-network.service
       cloud-config.service cloud-final.service)
 data=/var/lib/quartermaster/quartermaster
-log_folders=(logs recon aircraft)
+log_folders=(logs recon aircraft listen)
 
 die() { echo "build_image: $*" >&2; exit 1; }
 log() { echo "==> $*"; }

@@ -153,7 +153,7 @@ def scrolled(app, drawn):
 
 def test_stats_is_on_the_menu_where_keys_was_and_counts_the_linked_sites(device, tmp_path, drawn):
     labels = [label for _, label, _ in screens.Home.TILES]
-    assert labels == ["Wardrive", "Recon", "Logs", "Uploads", "Hardware", "Settings", "Stats", "Node"]
+    assert labels == ["Wardrive", "Recon", "Logs", "Radio", "Hardware", "Settings", "Stats", "Node"]
     assert screens.Home.TILES[6] == ("T", "Stats", "podium")
     assert not {letter for letter, _, _ in screens.Home.TILES} & set("FXZC")
     for keys, signed_in, words in ((None, False, "0 of 3 linked"), (KEYS, False, "2 of 3 linked"),
@@ -1033,7 +1033,7 @@ def test_the_logo_of_a_site_is_drawn_once_it_is_there_and_a_lettered_badge_until
 
 def test_the_sites_are_asked_only_while_stats_is_open(device, tmp_path):
     app = linked(tmp_path)
-    for name in ("Settings", "Uploads", "Logs", "Hardware"):
+    for name in ("Settings", "Radio", "Logs", "Hardware"):
         app.open(name)
         app.compose()
     app.home()

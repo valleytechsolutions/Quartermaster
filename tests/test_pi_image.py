@@ -439,7 +439,7 @@ def test_the_login_notice_is_installed_where_every_login_shows_it():
 def test_pi_reaches_the_logs_through_the_group_and_a_link_in_its_home():
     script = SCRIPT.read_text()
     folders = shell_list(script, "log_folders")
-    assert folders == ["logs", "recon", "aircraft"] and shell_list(BOOT.read_text(), "log_folders") == folders
+    assert folders == ["logs", "recon", "aircraft", "listen"] and shell_list(BOOT.read_text(), "log_folders") == folders
     assert 'install -d -m 750 -o "$service_id" -g "$service_id" "$mnt$data"\n' in script
     assert 'install -d -m 750 -o "$service_id" -g "$service_id" "$mnt$data/$folder"' in script
     assert 'ln -sfn "$data" "$mnt$login_home/quartermaster"' in script
@@ -540,7 +540,7 @@ def test_the_logs_rule_opens_new_logs_to_the_group_and_then_changes_nothing(tmp_
     service = settings((IMAGE / "quartermaster-logs.service").read_text())
     parts = service["ExecStart"][0].lstrip("-").split()
     folders = {part: tmp_path / part.rsplit("/", 1)[1] for part in parts if part.startswith(first_login.DATA + "/")}
-    assert len(folders) == 3
+    assert len(folders) == 4
     for folder in folders.values():
         (folder / "sub").mkdir(parents=True)
         for name in ("a.log", "sub/b.json"):
@@ -1298,7 +1298,7 @@ def test_the_diy_guide_gives_the_default_login_and_says_to_change_the_password()
                  "Change the password right away", "`passwd`", "shared or public Wi-Fi",
                  "reminds you each time you log in",
                  "set in Raspberry Pi Imager replace the default", "`~/quartermaster/logs`", "host keys",
-                 "`~/quartermaster/recon`", "`~/quartermaster/aircraft`", "**Terminal** or **PowerShell**",
+                 "`~/quartermaster/recon`", "`~/quartermaster/aircraft`", "`~/quartermaster/listen`", "**Terminal** or **PowerShell**",
                  "Nothing shows on the screen while you type a password", "your 2.4 GHz network", "Type `yes` to go on",
                  "`sudo usermod -aG %s <user>`" % SERVICE_USER):
         assert text in login, text
@@ -1329,9 +1329,9 @@ def test_the_diy_guide_says_what_to_copy_before_a_card_is_written_again():
     good = guide[guide.index("### Good to know"):guide.index("## Assemble and install manually")]
     flashing = next(line for line in good.splitlines() if line.startswith("- **Flashing the newest image.**"))
     folders = shell_list(SCRIPT.read_text(), "log_folders")
-    assert len(folders) == 3 and folders[0] == "logs"
+    assert len(folders) == 4 and folders[0] == "logs"
     named = ", ".join("`%s`" % folder for folder in folders[:-1]) + " and `%s`" % folders[-1]
-    assert "Flashing erases the card. Before you flash, copy all three folders, %s, to your computer" % named in flashing
+    assert "Flashing erases the card. Before you flash, copy all four folders, %s, to your computer" % named in flashing
     mode = settings((IMAGE / "quartermaster-logs.service").read_text())["ExecStart"][0].split()[-3]
     opened = " ".join("~/quartermaster/" + folder for folder in folders[1:])
     assert "On a card that was flashed with an image older than 1.2.9" in flashing
@@ -1363,7 +1363,8 @@ def test_only_a_new_image_opens_recon_and_aircraft_to_the_login_as_the_diy_guide
     assert "The package does not change what the image set up." in updating
     assert "image older than 1.2.9, your login can still read only `~/quartermaster/%s`" % folders[0] in updating
     assert "To read %s too, flash the newest image." % " and ".join(
-        "`~/quartermaster/%s`" % folder for folder in folders[1:]) in updating
+        "`~/quartermaster/%s`" % folder for folder in folders[1:3]) in updating
+    assert "older than 1.5.0, your login cannot read `~/quartermaster/%s`" % folders[3] in updating
 
 
 def test_the_diy_guide_names_the_keys_of_a_usb_keyboard_that_follow_the_hat(monkeypatch, tmp_path):

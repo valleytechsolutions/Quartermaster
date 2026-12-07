@@ -51,7 +51,7 @@ flowchart LR
 | `quartermaster` | The CardputerZero launcher, or `quartermaster@<user>.service` on a DIY Pi | The app: UI, scanning, logging, uploads |
 | Radio helper (`packaging/radiod.py`) | systemd socket activation, as a dynamic user | The only privileged code: monitor interfaces, direct scans, radio tuning and the 6 GHz node modes. Whatever a connection changed is put back when it closes, so an app crash never leaves an adapter in monitor mode |
 | Deep scan frame reader (`radio.monitor.run`) | `multiprocessing` with the `spawn` context | Parsing 802.11 frames is CPU-bound; a process of its own keeps the screen and the managed scans smooth |
-| `rtl_adsb`, `aplay` | The app | Existing tools are used for the RTL-SDR and the sound card, so neither runs inside Python |
+| `rtl_adsb`, `rtl_test`, `rtl_fm`, `aplay`, `pw-play` | The app | Existing tools are used for the RTL-SDR and the sound card, so neither runs inside Python. One program at a time reads the stick |
 
 ## Threads inside the app
 
@@ -71,6 +71,8 @@ runs a function on the main thread.
 | `nodes`, `node-<port>` | `nodes.esp32.NodeManager` | Serial links to ESP32 nodes and the channel plan between them |
 | `lora` | `lora.mesh.Listener` | Meshtastic and MeshCore on the Cap LoRa-1262 |
 | `aircraft`, `rtl_adsb` | `aircraft.adsb.Receiver` | Mode S frames from an RTL-SDR stick |
+| `stick` | `sdr.runner.Broker` | Start one tool at a time on the RTL-SDR stick outside a wardrive, and end it the polite way. While Listen plays, it also reads the radio's sound and hands it to the player |
+| `listen-rec` | `sdr.listen.Recorder` | Write a recording to the SD card, so that the card never holds up the radio |
 | `uploader` | `online.uploads.Uploader` | Send finished logs once the device is online |
 | `tones` | `alerts.tones.ToneQueue` | Play alert sounds one at a time |
 
@@ -112,7 +114,7 @@ but writes no WiGLE log. `system.ownership` makes sure only one of the two modes
 
 ## Code map
 
-Every module lives in one of ten packages, and the packages form layers. A package may use any package in a lower
+Every module lives in one of eleven packages, and the packages form layers. A package may use any package in a lower
 layer, never one beside it or above it.
 
 ```mermaid
@@ -120,7 +122,7 @@ flowchart TD
     L6["ui<br/>screens, drawing, the display and keys of each device"] --> L5
     L5["modes<br/>the wardrive and Recon"] --> L4
     L4["online<br/>uploads, keys, stats, update checks, phone setup"] --> L3
-    L3["lora: the Cap LoRa-1262 and mesh nodes &nbsp;·&nbsp; nodes: ESP32 nodes and the 6 GHz node modes"] --> L2
+    L3["lora: the Cap LoRa-1262 and mesh nodes &nbsp;·&nbsp; nodes: ESP32 nodes and the 6 GHz node modes &nbsp;·&nbsp; sdr: tools on the RTL-SDR stick"] --> L2
     L2["aircraft: RTL-SDR and Mode S &nbsp;·&nbsp; alerts: Drive Alerts, the classifier, tones"] --> L1
     L1["logbook: GPS, device records, WiGLE logs &nbsp;·&nbsp; radio: Wi-Fi, Bluetooth, monitor mode"] --> L0
     L0["system<br/>settings, faults, hardware, power, which mode owns the radios"]
@@ -128,12 +130,13 @@ flowchart TD
 
 | Package | Modules | Responsibility |
 | --- | --- | --- |
-| `system` | `config`, `faults`, `names`, `ownership`, `hardware`, `power`, `powerguard`, `selfupdate` | Settings on disk, error notes, safe display of names heard on the air, which mode owns the radios, hardware discovery, the battery and the 5 V rails, USB power budgeting, noticing an update |
+| `system` | `config`, `faults`, `names`, `ownership`, `hardware`, `power`, `powerguard`, `selfupdate`, `sticks` | Settings on disk, error notes, safe display of names heard on the air, which mode owns the radios, hardware discovery, the battery and the 5 V rails, USB power budgeting, noticing an update |
 | `logbook` | `gnss`, `tracker`, `wigle` | GPS from any receiver, one record per device with its strongest and weakest sighting, the WigleWifi-1.6 log format and its journals |
 | `radio` | `wifi`, `ble`, `deepscan`, `monitor`, `planner`, `helper_client` | Managed Wi-Fi scans on every adapter, Bluetooth LE, monitor-mode listening and its frame parser, sharing channels between radios, the client of the privileged helper |
 | `aircraft` | `adsb`, `mode_s`, `skyview` | The RTL-SDR receiver, Mode S and ADS-B decoding, the aircraft viewer |
 | `alerts` | `drive_watch`, `recon`, `recon_vendors`, `dragon_link`, `tones` | Recognizing surveillance devices, Drive Alerts, a Dragon Detector on USB, alert sounds |
 | `lora` | `sx1262`, `mesh`, `meshpackets`, `lorawan` | The Cap LoRa-1262 radio, Meshtastic and MeshCore nodes, LoRaWAN operators |
+| `sdr` | `runner`, `check`, `listen`, `bands` | The one tool at a time that may read the RTL-SDR stick outside a wardrive, the stick check, one frequency heard through the speaker, the names of what is heard on a frequency |
 | `nodes` | `esp32`, `flasher`, `biscuit`, `jcmk` | ESP32 nodes over USB serial, flashing them, and the two modes in which Quartermaster is itself a 6 GHz node |
 | `online` | `uploads`, `accounts`, `stats`, `sitelogos`, `updates_check`, `setup_server`, `qr` | Uploads, upload keys, your standing on each site, update checks, the phone setup page and its QR code |
 | `modes` | `engine`, `recon_engine` | The two modes that own the radios: the wardrive, which logs, and Recon, which only watches |
@@ -154,10 +157,10 @@ Every screen is a subclass of `ui.screens.Screen`. It draws into the content are
 often it needs a new frame. `ui.app.App` keeps a stack of screens, draws the status bar, banners and key hints
 around the current one, and pushes a `Modal` such as `Confirm` or `TextInput` on top when it asks something.
 
-`ui.screens` is a package with one module per part of the menu (`home`, `wardrive`, `hardware`, `logs`, `uploads`,
-`settings`, `nodes`, `about`), the shared `base` and the `dialogs`. Its `__init__` names every screen, so the app
+`ui.screens` is a package with one module per part of the menu (`home`, `wardrive`, `hardware`, `logs` with its
+`report` and the upload sites in `uploads`, `settings`, `nodes`, `about`), the shared `base` and the `dialogs`. Its `__init__` names every screen, so the app
 opens one as `screens.Settings`. A feature with screens of its own keeps them beside it: `recon_screens`,
-`sky_screens`, `stats_screen`, `node_screen`, `biscuit_screen` and `jcmk_screen`.
+`radio_screens`, `sky_screens`, `stats_screen`, `node_screen`, `biscuit_screen` and `jcmk_screen`.
 
 On a DIY Pi the same screens run, and `ui.square.SquareUI` gives the ones that need it a layout of their own for the
 square HAT screens. Words that differ on the Pi (button names instead of key letters) come from the `PI_WORDS`
@@ -171,7 +174,7 @@ from `ui.gfx` and never mix their own.
 | `~/.config/quartermaster/config.json` | `system.config` | Settings |
 | `~/.config/quartermaster/accounts.json` | `online.accounts` | Upload keys, readable only by the user |
 | `~/quartermaster/logs/` | `modes.engine`, `logbook.wigle` | WiGLE logs, summaries, aircraft and mesh files. Dot files are journals still being written |
-| `~/quartermaster/recon/`, `aircraft/` | `modes.recon_engine`, `alerts.drive_watch`, `aircraft.skyview` | Recon findings, Drive Alerts, aircraft captures |
+| `~/quartermaster/recon/`, `aircraft/`, `listen/` | `modes.recon_engine`, `alerts.drive_watch`, `aircraft.skyview`, `sdr.listen` | Recon findings, Drive Alerts, aircraft captures, Listen recordings |
 | `~/quartermaster/uploads.json` | `online.uploads` | Which site already has which file |
 | `~/quartermaster/errors.log` | `system.faults` | Unexpected errors, capped at 200 KB |
 
