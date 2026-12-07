@@ -283,7 +283,7 @@ class Wardrive:
             raise RuntimeError("Storage is almost full (under 32 MB free)")
         if self.lora_only:
             if not self._mesh_wanted(checked=False):
-                raise RuntimeError("The LoRa cap is not ready")
+                raise RuntimeError("The %s is not ready" % getattr(self.cap, "label", "LoRa cap"))
             self.adapters = []
         self._hotplug = self.adapters is None
         if self.adapters is None:

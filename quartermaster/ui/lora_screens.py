@@ -44,19 +44,28 @@ def shown_name(node):
     return node.name or node.short_name or ("!" + node.id if node.network == "meshtastic" else node.id[:8])
 
 
+def radio_name(app):
+    """What the LoRa radio in use is called: the LoRa cap, or the stick by its name."""
+    return getattr(app.cap, "label", "LoRa cap")
+
+
 def why_quiet(app):
     """Why nothing listens right now, as (title, detail), or None when something does or soon will."""
     cap, on = app.cap, app.cfg.get("lora", "auto")
     country = app.cfg.get("country", "US")
     if on is False:
         return "LoRa is off", "Turn on LoRa mesh nodes in Settings to listen."
+    stick = getattr(cap, "kind", "cap") == "stick"
     if cap.state == sx1262.CHECKING:
-        return "Looking for the cap", "This takes a few seconds."
+        return "Looking for the %s" % ("stick" if stick else "cap"), "This takes a few seconds."
     if not cap.found and not (on is True and cap.state == sx1262.ABSENT):
         # On, unlike Auto, never looks for the cap again: there the listening itself finds out, as in a wardrive.
+        if getattr(cap, "stick_failed", False) and cap.state == sx1262.ABSENT:
+            return "The stick did not answer", "It is not a LoRa stick Quartermaster knows. Plug it in again."
         if cap.state in (sx1262.ABSENT, sx1262.OFF):
-            return "No LoRa cap", "Fit the Cap LoRa-1262 to hear Meshtastic and MeshCore nodes."
-        return "The cap cannot listen", mesh.WORDS.get(cap.state, mesh.WORDS[mesh.FAILED])
+            return "No LoRa cap", "Fit the Cap LoRa-1262 or plug in a LoRa stick to hear mesh nodes."
+        return "The %s cannot listen" % ("stick" if stick else "cap"), \
+            mesh.WORDS.get(cap.state, mesh.WORDS[mesh.FAILED])
     if not sx1262.plan(country):
         return "No LoRa band", mesh.WORDS[mesh.NO_BAND] + "."
     if app.wardriving:
@@ -152,7 +161,7 @@ class LoraScreen(Screen, ListMixin):
         if quiet:
             return app.toast(quiet[0], AMBER, 5)
         if app.lora is not None and app.lora.state in (mesh.FAILED, mesh.REMOVED, mesh.NO_BAND):
-            return app.toast("The LoRa cap is not listening", AMBER, 5)
+            return app.toast("The %s is not listening" % radio_name(app), AMBER, 5)
         return app.confirm("Start a LoRa wardrive?", "Only mesh nodes are logged. Wi-Fi and Bluetooth are not "
                            "scanned on this drive. Your settings stay as they are.", "Start",
                            lambda: app.start_wardrive(lora_only=True), default=1)

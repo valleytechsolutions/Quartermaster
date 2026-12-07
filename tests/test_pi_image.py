@@ -128,6 +128,16 @@ def test_the_polkit_rule_only_lets_the_service_user_request_wifi_scans():
     assert rule.count("polkit.Result.YES") == 1 and "indexOf" not in rule and "isInGroup" not in rule
 
 
+
+def test_the_home_wifi_rule_only_lets_the_service_user_join_and_save_networks():
+    rule = (IMAGE / "51-quartermaster-wifi-join.rules").read_text()
+    assert re.findall(r'action\.id == "([^"]+)"', rule) == ["org.freedesktop.NetworkManager.network-control",
+                                                             "org.freedesktop.NetworkManager.settings.modify.system"]
+    assert re.findall(r'subject\.user == "([^"]+)"', rule) == [SERVICE_USER]
+    assert rule.count("polkit.Result.YES") == 1 and "indexOf" not in rule and "isInGroup" not in rule
+    script = SCRIPT.read_text()
+    assert '"$mnt/etc/polkit-1/rules.d/51-quartermaster-wifi-join.rules"' in script
+
 def test_the_image_script_is_strict_cleans_up_and_keeps_imager_customisation_working():
     script = SCRIPT.read_text()
     assert script.startswith("#!/usr/bin/env bash\n") and "\nset -euo pipefail\n" in script

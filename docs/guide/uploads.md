@@ -69,6 +69,17 @@ With **Settings > Send logs** on **Automatic** (the default), finished logs are 
 
 If a site cannot be reached, Quartermaster tries again later, waiting longer each time (1, 2, 5, 10 and 15 minutes).
 
+## Joining your home Wi-Fi
+
+Logs upload over whatever network the built-in Wi-Fi has joined. To join one, open **Settings > Home Wi-Fi**. The list shows the networks heard, strongest first, then the saved ones that are out of range, then **Add a hidden network**.
+
+- **OK** on a network asks for its password and joins it. **Peek** in the text box shows what you typed. A saved network joins with its saved password.
+- **D** forgets a network that Quartermaster saved. Networks saved elsewhere, such as in the CardputerZero settings or Raspberry Pi Imager, are left alone.
+- Once it joins, Quartermaster offers to add the network to **Ignored networks**, so your home network is never logged or uploaded.
+- Uploads start as soon as it joins. Saved networks join by themselves later, as before.
+- Joining never runs during a wardrive, and only the built-in Wi-Fi is used. USB adapters keep scanning.
+- WPA2 and WPA3 personal networks and open networks can be joined. Enterprise networks cannot.
+
 ## Uploads on the Logs screen
 
 Press **L** on the menu. The line over the list of logs says how the uploads stand, for example "Every log has been sent", "2 uploads waiting" or "Add a key to start uploading". On the right it says **Automatic** or **Manual**, as **Settings > Send logs** is set. **U** uploads now.
@@ -104,7 +115,7 @@ Up to 1.4.23, Uploads was a screen of its own, with the tile **Uploads** and the
 
 ## On a DIY Raspberry Pi
 
-**Wi-Fi.** The Pi uses the Wi-Fi network you entered in Raspberry Pi Imager. To join another network, [log in to the Pi](../diy.md#log-in) and run `sudo nmtui`. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network.
+**Wi-Fi.** The Pi uses the Wi-Fi network you entered in Raspberry Pi Imager. To join another network, open **Settings > Home Wi-Fi** (see [Joining your home Wi-Fi](#joining-your-home-wi-fi)). On a Pi set up by hand without the ready image, [log in to the Pi](../diy.md#log-in) and run `sudo nmtui` instead. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network.
 
 **Where Keys is.** Open **Settings**, move the joystick up twice to **Keys** and press **OK**. On the **Sites** screen of Logs, **K3** offers **Keys** too.
 

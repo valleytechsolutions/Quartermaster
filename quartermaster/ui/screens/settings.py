@@ -86,6 +86,11 @@ class Settings(Screen, ListMixin):
             return "%d of 3 set" % len(accounts.ready(app.accounts()))
         if key == "about":
             return ""
+        if key == "home_wifi":
+            service = app.home_wifi()
+            service.refresh()
+            status = service.view.get("status") or {}
+            return (status.get("ssid") or "Joined") if status.get("state") == "connected" else "Not joined"
         return config.shown(key, app.cfg.get(key))
 
     def helper_words(self, app, key):
@@ -167,6 +172,9 @@ class Settings(Screen, ListMixin):
             app.check_updates()
         elif name == "keys":
             app.push(Keys())
+        elif name == "home_wifi":
+            from quartermaster.ui.screens.homewifi import HomeWifi
+            app.push(HomeWifi())
         elif name == "about":
             app.push(About())
         elif name == "deep_scan_adapter" and not self.locked(app, name):
@@ -187,9 +195,29 @@ class Settings(Screen, ListMixin):
         return True
 
 
+def entry_kind(entry):
+    """What an entry of a list of names and addresses is."""
+    return "address" if config.is_mac(entry) else "pattern" if "*" in entry or "?" in entry else "name"
+
+
 class IgnoreList(Screen, ListMixin):
     title = "IGNORED NETWORKS"
+    short_title = "IGNORED"
     VISIBLE = 7
+    EMPTY = ("Nothing is ignored", "To add a Wi-Fi name or MAC address, such as your home network or phone hotspot, "
+             "press K3 and choose Add. It still shows on screen but is never logged or uploaded.")
+
+    def square(self, ui, c, app):
+        """On a square HAT: the entries as a list, with what the list does under it. The 1.44 inch HAT leaves out
+        what kind each entry is, so that an address fits whole."""
+        entries = app.cfg.get("ignore", [])
+        if not entries:
+            ui.empty_state(c, *self.EMPTY)
+            return "K2 back"
+        self.clamp(len(entries), self.VISIBLE)
+        ui.listing(c, [(entry, entry_kind(entry) if ui.large else "", MUTED) for entry in entries], self.index,
+                   "Never logged or uploaded.")
+        return "K3 actions · K2 back"
 
     def __init__(self):
         self.index = self.top = 0

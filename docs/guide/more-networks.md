@@ -68,7 +68,7 @@ During a wardrive, power saving goes off on USB adapters, and their transmit pow
 - Quartermaster **never changes the regulatory domain**, the country setting Linux uses to decide which channels and how much power are allowed. Radio tuning only goes up to the limit that Linux reports for that country. **Settings > Country** sets the channels the nodes use, the LoRa cap's band and the channels Deep scan listens on (only those the adapter allows). It never changes the regulatory domain.
 - Deep scan only listens and never sends a frame.
 - 6 GHz in the United States is listen-only, and Linux enforces that.
-- Quartermaster never joins a network and never pairs with a device.
+- Quartermaster never joins a network by itself and never pairs with a device. Only **Settings > Home Wi-Fi** joins a network, the one you choose, and never during a wardrive.
 - Record only what is legal where you are.
 
 ## An honest note

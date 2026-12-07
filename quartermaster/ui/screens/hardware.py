@@ -277,7 +277,9 @@ class Hardware(Screen):
         if live is None and not cap.found and on is not True:
             return None
         country = app.cfg.get("country", "US")
-        card = {"tag": "LORA", "color": GOLD, "title": "Cap LoRa-1262 for mesh nodes",
+        title = "%s for mesh nodes" % cap.label if getattr(cap, "kind", "cap") == "stick" else \
+            "Cap LoRa-1262 for mesh nodes"
+        card = {"tag": "LORA", "color": GOLD, "title": title,
                 "right": sx1262.region_name(country)}
         if on is False:
             return dict(card, color=FAINT, detail=mesh.WORDS[sx1262.OFF], detail_color=FAINT, right="")

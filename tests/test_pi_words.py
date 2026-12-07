@@ -30,10 +30,10 @@ UPLOADS = [("Press K to add your upload keys.", "Add your upload keys under Sett
            ("Or pick a key below and type it on the Cardputer.",
             "Or pick a key below and type it with the on-screen keyboard."),
            ("Press T to check that the key works.", "Press K3 and choose Test to check that the key works.")]
-PHONE = [("Join Wi-Fi in the CardputerZero settings first. This screen updates by itself. You can also type keys on "
-          "the Cardputer.",
-          "Join a network first. Log in to the Pi and run sudo nmtui. This screen updates by itself. You can also "
-          "type keys with the on-screen keyboard."),
+PHONE = [("Join Wi-Fi first in Settings > Home Wi-Fi. This screen updates by itself. You can also type keys on the "
+          "Cardputer.",
+          "Join a network first in Settings > Home Wi-Fi. This screen updates by itself. You can also type keys with "
+          "the on-screen keyboard."),
          ("Use the same Wi-Fi as the Cardputer. The page closes when you leave this screen.",
           "Use the same network as the Pi. The page closes when you leave this screen.")]
 PAGES = [("It is on the Cardputer screen right now.", "It is on the Pi's screen right now."),

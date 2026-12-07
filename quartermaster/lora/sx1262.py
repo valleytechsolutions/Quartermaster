@@ -262,6 +262,14 @@ class CapRadio:
     """The SX1262 in continuous receive, but for the moment transmit() sends a frame. One thread uses it: the one
     that opened it."""
 
+    # What is the same for every SX1262 but differs from board to board: the TCXO's supply on DIO3 (3.0 V on the cap,
+    # with 5 ms to settle), the most the chip is set to, the gain of an amplifier after it, and how often DIO1 is
+    # looked at while waiting.
+    tcxo = b"\x06\x00\x01\x40"
+    max_dbm = MAX_DBM
+    tx_gain = 0
+    poll = POLL
+
     def __init__(self, rails, supply=power.RAILS[0], spi=SPI_DEVICE, mux=MUX):
         self.rails, self.supply, self.spi_path, self.mux = rails, Path(supply), Path(spi), Path(mux)
         self.profile = None
@@ -321,22 +329,26 @@ class CapRadio:
             try:
                 self._gpio.pulse_reset(stack)
                 time.sleep(0.010)
-                self._command(0x80, b"\x00")
-                self._command(0x97, b"\x06\x00\x01\x40")
-                self._command(0x89, b"\x7f")
-                self._command(0x96, b"\x01")
-                self._command(0x8A, b"\x01")
-                if self._command(0x11, read=1) != b"\x01":
-                    raise RadioError(ABSENT)
-                stack.callback(self._command, 0x80, b"\x00")
-                self._command(0x9D, b"\x01")
-                self._command(0x8F, b"\x00\x00")
-                if profile is not None:
-                    self._tune(profile)
+                self._wake(stack, profile)
             except OSError:
                 raise RadioError(ABSENT) from None
             self._resources = stack.pop_all()
         return self
+
+    def _wake(self, stack, profile):
+        """Out of reset: standby, the TCXO, calibration, the regulator and LoRa, checked, then listening."""
+        self._command(0x80, b"\x00")
+        self._command(0x97, self.tcxo)
+        self._command(0x89, b"\x7f")
+        self._command(0x96, b"\x01")
+        self._command(0x8A, b"\x01")
+        if self._command(0x11, read=1) != b"\x01":
+            raise RadioError(ABSENT)
+        stack.callback(self._command, 0x80, b"\x00")
+        self._command(0x9D, b"\x01")
+        self._command(0x8F, b"\x00\x00")
+        if profile is not None:
+            self._tune(profile)
 
     def _command(self, opcode, args=b"", read=0):
         if opcode not in COMMANDS and not (self._tx_window and opcode in TX_COMMANDS):
@@ -412,7 +424,7 @@ class CapRadio:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return None
-            if wait(min(POLL, remaining)):
+            if wait(min(self.poll, remaining)):
                 return None
         irq = int.from_bytes(self._command(0x12, read=2), "big")
         self._command(0x02, irq.to_bytes(2, "big"))
@@ -450,7 +462,8 @@ class CapRadio:
             raise TxRefused("setting")
         if not 1 <= len(frame) <= 255:
             raise TxRefused("size")
-        power_dbm = max(MIN_DBM, min(MAX_DBM, int(dbm)))
+        # The chip is set lower by the gain of any amplifier after it, so what goes out stays within `dbm`.
+        power_dbm = max(MIN_DBM, min(self.max_dbm, int(dbm) - self.tx_gain))
         wait = wait or time.sleep
         if self._gpio.active(IRQ):
             return TX_BUSY, 0.0
@@ -479,7 +492,7 @@ class CapRadio:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     break
-                if wait(min(POLL, remaining)):
+                if wait(min(self.poll, remaining)):
                     return TX_STOPPED, min(time.monotonic() - started, limit)
             if int.from_bytes(self._command(0x12, read=2), "big") & 0x0001:
                 self.sent += 1

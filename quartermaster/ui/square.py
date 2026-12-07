@@ -86,6 +86,15 @@ class SquareUI:
             c.text((6, y + 1), name, self.body, TEXT if i == selected else MUTED, width=room)
             y += self.row
 
+    def listing(self, c, entries, selected, note="", tint=FAINT):
+        """A list of rows, with a band under it that says one or two lines about it."""
+        band = 0
+        if note:
+            band = min(2, len(c.wrap(note, self.size - 10, self.small))) * (self.small.size + 3) + 4
+        self.rows(c, entries, selected, bottom=self.bottom - band)
+        if note:
+            self.paragraph(c, note, self.bottom - band + 3, tint, face=self.small)
+
     def paragraph(self, c, text, y, color=TEXT, end=None, face=None, offset=0):
         face = face or self.body
         height = face.size + 3
@@ -360,17 +369,53 @@ class SquareUI:
         self.paragraph(c, status, y, GOLD, face=self.small)
 
     def settings(self, c, app, screen):
+        """Every setting in a list under its section, each with its value, and what the chosen one does under the
+        list: up and down move through them, so nothing takes the whole screen."""
         screen.skip_headers(1)
         key, label, _, detail = screen.items[screen.index]
-        section = next(label for key, label, _, _ in reversed(screen.items[:screen.index]) if key is None)
-        self.heading(c, section, app.hw.battery)
-        y = self.paragraph(c, label, self.top + 3, face=self.bold)
-        value = screen.value(app, key)
-        if value:
-            y = self.paragraph(c, value, y + 2, GOLD)
+        self.heading(c, "Settings", app.hw.battery)
+        color = MUTED
         if screen.locked(app, key):
-            detail = "Stop %s to change this." % screen.locked(app, key)
-        self.paragraph(c, screen.helper_words(app, key) or detail, y + 4, MUTED, face=self.small)
+            detail, color = "Stop %s to change this." % screen.locked(app, key), AMBER
+        elif screen.helper_words(app, key):
+            detail, color = "Helper: " + screen.helper_words(app, key), AMBER
+        line = self.small.size + 3
+        band = len(c.wrap(detail, self.size - 10, self.small)) * line + 4
+        face = self.body if self.large else self.small
+        row = self.row if self.large else self.small.size + 6
+        y = self.top + 2
+        count = max(2, (self.bottom - band - y) // row)
+        band = min(band, self.bottom - y - count * row)
+        items = screen.items
+        first = max(0, min(screen.index - count // 2, len(items) - count))
+        if len(items) > count:
+            track = count * row
+            c.line((self.size - 1, y + first * track // len(items), self.size - 1,
+                    y + (first + count) * track // len(items)), fill=GOLD)
+        for i in range(first, min(first + count, len(items))):
+            item_key, item_label = items[i][0], items[i][1]
+            if item_key is None:
+                c.text((5, y + (row - self.small.size) // 2 - 1), item_label, self.small, GOLD)
+                x = 9 + int(c.text_width(item_label, self.small))
+                c.line((x, y + row // 2, self.size - 6, y + row // 2), fill=LINE)
+                y += row
+                continue
+            selected = i == screen.index
+            if selected:
+                c.rect((2, y, self.size - 3, y + row - 2), fill=SURFACE_2, outline=GOLD, radius=3)
+            value = screen.value(app, item_key)
+            room = self.size - 13
+            if value:
+                value = c.fit(value, int(room * (0.5 if self.large else 0.45)), self.small)
+                c.text_right(self.size - 7, y + (row - self.small.size) // 2 - 1, value, self.small,
+                             GOLD if selected else MUTED)
+                room -= int(c.text_width(value, self.small)) + 5
+            tint = FAINT if screen.locked(app, item_key) else TEXT if selected else MUTED
+            c.text((6, y + (row - face.size) // 2 - 1), item_label, face, tint, width=room)
+            y += row
+        top = self.bottom - band
+        c.line((0, top, self.size - 1, top), fill=LINE)
+        self.paragraph(c, detail, top + 3, color, face=self.small)
 
     def logs(self, c, app, screen):
         files = app.log_files()
@@ -642,6 +687,8 @@ class SquareUI:
             self.captures(c, app, screen)
             foot = "K2 back · K3 actions"
         elif isinstance(screen, (BiscuitNode, JcmkNode, ListenScreen, NodeMenu, RadioMenu, StatsPages, screens.Nodes,
+                                 screens.HomeWifi, screens.IgnoreList, recon_screens.Categories,
+                                 recon_screens.AlertTypes, recon_screens.MyAlerts, recon_screens.SkipList,
                                  screens.NodeDetail, screens.FlashTargets, screens.Flashing, screens.Pairing)):
             foot = screen.square(self, c, app)
         elif isinstance(screen, screens.About):

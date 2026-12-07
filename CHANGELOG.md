@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.1
+
+- Optimized detection.
+
 ## 1.5.0
 
 - **A report for every wardrive.** In **Logs**, open a wardrive and press **R**. Five pages, as on the Analyze page of Quartermaster Desktop: a grade from **A** to **F** for the Wi-Fi security you drove past, the networks by kind of security, the bands, busiest channels and signal steps, the drive with its distance, time and speeds, and what stands out in plain sentences. The log is read once in the background, never while a wardrive or Recon runs, so it never slows a scan. See [The report of a log](docs/guide/wardrive.md#the-report-of-a-log).

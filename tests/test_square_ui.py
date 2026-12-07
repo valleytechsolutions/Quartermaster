@@ -395,3 +395,28 @@ def test_holding_the_stick_moves_on_but_a_held_key_never_opens_the_k3_choice(app
     app.keyboard.queue.extend([Key("ENTER", repeat=True)])
     press(app)
     assert app.square.mode == "actions"
+
+
+def test_the_lists_settings_open_are_lists_on_a_hat(app, monkeypatch):
+    app.cfg.update(ignore=["Home Base", "AA:BB:CC:DD:EE:FF"], drive_watch=["veh*"], drive_alert_skip=["Neighbor"])
+    large = app.display.width == 240
+    for make, shown, kinds in ((screens.IgnoreList, ["Home Base", "AA:BB:CC:DD:EE:FF"], ["name", "address"]),
+                               (recon_screens.MyAlerts, ["veh*"], ["pattern"]),
+                               (recon_screens.SkipList, ["Neighbor"], ["name"])):
+        app.push(make())
+        found = [text for text, *_ in on_hat(app, monkeypatch)]
+        # Every entry whole; the 1.44 inch HAT leaves out what kind it is, so an address fits.
+        assert all(word in found for word in shown) and "K3 actions · K2 back" in found, (make, found)
+        assert all(word in found for word in kinds) == large
+        app.pop()
+    app.cfg.update(drive_alert_types=["flock"], drive_alert_mute=[])
+    app.push(recon_screens.AlertTypes())
+    text = words(on_hat(app, monkeypatch))
+    assert "On Flock cameras Off Axon body cams" in text and "Tone: " in text
+    assert "OK on/off · ↔ tone" in text
+    press(app, "ENTER")
+    assert "flock" not in app.cfg["drive_alert_types"]
+    app.pop()
+    app.push(recon_screens.Categories())
+    text = words(on_hat(app, monkeypatch))
+    assert "On Flock cameras" in text and "What Recon lists and alerts about." in text

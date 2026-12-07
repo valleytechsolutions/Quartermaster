@@ -48,6 +48,10 @@ def main(argv=None):
             cap.start()
             cap.wait(10)
             print("lora  Cap LoRa-1262: %s" % ("found" if cap.found else sx1262.WORDS.get(cap.state, cap.state)))
+        from quartermaster.lora import usbstick
+        for stick in usbstick.find():
+            print("lora  %s  usb=%s  port=%s  serial=%s" % (usbstick.label(stick), stick.product or "(no name)",
+                                                           stick.port, stick.serial or "-"))
         return 0
 
     cfg = config.load()

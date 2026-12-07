@@ -44,8 +44,8 @@ SECTIONS = [
          "Logs aircraft with an RTL-SDR stick. Auto listens when one is plugged in. Sent to WDGWars and Wardrift "
          "only."),
         ("lora", "LoRa mesh", [("auto", "Auto"), (True, "On"), (False, "Off")],
-         "Logs Meshtastic and MeshCore nodes with a Cap LoRa-1262, for WDGWars and Wardrift. Auto listens when one is "
-         "plugged in."),
+         "Logs Meshtastic and MeshCore nodes with a LoRa cap or USB stick, for WDGWars and Wardrift. Auto listens "
+         "when one is plugged in."),
         ("country", "Country", COUNTRIES, "Where you are. Nodes use the Wi-Fi channels and LoRa the band allowed "
          "here."),
     ]),
@@ -88,6 +88,7 @@ SECTIONS = [
          "Switches on 5 V for a GPS on the Cap or the Grove port."),
     ]),
     ("UPLOADS", [
+        ("home_wifi", "Home Wi-Fi", None, "Joins a network with the built-in Wi-Fi so logs can upload."),
         ("auto_upload", "Send logs", [(True, "Automatic"), (False, "Only when asked")],
          "Automatic sends finished logs whenever the Cardputer is online."),
     ]),

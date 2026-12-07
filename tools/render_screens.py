@@ -26,7 +26,7 @@ from quartermaster.modes.engine import Wardrive
 from quartermaster.modes.recon_engine import Recon
 from quartermaster.nodes import biscuit, jcmk
 from quartermaster.nodes.esp32 import NodeManager
-from quartermaster.online import accounts, stats, uploads
+from quartermaster.online import accounts, homewifi, stats, uploads
 from quartermaster.radio import deepscan
 from quartermaster.system import config
 from quartermaster.ui import gfx, screens, splash
@@ -55,7 +55,7 @@ HAT_TILES = ("menu", "settings", "wardrive", "confirm", "hardware")
 HAT_SLOT, HAT_GAP, HAT_LABEL = 256, 2, 19
 HAT_GROUND = (24, 32, 40)
 DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "stats",
-       "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "keyboard", "aircraft",
+       "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "home-wifi", "keyboard", "aircraft",
        "aircraft-detail", "aircraft-route", "recon", "about", "node-menu", "biscuit", "biscuit-node", "jcmk",
        "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed", "pairing")
 NODE_SECONDS = 754
@@ -272,6 +272,26 @@ def stats_pages(app, shot, sign_in=True):
     app.home()
 
 
+class HomeWifiPicture:
+    """Home Wi-Fi for the pictures: made-up networks, read at once, and nothing ever joined or asked of the real
+    Wi-Fi."""
+
+    busy, result = "", None
+    view = {"status": {"state": "connected", "ssid": "Black Pearl", "address": "192.168.4.27"}, "allowed": True,
+            "networks": [{"ssid": "Black Pearl", "signal": 92, "security": homewifi.PERSONAL, "ghz": 5},
+                         {"ssid": "Tortuga Tavern", "signal": 71, "security": homewifi.PERSONAL, "ghz": 2},
+                         {"ssid": "Port Royal Free", "signal": 58, "security": homewifi.OPEN, "ghz": 2},
+                         {"ssid": "Navy Yard", "signal": 40, "security": homewifi.ENTERPRISE, "ghz": 5}],
+            "saved": [{"ssid": "Black Pearl", "ours": True, "path": "/1"},
+                      {"ssid": "Shipwright Cove", "ours": True, "path": "/2"}]}
+
+    def refresh(self, force=False):
+        pass
+
+    def take_result(self):
+        return None
+
+
 def build(root, display=None, theme="dark"):
     cfg = config.load(root / "config.json")
     cfg.update(ble_interval=0.5, country_set=True, theme=theme,
@@ -301,6 +321,7 @@ def build(root, display=None, theme="dark"):
               stats=sample_stats(KEYS))
     uploader.active = app.active_log
     app.bus = bus
+    app._home_wifi = HomeWifiPicture()
     return app
 
 
@@ -488,6 +509,9 @@ def diy(root):
         shot("keys")
         press(app, "ENTER")
         shot("phone-setup")
+        app.push(screens.HomeWifi())
+        shot("home-wifi")
+        app.pop()
         press(app, "ESC", "DOWN", "ENTER")
         app.keyboard.type("AID0f1e2d3c")
         press(app, "TAB", "RIGHT", "RIGHT", "RIGHT")
@@ -981,6 +1005,9 @@ def tour(app, root, shot):
     press(app, "ENTER")
     shot("picker")
     press(app, "ESC")
+    app.push(screens.HomeWifi())
+    shot("home-wifi")
+    app.pop()
     app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == "ignore")
     press(app, "ENTER")
     shot("ignore-list")

@@ -207,10 +207,10 @@ class PhoneSetup(Screen):
             return empty_state(c, "phone", "Setup page unavailable", self.error)
         if self.server is None or not self.addresses:
             return empty_state(c, "phone", "Not on a network",
-                               "Join a network first. Log in to the Pi and run sudo nmtui. This screen updates by "
-                               "itself. You can also type keys with the on-screen keyboard." if app.square else
-                               "Join Wi-Fi in the CardputerZero settings first. This screen updates by itself. "
-                               "You can also type keys on the Cardputer.")
+                               "Join a network first in Settings > Home Wi-Fi. This screen updates by itself. You "
+                               "can also type keys with the on-screen keyboard." if app.square else
+                               "Join Wi-Fi first in Settings > Home Wi-Fi. This screen updates by itself. You can "
+                               "also type keys on the Cardputer.")
         url = "http://%s:%d" % (self.addresses[0], self.server.port)
         link = "%s/#%s" % (url, self.server.pin)
         if self.code[0] != link:

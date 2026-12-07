@@ -666,7 +666,7 @@ def test_the_reset_ids_match_the_udev_rule_and_only_the_helper_gets_the_device_n
     rules = (PACKAGING / "70-quartermaster.rules").read_text()
     granted = set()
     for line in rules.splitlines():
-        if "GROUP=" in line:
+        if "GROUP=" in line and 'ATTR{idVendor}=="1a86", ATTR{idProduct}=="5512"' not in line:
             assert 'GROUP="quartermaster-usbreset"' in line and 'MODE="0664"' in line
             assert "RUN" not in line and "PROGRAM" not in line and "IMPORT" not in line
             vendor = line.split('ATTR{idVendor}=="')[1][:4]

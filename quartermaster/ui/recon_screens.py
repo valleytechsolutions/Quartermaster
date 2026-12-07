@@ -10,7 +10,7 @@ from quartermaster.ui.gfx import (ALARM_FILL, AMBER, BANNER_TEXT, BG, CONTENT_BO
                                   VIOLET, W, WATCH_FILL, ago, bearing, clock, compass, distance_m, font,
                                   human_distance, lift, rssi_color)
 from quartermaster.ui.screens import (TOP, Details, ListMixin, Screen, TextInput, empty_state, fmt_rssi, gps_text,
-                                      plural, supported_alerts)
+                                      entry_kind, plural, supported_alerts)
 
 CATEGORY_COLOR = {
     "flock": RED, "axon": RED, "glasses": AMBER, "skimmer": AMBER, "raven": AMBER, "airtag": PINK, "drone": CYAN,
@@ -404,6 +404,21 @@ class Categories(Screen, ListMixin):
     def __init__(self):
         self.index = self.top = 0
 
+    def square(self, ui, c, app):
+        """On a square HAT: each kind with On or Off."""
+        enabled = set(app.cfg.get("recon_categories", recon.CATEGORIES))
+        names = supported_alerts(app, drive_watch.KINDS)
+        self.clamp(len(names), self.VISIBLE)
+        entries = []
+        for name in names:
+            if name not in recon.CATEGORIES:
+                entries.append((drive_watch.NAMES[name], "Wardrive only", FAINT))
+            else:
+                entries.append((drive_watch.NAMES[name], "On" if name in enabled else "Off",
+                                GOLD if name in enabled else FAINT))
+        ui.listing(c, entries, self.index, "What Recon lists and alerts about.")
+        return "OK on/off · K3 actions"
+
     def hints(self, app):
         return [("OK", "On / off"), ("A", "All on"), ("Esc", "Back")]
 
@@ -509,6 +524,21 @@ class AlertTypes(Screen, ListMixin):
     def __init__(self):
         self.index = self.top = 0
 
+    def square(self, ui, c, app):
+        """On a square HAT: each kind with On or Off, and the chosen one's tone under the list."""
+        enabled = set(app.cfg.get("drive_alert_types", drive_watch.DEFAULT_TYPES))
+        muted = set(app.cfg.get("drive_alert_mute", ()))
+        names = supported_alerts(app, drive_watch.TYPES)
+        self.clamp(len(names), self.VISIBLE)
+        entries = [(drive_watch.NAMES[name], "On" if name in enabled else "Off", GOLD if name in enabled else FAINT)
+                   for name in names]
+        chosen = names[self.index]
+        tone = "Tone off" if chosen in muted else "Tone: " + tones.name(tone_of(app, chosen))
+        if not app.cfg.get("drive_alert_tones", True):
+            tone += " (alert tones are off)"
+        ui.listing(c, entries, self.index, tone + ". Left or right changes it.", MUTED)
+        return "OK on/off · ↔ tone"
+
     def hints(self, app):
         return [("OK", "On / off"), ("Z/C", "Tone"), ("T", "Mute"), ("P", "Play"), ("D", "Defaults"), ("Esc", "Back")]
 
@@ -569,6 +599,20 @@ class AlertTypes(Screen, ListMixin):
 class MyAlerts(Screen, ListMixin):
     title = "MY ALERTS"
     VISIBLE = 7
+    EMPTY = ("Nothing on your list", "To add a Wi-Fi or Bluetooth name or address, press K3 and choose Add. veh "
+             "matches every name that starts with veh, and * or ? match any text. A match always alerts.")
+
+    def square(self, ui, c, app):
+        """On a square HAT: the entries as a list, with what the list does under it. The 1.44 inch HAT leaves out
+        what kind each entry is, so that an address fits whole."""
+        entries = app.cfg.get("drive_watch", [])
+        if not entries:
+            ui.empty_state(c, *self.EMPTY)
+            return "K2 back"
+        self.clamp(len(entries), self.VISIBLE)
+        ui.listing(c, [(entry, entry_kind(entry) if ui.large else "", MUTED) for entry in entries], self.index,
+                   "Alerts in every wardrive, whatever kind of device it is.")
+        return "K3 actions · K2 back"
 
     def __init__(self):
         self.index = self.top = 0
@@ -623,6 +667,20 @@ class MyAlerts(Screen, ListMixin):
 class SkipList(Screen, ListMixin):
     title = "NO ALERTS FOR"
     VISIBLE = 7
+    EMPTY = ("Nothing is silenced", "To stop alerts for a device, open its alert from the wardrive alert list, press "
+             "K3 and choose No alerts. It is still logged.")
+
+    def square(self, ui, c, app):
+        """On a square HAT: the entries as a list, with what the list does under it. The 1.44 inch HAT leaves out
+        what kind each entry is, so that an address fits whole."""
+        entries = app.cfg.get("drive_alert_skip", [])
+        if not entries:
+            ui.empty_state(c, *self.EMPTY)
+            return "K2 back"
+        self.clamp(len(entries), self.VISIBLE)
+        ui.listing(c, [(entry, entry_kind(entry) if ui.large else "", MUTED) for entry in entries], self.index,
+                   "Still logged and uploaded. They just make no alert.")
+        return "K3 actions · K2 back"
 
     def __init__(self):
         self.index = self.top = 0

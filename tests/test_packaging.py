@@ -92,6 +92,12 @@ def test_the_install_scripts_make_the_group_and_nothing_the_store_forbids():
     if install_path_policy:
         assert not install_path_policy.udev_rule_runs_programs(rules)
     assert 'ATTR{idVendor}=="0e8d", ATTR{idProduct}=="7961"' in rules
+    # A USB LoRa stick may be opened by the plugdev group alone, and nothing is run for it.
+    stick = [line for line in rules.splitlines() if 'ATTR{idProduct}=="5512"' in line]
+    assert stick == ['SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1a86", ATTR{idProduct}=="5512", '
+                     'GROUP="plugdev", MODE="0660"']
+    assert "udevadm trigger --subsystem-match=usb --attr-match=idVendor=1a86 --attr-match=idProduct=5512 || true" \
+        in postinst
 
 
 def test_the_store_listing_declares_the_background_service():
@@ -101,7 +107,7 @@ def test_the_store_listing_declares_the_background_service():
                                           "background_service", "external_display"])
     assert all(isinstance(v, bool) for v in permissions.values())
     assert permissions["background_service"] is True
-    assert manifest["version"] == "1.5.0"
+    assert manifest["version"] == "1.5.1"
     from quartermaster import __version__
     assert __version__ == manifest["version"]
     assert "## 1.4.19" in (ROOT / "CHANGELOG.md").read_text()
@@ -155,7 +161,7 @@ def test_the_package_passes_the_store_checks(tmp_path):
         assert not any(DANGEROUS.search(line) for line in path.read_text().splitlines())
     fields = subprocess.run(["dpkg-deb", "-f", str(deb), "Version", "Architecture"], capture_output=True,
                             text=True, check=True).stdout
-    assert "Version: 1.5.0" in fields and "Architecture: all" in fields
+    assert "Version: 1.5.1" in fields and "Architecture: all" in fields
     depends = subprocess.check_output(["dpkg-deb", "-f", str(deb), "Depends"], text=True)
     for package in ("firmware-realtek", "firmware-mediatek", "firmware-atheros"):
         assert package + " | gh0st-wifi" in depends.strip().split(", ")

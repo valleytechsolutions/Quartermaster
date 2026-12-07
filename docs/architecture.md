@@ -132,9 +132,9 @@ flowchart TD
 | --- | --- | --- |
 | `system` | `config`, `faults`, `names`, `ownership`, `hardware`, `power`, `powerguard`, `selfupdate`, `sticks` | Settings on disk, error notes, safe display of names heard on the air, which mode owns the radios, hardware discovery, the battery and the 5 V rails, USB power budgeting, noticing an update |
 | `logbook` | `gnss`, `tracker`, `wigle` | GPS from any receiver, one record per device with its strongest and weakest sighting, the WigleWifi-1.6 log format and its journals |
-| `radio` | `wifi`, `ble`, `deepscan`, `monitor`, `planner`, `helper_client` | Managed Wi-Fi scans on every adapter, Bluetooth LE, monitor-mode listening and its frame parser, sharing channels between radios, the client of the privileged helper |
+| `radio` | `wifi`, `ble`, `deepscan`, `monitor`, `vendor_prefixes`, `planner`, `helper_client` | Managed Wi-Fi scans on every adapter, Bluetooth LE, monitor-mode listening and its frame parser, the maker address prefixes Recon and Deep scan look up, sharing channels between radios, the client of the privileged helper |
 | `aircraft` | `adsb`, `mode_s`, `skyview` | The RTL-SDR receiver, Mode S and ADS-B decoding, the aircraft viewer |
-| `alerts` | `drive_watch`, `recon`, `recon_vendors`, `dragon_link`, `tones` | Recognizing surveillance devices, Drive Alerts, a Dragon Detector on USB, alert sounds |
+| `alerts` | `drive_watch`, `recon`, `dragon_link`, `tones` | Recognizing surveillance devices, Drive Alerts, a Dragon Detector on USB, alert sounds |
 | `lora` | `sx1262`, `mesh`, `meshpackets`, `lorawan` | The Cap LoRa-1262 radio, Meshtastic and MeshCore nodes, LoRaWAN operators |
 | `sdr` | `runner`, `check`, `listen`, `bands` | The one tool at a time that may read the RTL-SDR stick outside a wardrive, the stick check, one frequency heard through the speaker, the names of what is heard on a frequency |
 | `nodes` | `esp32`, `flasher`, `biscuit`, `jcmk` | ESP32 nodes over USB serial, flashing them, and the two modes in which Quartermaster is itself a 6 GHz node |

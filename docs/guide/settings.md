@@ -78,6 +78,7 @@ Nodes are not in Settings. Since version 1.4.10 they have their own menu: press 
 
 | Setting | Choices | What it does |
 | --- | --- | --- |
+| Home Wi-Fi | A list of networks | Joins a network with the built-in Wi-Fi, such as your home network, so logs can upload. **OK** on a network asks for its password and joins it. Saved networks join by themselves later. **D** forgets one that Quartermaster saved. Joining never runs during a wardrive, and a USB adapter is never used for it. See [Uploads](uploads.md#joining-your-home-wi-fi). |
 | Send logs | **Automatic**, Only when asked | Automatic sends finished logs whenever the Cardputer is online. See [Uploads](uploads.md). |
 
 ## Drive Alerts
@@ -164,7 +165,7 @@ Settings are in `~/.config/quartermaster/config.json`, your upload keys in `~/.c
 
 ## On a DIY Raspberry Pi
 
-The Settings screen shows one setting at a time. At the top is its section, such as **SCANNING**. Under it are the setting, its value and a line about it. Move the joystick up and down to go from setting to setting, and left or right to step through the choices. **OK** works as on the CardputerZero. During a wardrive, a setting that cannot be changed says "Stop the wardrive to change this." During Recon, the Deep scan settings say "Stop Recon to change this."
+The Settings screen is a list. Each row shows a setting and its value, under small gold section names such as **SCANNING**. The band at the bottom says what the chosen setting does. Move the joystick up and down to go from setting to setting, and left or right to step through the choices. **OK** works as on the CardputerZero. During a wardrive, a setting that cannot be changed says "Stop the wardrive to change this." During Recon, the Deep scan settings say "Stop Recon to change this."
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
@@ -175,10 +176,11 @@ What is different on a Pi:
 - **LoRa mesh** and **Cap and Grove power** are not there, and **GPS source** has no **Cap / Grove** choice. They are for the Cap LoRa-1262 and the Grove port of the CardputerZero.
 - **Alert me about** has no **LoRaWAN networks**, because LoRaWAN needs the cap. It lists 20 kinds, and 4 of them are on by default.
 - **Country** sets the Wi-Fi channels that nodes use and that [Deep scan](deep-scan.md) listens on. There is no LoRa band to set. It does not change the Pi's own Wi-Fi country. See [First start](first-start.md#on-a-diy-raspberry-pi).
+- **Home Wi-Fi** joins a network with the Pi's own Wi-Fi. A ready SD card image allows it. On a Pi set up by hand, Quartermaster may not be allowed to change Wi-Fi; the screen then says to run `sudo nmtui`.
 - **Send logs** on **Automatic** sends finished logs whenever the Pi is online.
 - **Check for updates** asks GitHub for a newer Pi release. It does not ask the AppStore. See [Install and update](install.md#checking-for-updates-on-a-pi).
 - **Keys** is the setting before **About**. **OK** opens the Keys screen. See [Uploads](uploads.md#on-a-diy-raspberry-pi).
 - **About** is the last setting. **OK** opens it. On that screen, **K3** offers **Tips**.
 - **Theme** changes the colors of the square screens too.
-- The lists, such as **Ignored networks**, **My alerts** and **Alert me about**, show the CardputerZero layout. Their letter keys are in the **K3** list, such as **Add** and **Remove**. See [Drive Alerts](alerts.md#on-a-diy-raspberry-pi) for **Alert me about**.
+- The lists, such as **Ignored networks**, **My alerts**, **No alerts for** and **Alert me about**, are lists made for the HAT, like Settings itself. Their letter keys are in the **K3** list, such as **Add** and **Remove**. See [Drive Alerts](alerts.md#on-a-diy-raspberry-pi) for **Alert me about**.
 - A ready SD card image keeps the settings in another folder. See [Files and logs](files.md#on-a-diy-raspberry-pi).

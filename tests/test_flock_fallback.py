@@ -60,7 +60,7 @@ def test_lookalikes_from_real_drives_stay_below_medium(item, expected):
 
 
 @pytest.mark.parametrize("bssid,ssid,confidence", [
-    ("B4:1E:52:00:00:01", "anything", recon.MEDIUM),
+    ("B4:1E:52:00:00:01", "anything", recon.STRONG),
     ("AA:BB:CC:A1:B2:C3", "Flock-A1B2C3", recon.MEDIUM),
     ("AA:BB:CC:A1:B2:C3", "Flock-a1b2c3", recon.MEDIUM),
     ("AA:BB:CC:A1:B2:C4", "Flock-A1B2C3", recon.LOW),

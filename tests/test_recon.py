@@ -38,7 +38,7 @@ def test_classifier_grades_the_known_families():
     assert recon.classify_wifi("00:25:DF:11:22:33", "")["category"] == "axon"
     assert recon.classify_wifi("B4:1E:52:00:00:01", "Flock-1A2B")["category"] == "flock"
     ring = recon.classify_wifi("00:B4:63:00:00:01", "Ring Setup 1f")
-    assert ring["category"] == "ring" and ring["confidence"] == recon.MEDIUM
+    assert ring["category"] == "ring" and ring["confidence"] == recon.STRONG
     assert recon.classify_wifi("AA:BB:CC:00:00:01", "My Home WiFi")["category"] is None
     # A locally administered (randomised) address never supplies vendor evidence.
     assert recon.classify_wifi("02:25:DF:11:22:33", "")["category"] is None
@@ -82,7 +82,7 @@ def test_recon_flags_alerts_and_logs_only_flagged_devices(tmp_path):
     r.stop()
     lines = [json.loads(line) for line in r.log_path.read_text().splitlines()]
     assert {line["address"] for line in lines} == {"00:25:DF:11:22:33", "11:22:33:44:55:66"}
-    assert lines[0]["confidence"] == "medium" and lines[0]["receiver"]["latitude"] == FIX["latitude"]
+    assert lines[0]["confidence"] == "high" and lines[0]["receiver"]["latitude"] == FIX["latitude"]
     assert r.log_path.stat().st_mode & 0o777 == 0o600 and r.log_path.parent.name == "recon"
 
 

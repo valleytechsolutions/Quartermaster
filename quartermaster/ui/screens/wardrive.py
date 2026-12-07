@@ -27,6 +27,11 @@ def gps_text(fix):
     return "Searching for a fix"
 
 
+def radio_name(app):
+    """The LoRa cap, or the USB LoRa stick in use by its name."""
+    return getattr(app.cap, "label", "LoRa cap")
+
+
 def gps_help(app):
     if app.square:
         return "Plug in a USB GPS or connect a receiver through gpsd."
@@ -113,9 +118,9 @@ class Wardrive(Screen):
             return "GPS fix is too weak. Logging waits for a better one.", AMBER
         if s.get("lora_only"):
             if s.get("lora") is None:
-                return "Waiting for the LoRa cap. Nothing is logged yet.", AMBER
+                return "Waiting for the %s. Nothing is logged yet." % radio_name(app), AMBER
             if s["lora"].get("state") == mesh.REMOVED:
-                return "LoRa cap removed. Logging pauses until it is back.", AMBER
+                return "%s removed. Logging pauses until it is back." % radio_name(app), AMBER
         errors = ["%s: %s" % (a["interface"], a["error"]) for a in s["adapters"] if a.get("error")]
         if errors:
             return errors[0], AMBER
@@ -127,7 +132,7 @@ class Wardrive(Screen):
         if s["ble_error"] and s["ble_error"] != STARTING:     # a scan starting again is not a problem to show
             return s["ble_error"], AMBER
         if not app.square and (s.get("lora") or {}).get("state") == mesh.FAILED:
-            return "The LoRa cap stopped listening. See Hardware.", AMBER
+            return "The %s stopped listening. See Hardware." % radio_name(app), AMBER
         if not app.square and s.get("lora") is not None and not app.cfg.get("country_set"):
             return "LoRa uses the %s band. Set your country in Settings." % sx1262.region_name(
                 app.cfg.get("country", "US")), AMBER
@@ -297,8 +302,8 @@ class Wardrive(Screen):
             y += 12
         if waiting:
             if listening:
-                c.text_center(W // 2, y + 4, "The LoRa cap is listening. Nothing is counted yet.", font("ui", 9),
-                              MUTED)
+                c.text_center(W // 2, y + 4, "The %s is listening. Nothing is counted yet." % radio_name(app),
+                              font("ui", 9), MUTED)
                 y += 13
             c.text_center(W // 2, y + 4, "The timer, the counters and the log start at the fix.", font("ui", 9),
                           MUTED)

@@ -12,7 +12,7 @@ import pytest
 
 from quartermaster.alerts import dragon_link, drive_watch, recon, tones
 from quartermaster.alerts.drive_watch import DriveWatch, SsidConflicts, WatchList, ble_hint, wifi_hint
-from quartermaster.alerts.recon_vendors import VENDOR_PREFIXES
+from quartermaster.radio.vendor_prefixes import VENDOR_PREFIXES
 from quartermaster.modes.engine import Wardrive
 from quartermaster.modes.recon_engine import AlertSound
 from quartermaster.system import config
@@ -270,7 +270,7 @@ def test_other_types_need_two_sightings_apart_and_off_types_are_only_logged(tmp_
 
 def test_evidence_signal_floor_and_ignore_list_hold_alerts_back(tmp_path):
     w = watch(tmp_path, drive_alert_min="high", drive_alert_floor=-75, ignore=["Ignored Cam"])
-    w.offer_wifi([wifi("B4:1E:52:00:00:01", "cam")])
+    w.offer_wifi([wifi("AA:BB:CC:A1:B2:C3", "Flock-A1B2C3")])
     w.offer_ble(dict(AXON_BLE, rssi=-90))
     w.offer_ble(dict(AXON_BLE, address="11:22:33:44:55:67", rssi=-60))
     w.offer_ble(dict(META_BLE, address="C1:22:33:44:55:79"))
@@ -635,12 +635,26 @@ def test_every_tone_is_a_valid_wav_and_the_siren_rises_and_falls():
             assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, tones.RATE)
             assert 0 < w.getnframes() < tones.RATE * 4
     samples = tones.render("siren").astype(float)
-    assert len(samples) <= tones.RATE * 1.25
+    assert tones.RATE * 3 <= len(samples) <= tones.RATE * 3.5
+    # It wails twice; the first wail is the first half.
+    samples = samples[:len(samples) // 2]
     window = tones.RATE // 20
     pitches = [dominant(samples[i:i + window]) for i in range(0, len(samples) - window, window)]
-    assert max(pitches) - min(pitches) > 600 and len(set(p // 100 for p in pitches)) > 5
-    middle = len(pitches) // 2
-    assert pitches[1] < pitches[middle - 2] < pitches[middle] and pitches[middle + 2] > pitches[-2]
+    assert max(pitches) - min(pitches) > 700 and len(set(p // 100 for p in pitches)) > 7
+    top = pitches.index(max(pitches))
+    assert len(pitches) * 0.3 < top < len(pitches) * 0.6
+    assert pitches[1] < pitches[top // 2] < pitches[top] and pitches[top] > pitches[(top + len(pitches)) // 2] > pitches[-2]
+
+
+def test_the_siren_is_one_unbroken_wail():
+    """No dip anywhere: two sweeps joined with a fade at the top were heard as a skip."""
+    samples = np.abs(tones.render("siren").astype(float))
+    window = tones.RATE // 100
+    levels = [samples[i:i + window].max() for i in range(window * 5, len(samples) - window * 10, window)]
+    assert min(levels) > 0.8 * max(levels)
+    # A square wave's buzz: at the same peak it carries more sound than the yelp's smooth one.
+    rms = lambda tone: np.sqrt(np.mean(tones.render(tone).astype(float) ** 2))
+    assert rms("siren") > 1.4 * rms("yelp")
     assert np.abs(tones.render("siren", "low")).max() < np.abs(tones.render("siren", "high")).max()
 
 
@@ -731,12 +745,12 @@ def test_oo_la_la_is_three_sung_syllables():
     assert 8000 < np.abs(samples).max() <= 32767 * tones.VOLUMES["high"] + 1
 
 
-def test_power_up_and_arcade_alarm_are_the_loudest_tones_and_step_like_an_8_bit_chip():
+def test_power_up_arcade_alarm_and_siren_are_the_loudest_tones_and_two_step_like_an_8_bit_chip():
     loud = {tone: float(np.sqrt(np.mean(tones.render(tone).astype(float) ** 2)))
             for tone in tones.ORDER if tone != "silent"}
-    assert sorted(loud, key=loud.get)[-2:] in (["powerup", "arcade"], ["arcade", "powerup"])
-    others = max(v for k, v in loud.items() if k not in ("powerup", "arcade"))
-    assert min(loud["powerup"], loud["arcade"]) > 1.4 * others
+    assert set(sorted(loud, key=loud.get)[-3:]) == {"powerup", "arcade", "siren"}
+    others = max(v for k, v in loud.items() if k not in ("powerup", "arcade", "siren"))
+    assert min(loud["powerup"], loud["arcade"], loud["siren"]) > 1.4 * others
     assert [tones.name(t) for t in ("powerup", "arcade")] == ["Power up", "Arcade alarm"]
     samples = tones.render("powerup").astype(float)
 
@@ -904,7 +918,9 @@ def test_recon_asks_for_its_beep_without_waiting(monkeypatch):
 
 def test_recon_knows_what_squachwatch_and_dragon_detector_know():
     keys = [row[0] for row in VENDOR_PREFIXES]
-    assert keys == sorted(set(keys)) and 0xbcddc2 not in keys and len(keys) == 230
+    assert keys == sorted(set(keys)) and 0xbcddc2 not in keys and len(keys) == 318
+    # The BUSY Bar's prefix and two Motorola blocks outside its ALPR range are not Flipper or ALPR evidence.
+    assert not {0x0cfa22, 0x10746f, 0x9c862b} & set(keys)
     assert not any(family == "Fleet" for _, family, _, _ in VENDOR_PREFIXES)
     for address in ("00:30:44:00:00:01", "00:A0:D5:00:00:01"):
         assert recon.classify_wifi(address, "")["category"] is None
@@ -927,9 +943,14 @@ def test_recon_knows_what_squachwatch_and_dragon_detector_know():
     assert homepod["category"] == "listener" and homepod["vendor"] == "Apple"
     assert ble({0x05A7: b"\x01"})["category"] == "listener"
     assert ble(uuids=["0000fe07-0000-1000-8000-00805f9b34fb"])["category"] == "listener"
-    flipper = ble({0x0E29: b"\x01"})
-    assert flipper["category"] == "hacker" and flipper["confidence"] == recon.MEDIUM
-    assert recon.classify_wifi("0C:FA:22:00:00:01", "")["category"] == "hacker"
+    # Flipper Devices' company ID and Wi-Fi prefix only ever came from the BUSY Bar desk sign;
+    # a Flipper Zero sends one of its own services, 3081 to 3083, and no company ID.
+    assert ble({0x0E29: b"\x01"})["category"] is None
+    assert recon.classify_wifi("0C:FA:22:00:00:01", "")["category"] is None
+    assert ble({0x0E29: b"\x01"}, uuids=["00003080-0000-1000-8000-00805f9b34fb"])["category"] is None
+    for short in ("3081", "3082", "3083"):
+        flipper = ble(uuids=["0000%s-0000-1000-8000-00805f9b34fb" % short])
+        assert flipper["category"] == "hacker" and flipper["confidence"] == recon.STRONG
     for name in ("VIOFO_A139", "ABCD-123456-ABCDE", "MV1234567", "cam_VANTRUE_x"):
         assert recon.classify_wifi("AA:BB:CC:00:00:01", name)["category"] == "camera", name
     for name in ("abcd-123456-ABCDE", "MV12345", "viofo"):
@@ -1056,7 +1077,7 @@ def test_a_body_camera_siren_is_short_spaced_and_capped(tmp_path):
     played = [a["seen"] for a in reversed(w.alert_list()) if a.get("tone")]
     assert min(b - a for a, b in zip(played, played[1:])) >= 300
     rendered = tones.render("siren")
-    assert len(rendered) <= tones.RATE * 1.25 and drive_watch.TONE_GAP["axon"] == 300
+    assert len(rendered) <= tones.RATE * 3.5 and drive_watch.TONE_GAP["axon"] == 300
     assert drive_watch.URGENT_PER_HOUR <= 6
 
 

@@ -65,7 +65,9 @@ def test_trackers_split_into_samsung_google_and_tile_as_squachwatch_does():
     for short in (0xfeed, 0xfeec, 0xfd84):
         assert ble(uuids=[uuid16(short)])["category"] == "tile"
     assert ble({0x004C: bytes([0x12, 0x19]) + bytes(25)})["category"] == "airtag"
-    assert ble({0x004C: bytes([0x07, 0x19]) + bytes(25)})["category"] == "airtag"
+    # A pairing advert is AirPods, unless it carries the AirTag's model.
+    assert ble({0x004C: bytes([0x07, 0x19]) + bytes(25)})["category"] is None
+    assert ble({0x004C: bytes([0x07, 0x19, 0x01, 0x00, 0x55]) + bytes(22)})["category"] == "airtag"
     assert ble(name="AirTag")["category"] == "airtag"
     for short, kind in ((0xfd5a, "samsung_tag"), (0xfeed, "tile"), (0xfcb2, "google_tag"), (0xfeaa, "google_tag")):
         assert drive_watch.ble_hint({"uuids": [uuid16(short)]}) == kind

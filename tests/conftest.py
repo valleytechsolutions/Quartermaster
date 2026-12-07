@@ -25,6 +25,13 @@ def no_real_power_readings(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(power, "SUPPLIES", nowhere)
 
 
+@pytest.fixture(autouse=True)
+def no_real_home_wifi(monkeypatch):
+    """Home Wi-Fi talks to the machine's own NetworkManager: no test sees it unless it brings its own."""
+    from quartermaster.online import homewifi
+    monkeypatch.setattr(homewifi, "builtin_interface", lambda adapters=None: None)
+
+
 @pytest.fixture
 def no_stray_radios(monkeypatch):
     """For the tests of a tool that keeps the stick: one that fails half-way must not leave its radio running for the
@@ -204,6 +211,13 @@ def no_lora_cap_of_this_machine(tmp_path, monkeypatch):
     """A Cap LoRa-1262 on the machine the tests run on must not be powered or looked for."""
     missing = (tmp_path / "no-spidev", tmp_path / "no-supply", tmp_path / "no-mux")
     monkeypatch.setattr(sx1262.Cap.__init__, "__defaults__", (None,) + missing + (sx1262.CapRadio,))
+
+
+@pytest.fixture(autouse=True)
+def no_lora_sticks_of_this_machine(tmp_path, monkeypatch):
+    """A USB LoRa stick on the machine the tests run on must not be looked for or opened."""
+    from quartermaster.lora import usbstick
+    monkeypatch.setattr(usbstick, "SYS_USB", tmp_path / "no-usb")
 
 
 @pytest.fixture

@@ -47,7 +47,8 @@ C5 = 523.25
 
 
 TONES = {
-    "siren": ("Siren", [_seg(620, 1480, 600, "tri", 1.0, "exp"), _seg(1480, 620, 600, "tri", 1.0, "exp")]),
+    # A police wail, twice: one unbroken sound that climbs fast, slows near the top, holds a moment and falls away.
+    "siren": ("Siren", [_seg(750, 1700, 3400, "wail", 1.0, 2)]),
     "yelp": ("Yelp", [_seg(650, 1650, 170, "tri"), _seg(1650, 650, 170, "tri")] * 4),
     "chirp": ("Chirp", [_seg(2000, 3400, 55), _rest(45)] * 3 + [_seg(3300, 1900, 180, curve="exp")]),
     "caw": ("Crow caw", [_seg(495, 365, 270, "caw"), _rest(155), _seg(470, 330, 310, "caw", 0.9)]),
@@ -190,6 +191,14 @@ def render(tone, volume="high", *, cardputer=False, plain=False):
                     glide = 0.0
                 freq = f0 * (f1 / f0) ** glide * (1 + 0.018 * np.sin(2 * math.pi * 5.6 * seconds) *
                                                   np.minimum(1, seconds / 0.15))
+            elif kind == "wail":
+                # One segment, never one per sweep: a join between segments fades out and in, and was heard as a
+                # skip at the top. Each cycle (curve is how many) climbs for 40 %, holds for 8 % and falls for the
+                # rest, down to where the next climb starts.
+                cycle = (t * curve) % 1.0
+                up = 1 - (1 - np.minimum(1.0, cycle / 0.40)) ** 2
+                down = _smooth((cycle - 0.48) / 0.52)
+                freq = f0 * (f1 / f0) ** np.where(cycle < 0.48, up, 1 - down)
             elif curve == "arc":
                 freq = np.where(t < 0.4, f0 * (f1 / f0) ** (t / 0.4), f1 * (0.8 * f0 / f1) ** ((t - 0.4) / 0.6))
             else:
@@ -200,6 +209,11 @@ def render(tone, volume="high", *, cardputer=False, plain=False):
                 wave_ = 2 / math.pi * np.arcsin(np.sin(angle))
             elif kind == "square":
                 wave_ = np.where(np.sin(angle) >= 0, 1.0, -1.0)
+            elif kind == "wail":
+                # The hard buzz of a siren horn: a square wave, which at the same peak carries far more sound than
+                # a smooth one, with its edges kept clean so the high notes do not fold back.
+                wave_ = 0.85 * _clean_square(angle, freq) + 0.15 * np.sin(angle)
+                wave_ = np.clip(wave_, -1.0, 1.0) * np.minimum(1, t / 0.006) * np.minimum(1, (1 - t) / 0.02)
             elif kind == "chip":
                 wave_ = _clean_square(angle, freq)
             elif kind == "voice":

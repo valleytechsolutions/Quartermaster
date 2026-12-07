@@ -173,6 +173,19 @@ What the Hardware screen says about the cap:
 
 The wardrive screen may say "LoRa uses the US 915 band. Set your country in Settings." until you choose a country.
 
+### A USB LoRa stick instead of the cap
+
+Without the cap, a USB LoRa stick does the same: the **Elecrow MeshStick**, the **MeshToad** and the **MeshTadpole**, and sticks made like them, such as the **Glytch Mesh Mod**. Each is an SX1262 radio behind a CH341 USB bridge, the sticks Meshtastic's own Linux program uses. Plug it into the Cardputer's USB port:
+
+- On **Auto**, the stick is found within about 10 seconds and the toast says, for example, "MeshStick found". Wardrives, the LoRa wardrive and **Radio > LoRa** then use it as they use the cap, sending included.
+- With the cap fitted, the cap is used and the stick is left alone. One LoRa radio is used at a time.
+- Pull one out during a wardrive and LoRa pauses. Plug the cap or a stick back in and it listens again within about 5 seconds.
+- The Hardware screen shows the stick by its name, such as "MeshStick for mesh nodes", with the same messages as the cap.
+- "In use by another app" means a program such as `meshtasticd` holds the stick. Stop it first.
+- "No permission yet. Restart once." can show the first time after installing. Plug the stick in again, or restart once.
+- A stick that does not answer as a LoRa radio is left alone until it is plugged in again. Quartermaster only reads from it, so a CH341 that is something else, such as a flash programmer, is never written to.
+- A MeshToad can draw more than a USB port gives, so it sends at a lower power than the cap. Listening is the same.
+
 ## LoRa in Radio
 
 **Radio > LoRa** shows the mesh nodes and packets as the cap hears them. It only listens, until you turn on [sending](#sending-a-message) and send a message yourself. A wardrive never sends anything.

@@ -10,7 +10,7 @@ from PIL import Image
 
 from quartermaster.aircraft import adsb, skyview
 from quartermaster.alerts import drive_watch, tones
-from quartermaster.lora import mesh, session as lora_session, sx1262
+from quartermaster.lora import mesh, radios, session as lora_session, sx1262
 from quartermaster.modes import engine
 from quartermaster.modes.engine import DEFAULT_ROOT, Wardrive
 from quartermaster.modes.foxhunt import FoxHunt
@@ -292,6 +292,7 @@ class App:
         self._cap_state = None
         self._plugs, self._plugs_at = None, None
         self.uploader = uploader or uploads.Uploader(root, cfg, active=self.active_log, accounts_path=accounts_path)
+        self._home_wifi = None
         self.uploader.reporter.on_change = lambda: self.call_soon(self.save)
         self.hw = hw or HardwareWatch()
         self.hw.hub_power = lambda: bool(self.cfg.get("hub_power"))
@@ -344,6 +345,14 @@ class App:
 
     def active_log(self):
         return self.drive.active_log() if self.drive is not None else None
+
+    def home_wifi(self):
+        """Home Wi-Fi, made the first time it is asked for: nothing about it runs before."""
+        if self._home_wifi is None:
+            from quartermaster.online import homewifi
+            self._home_wifi = homewifi.Service(on_change=lambda: self.call_soon(self.stale),
+                                               on_joined=lambda: self.call_soon(self.uploader.kick))
+        return self._home_wifi
 
     def accounts(self):
         stamp = accounts.stamp(self.accounts_path)
@@ -602,12 +611,16 @@ class App:
         self.stale()
 
     def watch_cap(self):
-        """A LoRa cap plugged in while Quartermaster runs is looked for again and announced once it is found."""
-        cap, state = self.cap, self.cap.state
+        """A LoRa cap or stick plugged in while Quartermaster runs is looked for again and announced once it is
+        found."""
+        cap = self.cap
+        if not self.wardriving and self.lora is None:
+            cap.refresh()
+        state = cap.state
         if state == sx1262.FOUND and self._cap_state == sx1262.ABSENT and not self.wardriving:
-            self.toast("LoRa cap found. Mesh nodes are logged on a wardrive.", GREEN, 5)
+            self.toast("%s found. Mesh nodes are logged on a wardrive." % cap.label, GREEN, 5)
         self._cap_state = state
-        if state == sx1262.ABSENT and self.cfg.get("lora", "auto") == "auto" and not self.wardriving and \
+        if cap.wants_look() and self.cfg.get("lora", "auto") == "auto" and not self.wardriving and \
                 self.lora is None:
             cap.look_again()
 
@@ -623,7 +636,9 @@ class App:
         if getattr(self.gps, "source", "none") not in ("none", "", None):
             found[("gps",)] = ("GPS", "", ". Rows wait for a fix")
         if self.cap.found:
-            found[("cap",)] = ("LoRa cap", ". Mesh nodes are logged", ". LoRa paused")
+            stick = self.cap.stick if self.cap.kind == "stick" else None
+            found[("cap",) if stick is None else ("lorastick", stick.port)] = (
+                self.cap.label, ". Mesh nodes are logged", ". LoRa paused")
         return found
 
     def watch_plugs(self):
@@ -641,8 +656,8 @@ class App:
         self._plugs = found
         if before is None or not self.wardriving:
             return
-        # A LoRa wardrive uses the cap and the GPS alone: no other radio coming or going matters to it.
-        only = ("gps", "cap") if getattr(self.drive, "lora_only", False) else None
+        # A LoRa wardrive uses the cap or stick and the GPS alone: no other radio coming or going matters to it.
+        only = ("gps", "cap", "lorastick") if getattr(self.drive, "lora_only", False) else None
         added = [found[key] for key in found if key not in before and (only is None or key[0] in only)]
         removed = [before[key] for key in before if key not in found and (only is None or key[0] in only)]
         if len(added) + len(removed) > 1:
@@ -927,6 +942,16 @@ class App:
 
     def _lora_presence(self, present):
         self.cap.state = sx1262.FOUND if present else sx1262.ABSENT
+
+    @property
+    def cap(self):
+        """The LoRa radio: the cap, or a USB LoRa stick when no cap is found. Either one is "the cap" to the rest of
+        the app."""
+        return self._cap
+
+    @cap.setter
+    def cap(self, cap):
+        self._cap = cap if isinstance(cap, radios.Lora) else radios.Lora(cap)
 
     def node_mode(self):
         """The name of the node mode that runs, or None."""

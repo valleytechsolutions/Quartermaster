@@ -59,7 +59,7 @@ There are 22 tones to choose from, and **Silent**:
 
 | Tone | What you hear |
 | --- | --- |
-| Siren | A slow siren that rises and falls once |
+| Siren | A loud police wail, twice: it climbs, holds a moment and falls away |
 | Yelp | A fast siren that rises and falls four times |
 | Chirp | Three short high chirps, then one that falls |
 | Crow caw | Two rough caws of a crow |
@@ -83,7 +83,7 @@ There are 22 tones to choose from, and **Silent**:
 | Yes! Oh my God! | A synthesized voice speaking the phrase |
 | Silent | Nothing. The alert still shows. |
 
-**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game, and they are the loudest tones. Quartermaster synthesizes the musical tones. The spoken alert uses an offline render of the standard American English voice in eSpeak NG 1.52.0, at 162 words per minute, pitch 64 and pitch range 69. The app plays the bundled voice without a speech engine. [eSpeak NG](https://github.com/espeak-ng/espeak-ng/tree/1.52.0)
+**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game. They and the Siren are the loudest tones. Quartermaster synthesizes the musical tones. The spoken alert uses an offline render of the standard American English voice in eSpeak NG 1.52.0, at 162 words per minute, pitch 64 and pitch range 69. The app plays the bundled voice without a speech engine. [eSpeak NG](https://github.com/espeak-ng/espeak-ng/tree/1.52.0)
 
 - **Settings > Alert tones** turns off Drive Alerts audio. Alerts still show on screen.
 - **Settings > Tone volume** sets the volume in Drive Alerts and Recon, whatever the speaker volume of the CardputerZero is. Choose Loud (the most the speaker gives), Kinda loud (70 %), Medium (45 %, the default), Quiet (20 %) or Silent. Each step sounds that share as loud as Loud. Silent shows alerts on the screen with no tone.
@@ -209,12 +209,21 @@ A Flock camera is quiet most of the time, so Quartermaster uses every sign that 
 | A Bluetooth battery name: `Penguin-` and 10 digits, or `FS Ext Battery` | Medium evidence |
 | A Bluetooth name of exactly 10 digits, the serial number of a battery, with no maker ID and on a random address that stays the same | Medium evidence |
 | A Wi-Fi network named `Flock-` and the last six characters of its own address, the name of a camera's own access point | Medium evidence |
-| A Wi-Fi network or Bluetooth device with the address prefix of Flock Safety itself (B4:1E:52) | Medium evidence |
+| A Wi-Fi network or Bluetooth device with the address prefix of Flock Safety itself (B4:1E:52) | Strong signature |
+| A Wi-Fi network named `Flock Camera` | Medium evidence |
 | Only a name with "Flock" or "Penguin" in it, a 10-digit name on any other kind of address, or an address prefix that Flock shares with other makers | Weak hint |
 
 Medium evidence and strong signatures alert with the settings a new install has. Weak hints are saved without an alert, because fitness machines, office gear and home networks match them too. A 10-digit name or an `FS-` name that comes with the maker ID of another company is not listed at all.
 
 **With Deep scan on,** all of that still works, and a spare USB adapter also hears the probe requests a camera sends while it looks for its network. A normal scan cannot hear those. This is the method of flock-you, and it finds cameras that show no network and no Bluetooth of their own. See [Deep scan](deep-scan.md). A Dragon Detector on USB hears the probes too.
+
+## How sure a match is
+
+- **An address prefix** is graded by who it is registered to in the IEEE list: a block registered to the maker of the device itself, such as Axon, Flock Safety, Motorola's ALPR blocks, Hikvision, Dahua, Axis, Ring or Skydio, is a **Strong signature**. A block of a parent company whose range is much wider than the product, such as Amazon's Ring blocks, Luxottica or DJI, is **Medium evidence**. A block of a chip or module maker that many products share is a **Weak indicator**. A random or locally administered address is never matched to a maker.
+- **Strong signatures** also include: the Axon and TASER maker ID or services, a `BWCDEVICE` advert and a `BodyWorn` name, an Axon camera's own network (`AB2-`, `AB3-`, `AB4-` or `AXON-`), the Flock accessory service, a Flipper Zero's own Bluetooth services (3081 to 3083), a Pwnagotchi beacon, Tile and SmartTag services, the maker IDs of Arlo, Hikvision, Yi and GoPro cameras, a HomePod's Hey Siri advert, a decoded drone Remote ID, and an evil twin.
+- **Medium evidence** includes the name `Flipper`, the networks `Pineapple_` and `pwned`, Chipolo tags, HeyCyan camera glasses and a deauth flood.
+- **Kept lower on purpose.** A Bluetooth name that only says Axon or Flock, an `FS-` name without Flock's battery maker ID, a network named just `Flock`, a single Meta identifier (Meta's IDs are on Quest headsets too), dashcam hotspot names and an AirTag that is with its owner stay weak hints. Most of them were heard on real drives on things that were not cameras.
+- **Not used.** Flipper Devices' maker ID and Wi-Fi prefix only ever came from the BUSY Bar desk sign, so they are no longer called a Flipper. An Apple pairing advert is AirPods unless it carries the AirTag's model.
 
 ## Adult devices
 
@@ -252,7 +261,8 @@ Drive Alerts and Recon work as on the CardputerZero. These things are different:
 - The HATs have no speaker. Quartermaster plays alert tones on the Pi's default sound output, if there is one. Alerts always show on the screen.
 - An alert shows as a box with a short line, such as "Flock camera", at the bottom of the screen. **Settings > Alert position** can put it at the top.
 - The small wardrive screen does not show the number of alerts or the quiet time left. Press **K3** and choose **Alerts** to see the alerts of the drive.
-- The alert list, Recon, **Alert me about**, **My alerts** and **No alerts for** show the CardputerZero layout. See [What fits on the small screen](wardrive.md#what-fits-on-the-small-screen).
+- **Alert me about**, **My alerts**, **No alerts for** and the Recon watch list are lists made for the HAT: each row is a kind with **On** or **Off**, or an entry, and the band under the list says what the chosen row does. In **Alert me about** the band shows the tone of the chosen kind. On the 1.44inch HAT the rows of **My alerts** and **No alerts for** leave out whether an entry is a name or an address, so a whole address fits.
+- The alert list and Recon show the CardputerZero layout. See [What fits on the small screen](wardrive.md#what-fits-on-the-small-screen).
 
 With the buttons of the HAT, a quiet time starts from the **K3** list while an alert shows, or from the alert list.
 

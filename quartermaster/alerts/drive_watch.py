@@ -22,8 +22,8 @@ import time
 import zlib
 
 from quartermaster.alerts import recon, tones
-from quartermaster.alerts.recon_vendors import VENDOR_PREFIXES
 from quartermaster.logbook import wigle
+from quartermaster.radio.vendor_prefixes import VENDOR_PREFIXES
 from quartermaster.system import faults
 from quartermaster.system.config import ignoring, is_mac
 
@@ -62,6 +62,8 @@ TONE_GAP = {"flock": 60.0, "axon": 300.0, "glasses": 120.0, "mine": 30.0}
 TONE_PRIORITY = {"axon": 99, "mine": 98}
 QUIET = {"eviltwin": 1800.0, "burst": 600.0, "deauth": 600.0}
 INCIDENTS = {"eviltwin": "eviltwin", "deauth": "deauth", "burst": "hacker"}
+# How sure each pattern is: an evil twin high, a deauth flood or a burst medium.
+INCIDENT_GRADES = {"eviltwin": "high", "deauth": "medium", "burst": "medium"}
 BANNER_SECONDS, AXON_BANNER_SECONDS = 6.0, 10.0
 BANNER_MIN, BANNER_EXTEND, BANNER_MAX, BANNER_WAITING = 3.0, 3.0, 12.0, 3
 RUN_SECONDS, RUN_SPACING, PASS_SECONDS = 30.0, 0.4, 600.0
@@ -112,17 +114,19 @@ for _prefix in (0x0025df, 0x001d96, 0x0023bd, 0x2824ff, 0xe40540):
     _OUI_HINT[_prefix] = "axon"
 _LOCAL_HINT = {0x826bf2: "flock", 0x02c0ca: "hacker", 0x021337: "hacker"}
 _CID_HINT = {0x034d: "axon", 0x09c8: "flock", 0x0d53: "glasses", 0x01ab: "glasses", 0x060c: "glasses",
-             0x03c2: "glasses", 0x08c3: "google_tag", 0x004c: "apple", 0x05a7: "listener", 0x0e29: "hacker",
+             0x03c2: "glasses", 0x08c3: "google_tag", 0x004c: "apple", 0x05a7: "listener",
              0x00ff: "adult", 0x026c: "adult", 0x0027: "adult"}
+_CID_HINT.update((cid, "camera") for cid in recon.CAMERA_COMPANIES)
 _UUID16_HINT = {0xfd44: "airtag", 0xfc81: "axon", 0xfe6b: "axon", 0xfe6c: "axon", 0xfd5a: "samsung_tag",
                 0xfd5f: "glasses", 0xfeb7: "glasses", 0xfeb8: "glasses", 0xfe45: "glasses", 0xfeed: "tile",
                 0xfeec: "tile", 0xfd84: "tile", 0xfcb2: "google_tag", 0xfe33: "google_tag", 0xfe65: "google_tag",
                 0x1101: "skimmer", 0xfeaa: "google_tag", 0xfffa: "drone", 0xfe07: "listener", 0x1900: "adult",
                 0xae8f: "adult"}
-_UUID16_HINT.update((uuid, "hacker") for uuid in range(0x3080, 0x3084))
+_UUID16_HINT.update((uuid, "hacker") for uuid in range(0x3081, 0x3084))
 _UUID16_HINT.update((uuid, "raven") for uuid in range(0x3100, 0x3501, 0x100))
 _UUID128_HINT = {_uuid_text(recon._FOX): "hacker", _uuid_text(recon._BISCUIT): "hacker",
-                 _uuid_text(recon._FLOCK_SERVICE): "flock", _uuid_text(recon._DULT): "google_tag"}
+                 _uuid_text(recon._FLOCK_SERVICE): "flock", _uuid_text(recon._DULT): "google_tag",
+                 _uuid_text(recon._HEYCYAN): "glasses"}
 _UUID128_HINT.update((text, "adult") for text, _ in recon.TOY_SERVICES)
 _LOVENSE_TAIL = "-4bd4-bbd5-a6920e4c5653"
 _MARKERS = (b"BWCDEVICE", b"ECIVEDCWB")
@@ -462,11 +466,17 @@ class DriveWatch:
             faults.note("Drive alerts, Dragon Detector")
 
     def offer_frames(self, events):
-        """From Deep scan: frames that may come from a Flock camera or carry a drone's Remote ID. Never raises and
-        never waits."""
+        """From Deep scan: frames that may come from a Flock camera or carry a drone's Remote ID, and Wi-Fi clients
+        of watched makers. Never raises and never waits."""
         try:
             for event in events:
-                self._put(("frame", event), "drone" if event.get("rule") == "drone" else "flock")
+                rule = event.get("rule")
+                if rule == "client":
+                    hint = wifi_hint(event.get("address", ""), "")
+                    if hint is not None:
+                        self._put(("frame", event), hint)
+                    continue
+                self._put(("frame", event), {"drone": "drone", "pwnagotchi": "hacker"}.get(rule, "flock"))
         except Exception:
             faults.note("Drive alerts, Deep scan")
 
@@ -632,8 +642,9 @@ class DriveWatch:
             return
         alert = category in self.settings["types"] and not self._skipped(address, "", None)
         record = {"time": self.utc(), "transport": transport, "address": address, "rssi_dbm": rssi, "name": name,
-                  "category": category, "label": LABELS[category], "confidence": "medium", "evidence": evidence,
-                  "vendor": "", "alert": alert, "source": "dragon" if transport == "dragon" else "scan",
+                  "category": category, "label": LABELS[category], "confidence": INCIDENT_GRADES[incident],
+                  "evidence": evidence, "vendor": "", "alert": alert,
+                  "source": "dragon" if transport == "dragon" else "scan",
                   "count": 1, "incident": incident}
         self._place(record)
         self._write(record)
