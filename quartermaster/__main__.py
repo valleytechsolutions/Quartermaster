@@ -98,6 +98,11 @@ def main(argv=None):
         from quartermaster.system.power import Rails
         from quartermaster.ui.app import App, HardwareWatch
         faults.path = DEFAULT_ROOT / "errors.log"
+        from quartermaster.alerts import tones
+        try:
+            (DEFAULT_ROOT / tones.SOUNDS).mkdir(parents=True, exist_ok=True)   # there to copy your own sounds into
+        except OSError:
+            pass
         gps_ports = partial(hardware.gps_candidates, cardputer=cardputer)
         rails = Rails() if cardputer else Rails(())
         cleanup.callback(rails.restore_all)

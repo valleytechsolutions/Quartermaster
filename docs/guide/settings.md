@@ -89,6 +89,7 @@ See [Drive Alerts and Recon](alerts.md).
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
 | Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 21). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| My alert sounds | A list | Your own MP3 or WAV sounds, to pick as tones in **Alert me about**. **OK** plays one, **D** deletes it. See [Your own sounds](alerts.md#your-own-sounds). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
 | Tone volume | Loud, Kinda loud, **Medium**, Quiet, Silent | How loud alert tones play, in wardrive alerts and in Recon, whatever the speaker volume is: Loud is the most the speaker gives, Kinda loud 70 %, Medium 45 %, Quiet 20 % and Silent none. |
 | Alert position | **Bottom**, Top | Where alert banners show, in wardrive alerts and in Recon. |

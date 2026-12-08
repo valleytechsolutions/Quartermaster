@@ -85,6 +85,15 @@ There are 22 tones to choose from, and **Silent**:
 
 **Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game. They and the Siren are the loudest tones. Quartermaster synthesizes the musical tones. The spoken alert uses an offline render of the standard American English voice in eSpeak NG 1.52.0, at 162 words per minute, pitch 64 and pitch range 69. The app plays the bundled voice without a speech engine. [eSpeak NG](https://github.com/espeak-ng/espeak-ng/tree/1.52.0)
 
+#### Your own sounds
+
+You can add your own MP3 or WAV files and pick them as tones, up to 20 sounds. Each plays its first 6 seconds, as loud as the other tones.
+
+- **Copy them in.** Put the files in the **tones** folder, inside the **quartermaster** folder in your home folder (`~/quartermaster/tones`), for example with SFTP or WinSCP. The file's name, without `.mp3` or `.wav`, is the tone's name. MP3 files need `ffmpeg`. If an MP3 does not show up, install it with `sudo apt install ffmpeg`, or use a WAV file.
+- **Or add one from your phone.** Open **Settings > Keys**, then **Set up from a phone or PC**. Under **Alert sounds**, choose the file, give it a name and press **Add sound**.
+
+In **Alert me about**, your sounds come after the built-in tones, just before **Silent**. **Settings > My alert sounds** lists them and the kinds that play each one. **OK** plays it, **A** opens the setup page and **D** deletes it. Kinds that played a deleted sound go back to their default tone. Only add sounds you have the right to use.
+
 - **Settings > Alert tones** turns off Drive Alerts audio. Alerts still show on screen.
 - **Settings > Tone volume** sets the volume in Drive Alerts and Recon, whatever the speaker volume of the CardputerZero is. Choose Loud (the most the speaker gives), Kinda loud (70 %), Medium (45 %, the default), Quiet (20 %) or Silent. Each step sounds that share as loud as Loud. Silent shows alerts on the screen with no tone.
 - If no speaker is found, a note says "No speaker found: alerts show on screen only".

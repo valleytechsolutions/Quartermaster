@@ -96,6 +96,7 @@ SECTIONS = [
         ("drive_alerts", "Alerts while wardriving", ON_OFF,
          "Warns you about the devices you pick while you wardrive, from what the scan already hears."),
         ("drive_alert_types", "Alert me about", None, "Which kinds of device alert, and the tone of each."),
+        ("my_sounds", "My alert sounds", None, "Your own MP3 or WAV sounds, to pick as tones in Alert me about."),
         ("drive_alert_tones", "Alert tones", ON_OFF, "Off shows alerts on screen without a sound."),
         ("drive_alert_volume", "Tone volume", [("high", "Loud"), ("kinda", "Kinda loud"), ("medium", "Medium"),
                                                ("low", "Quiet"), ("off", "Silent")],
@@ -322,7 +323,13 @@ def load(path=PATH):
         cfg["ignore"] = [str(item)[:64] for item in ignore if isinstance(item, str) and item.strip()][:MAX_IGNORED]
     from quartermaster.alerts.drive_watch import TYPES
     from quartermaster.alerts.recon import CATEGORIES
-    from quartermaster.alerts.tones import ORDER
+    from quartermaster.alerts.tones import MY, MY_NAME, ORDER
+
+    def a_tone(tone):
+        # One of your own sounds is kept by name, even while its file is missing: it plays again once it is back.
+        return tone in ORDER or (isinstance(tone, str) and tone.startswith(MY) and
+                                 bool(MY_NAME.fullmatch(tone[len(MY):])))
+
     categories = data.get("recon_categories")
     if isinstance(categories, list):
         categories = renamed(categories)
@@ -343,10 +350,10 @@ def load(path=PATH):
     if isinstance(sounds, dict):
         from quartermaster.alerts.drive_watch import RENAMED
         for old, new in RENAMED.items():
-            if sounds.get(old) in ORDER:
+            if a_tone(sounds.get(old)):
                 for key in new:
                     sounds.setdefault(key, sounds[old])
-        cfg["drive_alert_sounds"].update((k, v) for k, v in sounds.items() if k in TYPES and v in ORDER)
+        cfg["drive_alert_sounds"].update((k, v) for k, v in sounds.items() if k in TYPES and a_tone(v))
         version = data.get("sounds_version")
         if (not isinstance(version, int) or version < 2) and sounds.get("adult") == "whistle":
             cfg["drive_alert_sounds"]["adult"] = default_sounds()["adult"]

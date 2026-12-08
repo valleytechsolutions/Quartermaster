@@ -263,6 +263,7 @@ class App:
         self.cap = cap if cap is not None else sx1262.Cap(getattr(gps, "rails", None))
         self.country_asked = False
         self.player = tones.Player(cardputer=getattr(display, "profile", "cardputer") == "cardputer")
+        tones.use_folder(Path(root) / tones.SOUNDS)
         self.wardrive_factory = wardrive or (
             lambda c, g, **extra: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap, player=self.player,
                                            display_profile=getattr(display, "profile", "cardputer"), **extra))
@@ -825,7 +826,9 @@ class App:
             return outcome
         return self.setup_class(self.logs_dir, self.cfg, self.accounts_path, on_keys=changed, on_ignore=ignored,
                                 on_upload=lambda: self.call_soon(self.upload_now), tester=tested,
-                                marks=self.uploader.marks, diy=bool(self.square))
+                                marks=self.uploader.marks, diy=bool(self.square), sounds_dir=self.root / tones.SOUNDS,
+                                on_sound=lambda name: self.call_soon(
+                                    lambda: self.toast("Sound %s saved from the setup page" % name, GREEN)))
 
     def stick_tool(self):
         """What starts the tools that open the RTL-SDR stick outside a wardrive, one at a time."""

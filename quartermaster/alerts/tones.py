@@ -4,11 +4,13 @@ The tone queue rules come from Dragon Detector (MIT, Valleytech Custom Solutions
 """
 
 import errno
+import hashlib
 import importlib.util
 import io
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -103,8 +105,159 @@ VOICE = {"oo": ((380, 160, 1.0), (950, 200, 0.7), (2700, 300, 0.4), (3600, 400, 
          "a": ((850, 180, 1.0), (1220, 200, 0.8), (2810, 300, 0.4), (3700, 400, 0.2))}
 
 
+# Your own sounds: MP3 and WAV files in the tones folder, named "my:" and the file's name without its ending. Copy
+# them in, or add one from the phone setup page, which turns an MP3 or WAV into a WAV there. Only the first
+# MY_SECONDS are played. An MP3 needs ffmpeg, which plays it once into the tone cache.
+MY = "my:"
+MY_SECONDS = 6.0
+SOUNDS = "tones"        # the folder, next to logs
+MY_LIMIT = 20
+MY_BYTES = 4 * 1024 * 1024
+MY_ENDINGS = (".wav", ".mp3")       # a WAV wins over an MP3 of the same name
+# A name copied in by hand may hold any letters but no slashes, and may not start with a dot (a hidden file).
+MY_NAME = re.compile(r"[^\x00-\x1f/\\.][^\x00-\x1f/\\]{0,47}")
+_folder = None
+_ffmpeg = []
+
+
+def use_folder(folder):
+    """Where your own sounds are: the app's tones folder."""
+    global _folder
+    _folder = Path(folder) if folder else None
+
+
+def folder():
+    return _folder
+
+
+def ffmpeg():
+    """The ffmpeg that turns an MP3 into samples, looked for once, or None."""
+    if not _ffmpeg:
+        _ffmpeg.append(shutil.which("ffmpeg"))
+    return _ffmpeg[0]
+
+
+def my_name(text):
+    """A file name made from what was typed, or "": letters, digits, spaces, dots, dashes and underscores."""
+    text = re.sub(r"[^A-Za-z0-9 _.-]+", "", str(text or "")).strip(" ._-")[:32].strip()
+    return text if MY_NAME.fullmatch(text) else ""
+
+
+def my_files(where=None):
+    """Your own sounds' files by name, at most MY_LIMIT, in the tones folder or where. An MP3 counts only when
+    ffmpeg can play it."""
+    where = Path(where) if where else _folder
+    if where is None:
+        return {}
+    endings = MY_ENDINGS if ffmpeg() else MY_ENDINGS[:1]
+    found = {}
+    try:
+        for path in where.iterdir():
+            ending = path.suffix.lower()
+            if ending in endings and MY_NAME.fullmatch(path.stem) and path.is_file():
+                kept = found.get(path.stem)
+                if kept is None or endings.index(ending) < endings.index(kept.suffix.lower()):
+                    found[path.stem] = path
+    except OSError:
+        return {}
+    return {stem: found[stem] for stem in sorted(found, key=lambda stem: (stem.lower(), stem))[:MY_LIMIT]}
+
+
+def my_path(tone):
+    """The file of one of your sounds, or None when tone is not one, or its file is gone."""
+    if _folder is None or not isinstance(tone, str) or not tone.startswith(MY):
+        return None
+    stem = tone[len(MY):]
+    return my_files().get(stem) if MY_NAME.fullmatch(stem) else None
+
+
+def my_tones():
+    """Your own sounds, by name, in order."""
+    return tuple(MY + stem for stem in my_files())
+
+
+def known(tone):
+    """A tone that can play: a built-in one, or one of your sounds whose file is there."""
+    return tone in TONES or my_path(tone) is not None
+
+
+def read_sound(path):
+    """One of your sound files as read_wav gives it. An MP3 is played into a WAV by ffmpeg first."""
+    path = Path(path)
+    if path.suffix.lower() == ".wav":
+        return read_wav(path)
+    command = ffmpeg()
+    if command is None:
+        raise ValueError("an MP3 needs ffmpeg")
+    try:
+        done = subprocess.run([command, "-nostdin", "-v", "error", "-t", "%g" % MY_SECONDS, "-i", str(path),
+                               "-vn", "-ac", "1", "-ar", str(RATE), "-f", "wav", "-"],
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise ValueError("ffmpeg could not play it") from error
+    if done.returncode or not done.stdout:
+        raise ValueError("ffmpeg could not play it")
+    # ffmpeg writes to a pipe, so its WAV header cannot say how long the sound is: read the samples after it.
+    data = done.stdout
+    at = data.find(b"data", 12)
+    if at < 0:
+        raise ValueError("ffmpeg could not play it")
+    header = bytearray(data[:at + 8])
+    header[at + 4:at + 8] = (len(data) - at - 8).to_bytes(4, "little")
+    header[4:8] = (len(data) - 8).to_bytes(4, "little")
+    return read_wav(bytes(header) + data[at + 8:])
+
+
+def choices():
+    """Every tone to pick from, in order: the built-in ones, then your own, then Silent."""
+    return ORDER[:-1] + my_tones() + ORDER[-1:]
+
+
 def name(tone):
+    if isinstance(tone, str) and tone.startswith(MY):
+        return tone[len(MY):]
     return TONES.get(tone, ("?",))[0]
+
+
+def read_wav(source):
+    """A WAV file (a path or bytes) as samples from -1 to 1 at RATE, one channel, at most MY_SECONDS, the loudest
+    sample at 1. Raises ValueError for anything that is not a short uncompressed WAV."""
+    import numpy as np
+    try:
+        with wave.open(io.BytesIO(source) if isinstance(source, (bytes, bytearray)) else str(source), "rb") as w:
+            channels, width, rate, frames = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+            if not 1 <= channels <= 2 or width not in (1, 2, 3, 4) or not 4000 <= rate <= 192000:
+                raise ValueError("not a sound this can play")
+            raw = w.readframes(min(frames, int(rate * MY_SECONDS) + 1))
+    except (wave.Error, EOFError, OSError) as error:
+        raise ValueError("not a WAV file") from error
+    raw = raw[:len(raw) - len(raw) % (width * channels)]
+    if width == 3:
+        bytes3 = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 3).astype(np.int64)
+        values = bytes3[:, 0] | bytes3[:, 1] << 8 | bytes3[:, 2] << 16
+        samples = (values - (values >> 23 << 24)).astype(float)
+    else:
+        samples = np.frombuffer(raw, dtype={1: np.uint8, 2: "<i2", 4: "<i4"}[width]).astype(float)
+    if width == 1:
+        samples -= 128
+    samples = samples.reshape(-1, channels).mean(axis=1)
+    if not len(samples):
+        raise ValueError("an empty sound")
+    if rate != RATE:
+        count = max(1, int(len(samples) * RATE / rate))
+        samples = np.interp(np.arange(count) * rate / RATE, np.arange(len(samples)), samples)
+    samples = samples[:int(RATE * MY_SECONDS)]
+    loudest = float(np.max(np.abs(samples)))
+    if loudest <= 0:
+        raise ValueError("a silent sound")
+    samples = samples / loudest
+    # A short fade at each end, so a cut-off sound never ends in a click.
+    fade = min(len(samples) // 2, int(RATE * 0.01))
+    if fade:
+        ramp = np.linspace(0.0, 1.0, fade)
+        samples[:fade] *= ramp
+        samples[-fade:] *= ramp[::-1]
+    return samples
 
 
 def _smooth(x):
@@ -155,6 +308,11 @@ def render(tone, volume="high", *, cardputer=False, plain=False):
     import numpy as np
     levels = PLAIN_VOLUMES if plain else CARDPUTER_VOLUMES if cardputer else VOLUMES
     peak = 32767 * levels.get(volume, levels["high"])
+    if isinstance(tone, str) and tone.startswith(MY):
+        path = my_path(tone)
+        if path is None:
+            raise ValueError("not a sound of yours")
+        return np.clip(read_sound(path) * peak, -32767, 32767).astype("<i2")
     noise = np.random.default_rng(7)
     out, phase = [], 0.0
     if tone == "yesohmy":
@@ -360,7 +518,7 @@ class Player:
         return self.failures >= len(RETRY_SECONDS)
 
     def play(self, tone, volume="high", kind=None, priority=50, preview=False):
-        if tone not in TONES or tone == "silent" or volume == "off" or not self.available():
+        if not known(tone) or tone == "silent" or volume == "off" or not self.available():
             return False
         with self._lock:
             if preview:
@@ -468,11 +626,17 @@ class Player:
 
     def path(self, tone, volume, plain=False):
         directory = self.directory or Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir()) / (
-            "quartermaster-tones-%d-v4" % os.getuid())       # a new name whenever a tone changes
+            "quartermaster-tones-%d-v5" % os.getuid())       # a new name whenever a tone changes
         if self.cardputer:
             directory = directory / "cardputer-v2"
         # Off the CardputerZero aplay always plays, so its tones are the plain ones under their own names.
-        path = directory / ("%s-%s%s.wav" % (tone, volume, "-plain" if plain and self.cardputer else ""))
+        stem = tone
+        mine = my_path(tone)
+        if mine is not None:
+            # Named after the file as it is now, so a sound replaced under the same name plays new.
+            stat = mine.stat()
+            stem = "my-" + hashlib.sha256(("%s|%d|%d" % (tone, stat.st_mtime_ns, stat.st_size)).encode()).hexdigest()[:16]
+        path = directory / ("%s-%s%s.wav" % (stem, volume, "-plain" if plain and self.cardputer else ""))
         if not path.exists():
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             tmp = path.with_name("." + path.name + ".%d" % threading.get_ident())

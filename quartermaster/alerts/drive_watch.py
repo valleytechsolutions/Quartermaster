@@ -87,7 +87,7 @@ CLASH_KEEP = 120.0
 
 def tone_for(cfg, kind):
     tone = (cfg.get("drive_alert_sounds") or {}).get(kind)
-    return tone if tone in tones.ORDER else DEFAULT_TONES.get(kind, "blip")
+    return tone if tone in tones.ORDER or tones.known(tone) else DEFAULT_TONES.get(kind, "blip")
 
 
 def same_vendor(one, other):
@@ -976,7 +976,7 @@ class DriveWatch:
     def _sound(self, category, now):
         s = self.settings
         tone = s["sounds"].get(category, DEFAULT_TONES.get(category, "blip"))
-        if not s["tones"] or category in s["mute"] or tone == "silent" or tone not in tones.TONES:
+        if not s["tones"] or category in s["mute"] or tone == "silent" or not tones.known(tone):
             return False
         if self.started is not None and now - self.started < START_SILENCE:
             return False
