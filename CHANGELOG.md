@@ -3,6 +3,7 @@
 ## 1.5.1
 
 - Optimized detection.
+- Experimental R36MAX Ports build for ROCKNIX with gamepad controls, a square Recon layout, and the startup animation.
 
 ## 1.5.0
 

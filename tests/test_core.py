@@ -938,6 +938,28 @@ def test_advertisement_bytes_are_asked_for_as_byte_arrays_and_read_the_same():
     assert found[0]["manufacturer"] == {76: b"\x02\x15\x01"}
 
 
+def test_bluetooth_recovery_can_restart_a_stalled_discovery_bluez_still_reports_as_running():
+    path = "/org/bluez/hci0"
+    objects = {path: {"org.bluez.Adapter1": {"Powered": True, "Discovering": True}}}
+    handled = []
+    recovery = types.SimpleNamespace(
+        check=lambda adapter, found: handled.append((adapter, found)) or True,
+        in_progress=lambda: True,
+    )
+    scanner = ble.BleScanner(recovery=recovery)
+    scanner.started = True
+    scanner.adapter_path = path
+    scanner.manager = types.SimpleNamespace(GetManagedObjects=lambda **kwargs: objects)
+    scanner.dbus = types.SimpleNamespace(exceptions=types.SimpleNamespace(DBusException=RuntimeError))
+
+    with pytest.raises(ble.ScanUnavailable, match="Reconnecting"):
+        scanner.scan()
+    assert handled == [(path, objects)]
+    assert not scanner.started and scanner.manager is None
+    with pytest.raises(ble.ScanUnavailable, match="Reconnecting"):
+        scanner.scan()
+
+
 def test_bluetooth_discovery_that_blue_z_dropped_is_started_again_without_spinning(monkeypatch):
     state = {"adapter": True, "discovering": True, "starts": 0}
 

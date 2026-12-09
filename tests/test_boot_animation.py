@@ -1,3 +1,6 @@
+from pathlib import Path
+import shutil
+import subprocess
 import sys
 import types
 import threading
@@ -130,6 +133,38 @@ def test_on_a_square_screen_the_intro_draws_what_the_square_menus_draw(tmp_path)
     intro.stop()
     assert screen.first.size == (128, 128)
     assert screen.first.tobytes() == splash.fit_square(splash.frame(0.0), 128).tobytes()
+
+
+@pytest.mark.parametrize("flags", [[], ["--no-splash"]])
+def test_r36max_launcher_enables_animation_unless_asked_to_skip(tmp_path, monkeypatch, flags):
+    source = Path(__file__).resolve().parents[1] / "packaging/r36max/Quartermaster.sh"
+    launcher = tmp_path / "Quartermaster.sh"
+    shutil.copyfile(source, launcher)
+    package = tmp_path / "quartermaster-r36max/quartermaster"
+    package.mkdir(parents=True)
+    (package / "__main__.py").touch()
+    python = tmp_path / "python"
+    python.write_text('#!/bin/sh\n[ "$2" = "-" ] || printf "%s\\n" "$@"\n')
+    python.chmod(0o755)
+    monkeypatch.setenv("QUARTERMASTER_PYTHON", str(python))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+
+    subprocess.run(["sh", str(launcher), "-Pports", *flags], check=True)
+
+    log = (tmp_path / "quartermaster-r36max/launch.log").read_text()
+    assert log.splitlines() == ["-B", "-m", "quartermaster", "--display", "r36max", *flags]
+
+
+def test_handheld_discards_the_input_that_started_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(Display, "profile", "r36max", raising=False)
+    monkeypatch.setattr(Display, "width", 240, raising=False)
+    app = make_app(tmp_path, splash=True)
+    app.keyboard = Typed("ENTER")
+    app.running = False
+
+    app.run()
+
+    assert app.keyboard.flushed == 1
 
 
 def test_a_screen_that_cannot_be_drawn_on_ends_the_intro_quietly():

@@ -51,7 +51,7 @@ Other boards with one of these chips and 4 MB of flash or more may work too. An 
    - A board without the node firmware gets **Install**. This erases the board and takes about a minute.
    - A node you already have can choose **Update**, which keeps its settings, or **First install**, which erases it.
 4. A progress bar shows how far it is.
-5. When it is done, the board starts again as a node by itself. A board you have not added yet is offered right there: press **OK** to add it, and **My nodes** opens with it chosen. **Esc** leaves it for later. If it has not come back after 30 seconds, the screen says so: unplug it and plug it in again, and it shows up in **My nodes**. A node you already added needs nothing more.
+5. After the write is verified, Quartermaster waits for the node to start. A board you have not added yet is offered right there: press **OK** to add it, and **My nodes** opens with it chosen. **Esc** leaves it for later. If the automatic reset fails or the board has not appeared after 30 seconds, press RESET with BOOT released or reconnect the board. When it starts, it appears in **My nodes**.
 
 A node whose firmware is older than the one that came with Quartermaster shows **Old firmware**, and **Update firmware** on its own screen in **Node > My nodes**.
 

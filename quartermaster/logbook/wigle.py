@@ -26,13 +26,15 @@ LOG_GLOB = "quartermaster_*.wigle.csv"
 JOURNAL_GLOB = ".quartermaster_*.wigle.csv.part"
 SYNC_SECONDS = 5.0
 DEVICE_TREE_MODEL = Path("/proc/device-tree/model")
-DISPLAY_SIZES = {"cardputer": "320x170", "st7735-128": "128x128", "st7789-240": "240x240"}
+DISPLAY_SIZES = {"cardputer": "320x170", "st7735-128": "128x128", "st7789-240": "240x240", "r36max": "720x720"}
 
 
 def pre_header(os_version="", *, display_profile="cardputer"):
     display = DISPLAY_SIZES[display_profile]
     model, board = "CardputerZero", "M5Stack CardputerZero"
-    if display_profile != "cardputer":
+    if display_profile == "r36max":
+        model = board = "R36MAX"
+    elif display_profile != "cardputer":
         try:
             board = one_line(DEVICE_TREE_MODEL.read_text(errors="replace")).strip() or "Raspberry Pi"
         except OSError:

@@ -56,3 +56,8 @@ def test_diy_wardrive_records_its_actual_board_and_display(tmp_path, monkeypatch
     model.unlink()
     assert "model=Raspberry Pi" in wigle.pre_header(display_profile=profile)
     assert "model=CardputerZero" in wigle.pre_header() and "display=320x170" in wigle.pre_header()
+
+
+def test_r36max_log_reports_the_physical_panel():
+    header = wigle.pre_header(display_profile="r36max")
+    assert "model=R36MAX" in header and "board=R36MAX" in header and "display=720x720" in header

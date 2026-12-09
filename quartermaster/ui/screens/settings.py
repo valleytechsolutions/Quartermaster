@@ -42,7 +42,7 @@ class Settings(Screen, ListMixin):
                "drive_alerts": "Warns you about the devices you pick while you wardrive.",
                "drive_alert_again": "When a moving device may alert again. Fixed cameras alert once."}
 
-    def __init__(self, diy=False):
+    def __init__(self, diy=False, *, updates=True):
         self.index, self.top = 1, 0
         self._helper = None
         self.items = []
@@ -52,7 +52,7 @@ class Settings(Screen, ListMixin):
                 self.items.extend(entries)
                 continue
             for key, label, choices, help_line in entries:
-                if key in ("lora", "gps_power"):
+                if key in ("lora", "gps_power") or (key == "check_updates" and not updates):
                     continue
                 if key == "gps_source":
                     choices = [(value, name) for value, name in choices if value != "/dev/ttyS0"]

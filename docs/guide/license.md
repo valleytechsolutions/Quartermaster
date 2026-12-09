@@ -45,5 +45,6 @@ Recon and Drive Alerts build on this work and research:
 - Vileer from [Hacker Gadgets](https://hackergadgets.com)
 - LocoSp
 - Awok ([AWOK Dynamics](https://awokdynamics.com))
+- [dag nazty](https://github.com/dagnazty)
 - Talking Sasquach, creator of SquachWatch
 

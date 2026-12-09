@@ -754,7 +754,7 @@ class Flashing(Screen):
         as a node, ("wait", None) for the first seconds, then ("late", None). ("", None) otherwise, as when it comes
         back as a node that is in My nodes."""
         job = self.job
-        if job.state != "done" or job.target["configured"]:
+        if job.state != "done":
             return "", None
         real = os.path.realpath(job.path) if job.path else ""
 
@@ -791,7 +791,7 @@ class Flashing(Screen):
             if kind == "add":
                 return [("OK", "Add it"), ("Esc", "Not now")]
             if kind:
-                return [("OK", "My nodes"), ("Esc", "Back")]
+                return [("OK", "Back")] if self.job.target["configured"] else [("OK", "My nodes"), ("Esc", "Back")]
             return [("OK", "Done")]
         return []
 
@@ -803,12 +803,12 @@ class Flashing(Screen):
             if kind == "add":
                 return [("Done. It is back as a node: %s." % default_name(node), GREEN),
                         ("Press OK to add it to My nodes.", TEXT)]
+            if kind == "late" or (kind == "wait" and job.restart_needed):
+                return [("Firmware verified. Node has not started.", AMBER),
+                        ("Press RESET with BOOT released, or reconnect the board.", MUTED)]
             if kind == "wait":
-                return [("Done. It starts again as a node…", GREEN), ("This takes a few seconds.", MUTED)]
-            if kind == "late":
-                return [("Done, but it has not come back as a node yet.", AMBER),
-                        ("Unplug it and plug it in again. It shows up in My nodes.", MUTED)]
-            return [("Done. It starts again as a node by itself.", GREEN)]
+                return [("Firmware verified.", GREEN), ("Waiting for the node to start…", MUTED)]
+            return [("Done. The node is back.", GREEN)]
         if job.state == "writing":
             return [("Writing the firmware. This takes about a minute.", MUTED), ("Do not unplug the board.", AMBER)]
         if job.waiting:
@@ -872,7 +872,7 @@ class Flashing(Screen):
             if kind == "add":
                 if app.add_node(node["id"], saved_name(node)):
                     app.open_nodes(node["id"])
-            elif kind:
+            elif kind and not job.target["configured"]:
                 app.open_nodes()
             else:
                 app.pop()
