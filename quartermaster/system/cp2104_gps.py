@@ -32,7 +32,7 @@ def candidate(serial_number):
     if len(matches) != 1:
         return []
     device = matches[0]
-    if any(device.glob("*:*/driver")):
+    if any((interface / "driver").is_symlink() for interface in device.glob("*:*")):
         return []
     try:
         bus, address = int(_read(device / "busnum")), int(_read(device / "devnum"))

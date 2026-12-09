@@ -28,12 +28,13 @@ def utc(monkeypatch):
     time.tzset()
 
 
-def changed(picture, saved):
+def changed(picture, saved, *, zoom=1):
     """Older Pillow versions smooth the edges of letters a little differently, so a few pixels may be off by a
-    little. A changed word or number is off by much more, and a changed color changes many pixels."""
+    little. Count those differences in display pixels, including in enlarged previews. A changed word or
+    number is off by much more, and a changed color changes many pixels."""
     red, green, blue = ImageChops.difference(picture, saved.convert("RGB")).split()
     off = ImageChops.lighter(ImageChops.lighter(red, green), blue).histogram()
-    return any(off[MOST + 1:]) or sum(off[SLIGHTLY + 1:]) > FEW
+    return any(off[MOST + 1:]) or sum(off[SLIGHTLY + 1:]) > FEW * zoom**2
 
 
 def test_every_diy_picture_is_there_for_both_hats():
@@ -57,7 +58,8 @@ def test_the_diy_pictures_are_what_the_screens_show_now(tmp_path, utc):
         for name, picture in shots.items():
             with Image.open(FOLDER / str(size) / (name + ".png")) as saved:
                 assert saved.size == picture.size, AGAIN
-                assert not changed(picture, saved), "%d/%s.png has changed. %s" % (size, name, AGAIN)
+                zoom = picture.width // size
+                assert not changed(picture, saved, zoom=zoom), "%d/%s.png has changed. %s" % (size, name, AGAIN)
 
 
 def test_softer_letter_edges_pass_but_another_color_or_word_does_not():

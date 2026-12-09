@@ -33,7 +33,7 @@ def test_only_selected_unbound_cp2104_is_reported(selected_device):
     assert match["path"].endswith("/serial-GPS")
     interface = selected_device / "1-1.2:1.0"
     interface.mkdir()
-    (interface / "driver").symlink_to("/sys/bus/usb/drivers/cp210x")
+    (interface / "driver").symlink_to(selected_device.parent / "drivers" / "cp210x")
     assert cp2104_gps.candidate("GPS") == []
     (interface / "driver").unlink()
     usb_device(selected_device.parent, "1-1.4", "GPS", address=7)
