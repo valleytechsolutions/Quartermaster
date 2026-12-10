@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.5.2
+
+- After Bluetooth discovery restarts, Wardrive and Recon read a fresh controller snapshot before reporting observations. Cached results from inactive discovery no longer count during the retry delay.
 
 - Sound previews and alerts recover when space returns to a full tone cache. Restarting playback during shutdown keeps one sound worker.
 
@@ -14,6 +16,7 @@
 - **Long drives retain bounded alert history without inventing sightings.** Evicted Bluetooth address-handoff records release their old links. A Bluetooth snapshot with more than 20,000 addresses keeps still-present cache entries instead of forgetting every address and treating the next unchanged read as fresh.
 - **Bluetooth startup and stop stay with their own session.** Each scanner owns its discovery connection, so a delayed startup can be cancelled without leaving its own session running or stopping a newer scanner. Late results are discarded after stop, and Recon waits for an old worker to finish before restarting. Normal discovery still stays open between result reads.
 - **Waveshare notices survive Pan details.** Power and missing-speaker warnings stay pending while that view hides notices; returning to the normal view shows the power warning first, then the speaker notice.
+- RaspyJack can launch Quartermaster on Gh0st without borrowing the launcher's socket. While busy, the child asks Gh0st's session service to keep the foreground task awake. Exiting or losing the connection releases the request.
 - **Gh0st OS keeps active radio work awake.** Quartermaster asks the launcher to keep the foreground app awake while it records, scans, flashes or listens, then releases that request when idle or closing. An explicit lock or app switch still follows Gh0st's usual pause behavior.
 - **Keyboard state recovers after a launcher pause.** A dropped Linux input queue is discarded through its next synchronization event, then Shift and Caps Lock are read from the keyboard again. Keys from a damaged queue no longer become app commands or leave a modifier stuck.
 - **Display fixes.** The CardputerZero framebuffer respects its visible page and full row stride, releases resources after a failed close, and skips writes of unchanged frames. On both Waveshare HATs, top-positioned drive alerts leave the timer, GPS status and counters visible.
