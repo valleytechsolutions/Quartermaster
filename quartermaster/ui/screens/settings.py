@@ -86,6 +86,10 @@ class Settings(Screen, ListMixin):
             return "%d of 3 set" % len(accounts.ready(app.accounts()))
         if key == "about":
             return ""
+        if key == "my_sounds":
+            from quartermaster.alerts import tones
+            count = len(tones.my_tones())
+            return plural(count, "sound") if count else "None"
         if key == "home_wifi":
             service = app.home_wifi()
             service.refresh()
@@ -175,6 +179,9 @@ class Settings(Screen, ListMixin):
         elif name == "home_wifi":
             from quartermaster.ui.screens.homewifi import HomeWifi
             app.push(HomeWifi())
+        elif name == "my_sounds":
+            from quartermaster.ui.screens.sounds import MySounds
+            app.push(MySounds())
         elif name == "about":
             app.push(About())
         elif name == "deep_scan_adapter" and not self.locked(app, name):

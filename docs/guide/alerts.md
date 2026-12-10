@@ -89,6 +89,18 @@ There are 22 tones to choose from, and **Silent**:
 - **Settings > Tone volume** sets the volume in Drive Alerts and Recon, whatever the speaker volume of the CardputerZero is. Choose Loud (the most the speaker gives), Kinda loud (70 %), Medium (45 %, the default), Quiet (20 %) or Silent. Each step sounds that share as loud as Loud. Silent shows alerts on the screen with no tone.
 - If no speaker is found, a note says "No speaker found: alerts show on screen only".
 
+### Using your own alert sounds
+
+1. Open **Settings > My alert sounds**. Select **Add from phone** or use **A** when the list already has sounds. On a Waveshare HAT, **K3** opens the actions menu.
+2. Open the setup address on your phone and enter the PIN shown on the device. Pick a WAV or MP3 in **Alert sounds**, give it a name and select **Add sound**. Keep the setup screen open until the phone confirms the save. The phone converts the first six seconds to mono WAV. Phone imports work on the stock DIY images.
+3. In **Settings > Alert me about**, select a kind and choose the imported sound. Drive Alerts and Recon use that choice and your configured tone volume. You can preview it on the **My alert sounds** screen.
+
+You can also copy WAV files directly into `~/quartermaster/tones/`. Copied MP3 files require an installed `ffmpeg`. The library shows up to 20 names and accepts local files up to 4 MiB each. The phone accepts source files up to 16 MiB. If a WAV and an MP3 have the same name, Quartermaster prefers the WAV.
+
+Deleting a sound from the handheld or phone removes its preferred file. If another file has that name, the selection stays. Deleting the last file restores the default for each kind that used it. If a file is missing because storage is temporarily unavailable, your selection stays saved. Supplying the file again restores playback. The on-screen alert and recording continue when its sound is unavailable.
+
+Custom choices carry forward from the earlier sound-enabled build. Before rolling back to a build that only knows the built-in tones, copy `~/.config/quartermaster/config.json` and `~/quartermaster/tones/`. An older build can discard custom choices when it saves settings. Restore your copies after returning to a sound-enabled build.
+
 ### The banner
 
 An alert shows as a card at the bottom of the screen, above the key hints, for 6 seconds (10 for a body camera). **Settings > Alert position** can put it at the **Top** instead. It never covers the counters, and **OK** still stops the wardrive.

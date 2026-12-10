@@ -267,6 +267,7 @@ class App:
         self.cap = cap if cap is not None else sx1262.Cap(getattr(gps, "rails", None))
         self.country_asked = False
         self.player = tones.Player(cardputer=profile == "cardputer")
+        tones.use_folder(root / tones.SOUNDS)
         self.wardrive_factory = wardrive or (
             lambda c, g, **extra: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap, player=self.player,
                                           display_profile=profile, **extra))
@@ -562,6 +563,12 @@ class App:
         self.change("drive_alert_mute", [])
         self.toast("Alert types and tones restored")
 
+    def reset_removed_sound(self, tone):
+        chosen = self.cfg.get("drive_alert_sounds", {})
+        if tone in chosen.values() and tones.my_path(tone) is None:
+            self.change("drive_alert_sounds", {kind: drive_watch.DEFAULT_TONES.get(kind, "blip") if sound == tone
+                                               else sound for kind, sound in chosen.items()})
+
     def preview(self, tone):
         """Play a tone as it would sound in an alert, at once."""
         if tone == "silent":
@@ -831,7 +838,10 @@ class App:
             return outcome
         return self.setup_class(self.logs_dir, self.cfg, self.accounts_path, on_keys=changed, on_ignore=ignored,
                                 on_upload=lambda: self.call_soon(self.upload_now), tester=tested,
-                                marks=self.uploader.marks, diy=bool(self.square))
+                                marks=self.uploader.marks, diy=bool(self.square), sounds_dir=self.root / tones.SOUNDS,
+                                on_remove_sound=lambda name: self.call_soon(lambda: self.reset_removed_sound(tones.MY + name)),
+                                on_sound=lambda name: self.call_soon(
+                                    lambda: self.toast("Sound %s saved from the setup page" % name, GREEN)))
 
     def stick_tool(self):
         """What starts the tools that open the RTL-SDR stick outside a wardrive, one at a time."""

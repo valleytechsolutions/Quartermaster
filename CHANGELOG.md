@@ -2,6 +2,8 @@
 
 ## 1.5.2
 
+- **My alert sounds.** Import a WAV or MP3 through phone setup, preview it on the handheld and choose it for a category in Drive Alerts and Recon. Existing custom sound assignments carry forward. Both Waveshare displays have a dedicated sound list.
+
 - Stats and uploads recognize newly saved account settings even when the filesystem gives both saves the same modification time.
 
 - After Bluetooth discovery restarts, Wardrive and Recon read a fresh controller snapshot before reporting observations. Cached results from inactive discovery no longer count during the retry delay.

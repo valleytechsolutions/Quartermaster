@@ -89,6 +89,7 @@ See [Drive Alerts and Recon](alerts.md).
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
 | Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 21). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| My alert sounds | Open | Import, preview or remove up to 20 of your own sounds. Copy WAV files to `~/quartermaster/tones/`, or use the paired phone setup for WAV or MP3. Copied MP3 files require `ffmpeg`. [Custom sound instructions](alerts.md#using-your-own-alert-sounds). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
 | Alert pacing | **Immediate**, Calm | Immediate requests the assigned tone for each newly eligible device without startup silence or category cooldowns. Distinct Recon alerts also keep separate audio requests. Calm keeps the previous quieter timing and rate limits. |
 | Tone volume | Loud, Kinda loud, **Medium**, Quiet, Silent | How loud alert tones play, in wardrive alerts and in Recon, whatever the speaker volume is: Loud is the most the speaker gives, Kinda loud 70 %, Medium 45 %, Quiet 20 % and Silent none. |
