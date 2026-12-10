@@ -128,11 +128,11 @@ def test_recon_alert_sounds_follow_the_saved_choices_from_the_home_screen(tmp_pa
         app.change("recon_sound", False)
         observe(7, "ring")
         assert len(app.recon.alerts) == 8
-        assert player.play.call_args_list == [call("caw", "low", kind="recon-flock"),
-                                             call("siren", "low", kind="recon-axon"),
-                                             call("blip", "low", kind="recon-ring"),
-                                             call("chirp", "low", kind="recon-flock"),
-                                             call("oolala", "low", kind="recon-adult")]
+        assert player.play.call_args_list == [call("caw", "low", kind="recon-flock", distinct=True),
+                                             call("siren", "low", kind="recon-axon", distinct=True),
+                                             call("blip", "low", kind="recon-ring", distinct=True),
+                                             call("chirp", "low", kind="recon-flock", distinct=True),
+                                             call("oolala", "low", kind="recon-adult", distinct=True)]
     finally:
         app.stop_recon()
 

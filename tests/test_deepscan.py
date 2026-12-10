@@ -593,7 +593,7 @@ class Player:
     def __init__(self):
         self.calls = []
 
-    def play(self, tone, volume="high", kind=None, priority=50, preview=False):
+    def play(self, tone, volume="high", kind=None, priority=50, preview=False, *, distinct=False, event=None):
         self.calls.append(tone)
         return True
 

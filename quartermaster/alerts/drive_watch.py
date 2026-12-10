@@ -317,6 +317,7 @@ class DriveWatch:
         self._incidents = {}
         self._tones, self._tone_at = deque(), {}
         self._deferred_tones = {}
+        self._tone_serial = 0
         self._kind_tones, self._kind_alert_at, self._backoff, self._streak = {}, {}, {}, {}
         self._banner, self._waiting = None, []
         self._card_at = {}
@@ -348,6 +349,7 @@ class DriveWatch:
         self.settings = {
             "types": frozenset(types), "hot": frozenset(hot), "burst": "hacker" in types, "watch": watch,
             "tones": cfg.get("drive_alert_tones", True), "volume": cfg.get("drive_alert_volume", "medium"),
+            "calm": cfg.get("drive_alert_pacing", "immediate") == "calm",
             "min": recon.CONFIDENCE_BY_KEY.get(cfg.get("drive_alert_min", "medium"), recon.MEDIUM),
             "again": cfg.get("drive_alert_again", 900), "floor": cfg.get("drive_alert_floor", -100),
             "sounds": {kind: tone_for(cfg, kind) for kind in TYPES}, "mute": frozenset(cfg.get("drive_alert_mute", ())),
@@ -358,7 +360,16 @@ class DriveWatch:
             settings = self.settings
             changed = {kind for kind in TYPES if kind not in settings["types"] or not settings["tones"] or
                        settings["volume"] == "off" or settings["volume"] != previous["volume"] or kind in settings["mute"] or
-                       settings["sounds"][kind] != previous["sounds"][kind]}
+                       settings["sounds"][kind] != previous["sounds"][kind] or settings["calm"] != previous["calm"]}
+            # Filters take effect even for audio already queued, including a request whose alert has rolled out of
+            # the on-screen history. My alerts intentionally override the general ignore list, but never silence.
+            if settings["skip"] != previous["skip"]:
+                changed.update(TYPES)
+            if any(settings[key] != previous[key] for key in ("ignore", "min", "floor")):
+                changed.update(kind for kind in TYPES if kind != "mine")
+            before = previous["watch"]
+            if (watch.macs, watch.names) != (before.macs, before.names):
+                changed.add("mine")
             with self._lock:
                 for kind in changed:
                     self._deferred_tones.pop(kind, None)
@@ -784,13 +795,14 @@ class DriveWatch:
             if category not in FIRST_HIT and source != "dragon" and \
                     (device["hits"] < 2 or now - device["run"] < RUN_SPACING):
                 return False
-            if category not in FIRST:
-                if self._muted.get(category, -FLOOD_QUIET) > now - FLOOD_QUIET:
-                    return False
-                if not device["notified"] and self._flooded(category, now):
-                    return False
-            elif not device["notified"]:
-                self._first_flood(category, now)
+            if s["calm"]:
+                if category not in FIRST:
+                    if self._muted.get(category, -FLOOD_QUIET) > now - FLOOD_QUIET:
+                        return False
+                    if not device["notified"] and self._flooded(category, now):
+                        return False
+                elif not device["notified"]:
+                    self._first_flood(category, now)
         elif "mine" not in s["types"]:
             return False
         if device["notified"]:
@@ -862,8 +874,8 @@ class DriveWatch:
             if held is not None and held[1] is shown:
                 self._deferred_tones.pop(category, None)
             cancel = getattr(self.player, "cancel", None)
-            if cancel is not None:
-                cancel({category})
+            if cancel is not None and (shown.get("tone_id") is not None or self.settings["calm"]):
+                cancel({category}, event=shown.get("tone_id"))
         return known
 
     def hide(self):
@@ -961,7 +973,7 @@ class DriveWatch:
         if current is not None and current["category"] == shown["category"]:
             return self._fold(current, shown, now)
         category = shown["category"]
-        if now - self._card_at.get(category, -1e9) < CARD_REST.get(category, 0.0) and not any(
+        if self.settings["calm"] and now - self._card_at.get(category, -1e9) < CARD_REST.get(category, 0.0) and not any(
                 waiting["category"] == category for waiting in self._waiting):
             return
         self._card_at[category] = now
@@ -1028,7 +1040,7 @@ class DriveWatch:
         if category not in s["types"] or not s["tones"] or s["volume"] == "off" or category in s["mute"] or \
                 tone == "silent" or tone not in tones.TONES:
             return False
-        if category not in FIRST and self._muted.get(category, -FLOOD_QUIET) > now - FLOOD_QUIET:
+        if s["calm"] and category not in FIRST and self._muted.get(category, -FLOOD_QUIET) > now - FLOOD_QUIET:
             return False
         if shown is not None:
             address, name = shown.get("address", ""), shown.get("name", "")
@@ -1036,6 +1048,16 @@ class DriveWatch:
                 return False
             if category != "mine" and (address in s["ignore"][0] or name and name in s["ignore"][1]):
                 return False
+        priority = TONE_PRIORITY.get(category, min(PRIORITY.get(category, 50), 90))
+        if not s["calm"]:
+            self._tone_serial += 1
+            event = (id(self), self._tone_serial)
+            if shown is not None:
+                shown["tone_id"] = event
+            accepted = self.player.play(tone, s["volume"], kind=category, priority=priority, distinct=True, event=event)
+            if not accepted:
+                self.no_speaker = self.no_speaker or not self.player.available()
+            return accepted
         if self.started is not None and now - self.started < START_SILENCE:
             return False
         if waiting_until is None:
@@ -1064,7 +1086,6 @@ class DriveWatch:
                         now + TONE_WAIT_SECONDS
                     self._deferred_tones[category] = (until, shown)
                 return False
-        priority = TONE_PRIORITY.get(category, min(PRIORITY.get(category, 50), 90))
         if not self.player.play(tone, s["volume"], kind=category, priority=priority):
             self.no_speaker = self.no_speaker or not self.player.available()
             return False

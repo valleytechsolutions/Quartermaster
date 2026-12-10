@@ -13,6 +13,24 @@ These matter more than anything else:
 
 **Rows per device** does not change how many networks you find. **Full track** only adds more rows for the same networks.
 
+## Continuous scanning and alerts
+
+During a wardrive, Wi-Fi adapters run repeated sweeps on their own workers while Bluetooth discovery runs on a separate worker. With **Pause between sweeps > None**, Quartermaster adds no optional rest between Wi-Fi sweeps. An alert's sound plays on another worker, so waiting for the speaker does not stop either scan.
+
+A radio visits channels in turn; continuous scanning cannot mean hearing every channel at the same instant. Sweep duration, operating-system scan limits, a selected battery-saving pause and [Power guard](power.md) still affect when a channel is heard again. **Alert pacing** changes notification timing only. It does not slow the radio loops.
+
+## How Bluetooth is scanned
+
+The normal wardrive and Recon scanner starts a long-lived BlueZ **Bluetooth Low Energy (BLE)** discovery session on one Bluetooth controller. Discovery stays active between reads. **Bluetooth check**, which defaults to **1 s**, is how often wardriving reads the discovered devices and their current information; choosing **0.5 s** reads it more often without starting and stopping discovery each time.
+
+Advertisements can provide a device address, name, signal strength, service identifiers, manufacturer data and service data. The detection rules use that information to recognize supported devices. The wardrive logger uses accepted observations with the GPS fix to place devices in the log. Alerts can work while waiting for the first GPS fix; logging waits for a usable fix. Neither path pairs with or connects to the discovered device.
+
+The active scan requests **LE**, not a Bluetooth Classic inquiry. Existing Classic records supplied by BlueZ can still be parsed, but that is not full active Classic discovery. The normal scanner uses one controller; [fox hunt](alerts.md#fox-hunt) has a separate path that can listen with multiple Bluetooth adapters. Added nodes can also supply their own BLE observations.
+
+Unchanged BlueZ cache entries are not treated as fresh radio sightings. A changed name, manufacturer payload, service payload or other detection evidence is checked even if the signal-strength number stays the same; it does not manufacture a fresh GPS log row or a new point in Recon's following history solely because cached metadata changed. If discovery stops or the controller disappears, Quartermaster retries and reports the scan state. Individual BlueZ calls have explicit timeouts; reconnecting can require several calls.
+
+BlueZ documents the distinction between LE and Classic discovery and the advertisement fields in its [Adapter API](https://bluez.readthedocs.io/en/latest/adapter-api/) and [Device API](https://bluez.readthedocs.io/en/latest/device-api/).
+
 ## How the bands are shared
 
 - **Adapters in the Cardputer** each sweep every band they support. A tri-band adapter covers 2.4, 5 and 6 GHz in one sweep, while the built-in Wi-Fi keeps sweeping 2.4 GHz beside it. Quartermaster gives each adapter a full sweep of its bands.
@@ -34,6 +52,8 @@ A sweep is one pass of an adapter over every channel it has. How long a sweep ta
 An adapter that is connected to a network sweeps about every 8 seconds, because NetworkManager allows a connected adapter no more. That is the built-in Wi-Fi while it is on your home network. Away from the networks it knows, it is not connected and sweeps again as soon as NetworkManager allows.
 
 **Pause between sweeps** adds a rest after each sweep to save battery. [Power guard](power.md) spaces out the sweeps of an adapter only while USB power runs short. To hear each channel more often, add adapters or [nodes](nodes.md).
+
+If NetworkManager explicitly refuses a scan request, or its scan tool is missing, the adapter reports an error and retries. An accepted scan that simply hears nothing is still a valid empty sweep. Check the Hardware screen when an adapter reports a problem; a running wardrive does not mean every attached radio is succeeding.
 
 To see how fast the adapters of your own device sweep, the repository has a tool. Stop the wardrive, then run it on the device, in a copy of the repository:
 

@@ -1,5 +1,9 @@
 # Quartermaster reliability review — December 9, 2026
 
+**Follow-up requested by the owner:** Immediate alert pacing is now the default. The first-minute silence and
+category rate limits described in the initial review below apply only to the optional Calm mode. The
+[follow-up section](#follow-up-immediate-alerts-and-scan-continuity) records this change and the scan fixes.
+
 ## Result and scope
 
 This review fixes reproducible alert-delivery, display and launcher integration problems on top of
@@ -12,7 +16,7 @@ LoRa and USB nodes, SDR ownership, logs, uploads, settings, update handling and 
 injected hardware and services. Those tests do not establish that a physical adapter, speaker or live upload
 account works on a particular device.
 
-## Confirmed problems and changes
+## Initial pass: confirmed problems and changes
 
 | Area | Finding | Resulting behavior |
 | --- | --- | --- |
@@ -27,17 +31,17 @@ account works on a particular device.
 | RaspyJack screen ownership | The two display services could contend for the same HAT and GPIO buttons. | The Quartermaster service conflicts with and orders against `raspyjack.service`. Starting one stops the other before screen ownership changes. Separate RaspyJack device and WebUI services are not stopped. |
 | Package requirements | Debian metadata allowed Python 3.9 although the application supports Python 3.11 and later. | Both package variants now declare Python 3.11 as the minimum. |
 
-The alert kind-to-tone mapping is unchanged. User-selected sounds are preserved on retry. Intentional controls
-also remain: the first minute of a drive is silent, each kind has its own cooldown, hourly and flood limits apply,
-and higher-priority sounds may interrupt lower-priority playback. A visible alert is therefore not always an
-audio request. See [Drive Alerts](guide/alerts.md#when-an-alert-shows-without-a-tone) for the user-facing explanation.
+The alert kind-to-tone mapping is unchanged. User-selected sounds are preserved on retry. The initial pass
+retained startup silence and category rate limits; the owner's subsequent request moved those rules into the
+optional Calm mode. Explicit quiet, mute, evidence thresholds and same-device deduplication remain in both
+modes. See [Drive Alerts](guide/alerts.md#when-an-alert-shows-without-a-tone) for the current user-facing explanation.
 
 The added queues and retries are bounded. There is at most one deferred sound per kind; waiting requests expire;
 the tone worker sleeps when idle; the drive worker uses a timed wake only while a deferred sound exists. The
 launcher connection uses nonblocking packets with no additional thread. Hardware CPU, memory, battery and
 end-to-end speaker latency have not been benchmarked.
 
-## Validation
+## Initial pass validation
 
 The supported environments were reproduced with Python 3.11/Pillow 9.4/numpy 1.24.2 and
 Python 3.13/Pillow 11.1/numpy 2.2.4. Pyserial, PyYAML, pytest and pyflakes were installed. The store's pinned
@@ -129,7 +133,7 @@ display and attached adapters with each result.
 
 | Device or connection | Acceptance check |
 | --- | --- |
-| CardputerZero on stock OS | Install the candidate; open settings, preview each assigned tone and confirm the selected sound on the built-in speaker. Start a drive, pass the intentional first-minute silence, and use controlled test detections to check same-kind cooldown and different-kind delivery. |
+| CardputerZero on stock OS | Install the candidate; open settings, preview each assigned tone and confirm the selected sound on the built-in speaker. In Immediate mode, verify a new eligible detection at startup and two different devices of the same kind in quick succession. Verify repeated packets from one device remain deduplicated. Select Calm separately to check its optional startup silence and cooldowns. |
 | CardputerZero on Gh0st | Repeat speaker checks; leave a foreground drive running beyond the configured automatic screen timeout and confirm logs, GPS and alerts continue. Stop the drive and confirm normal idle timeout resumes. Lock/switch/resume and check display and modifiers. Explicit suspension is expected on lock or app switch. |
 | Waveshare 1.44-inch ST7735, 128×128 | Check rotation, all GPIO keys, top/bottom alert placement, long text and counters. Confirm sound through the Pi's actual audio output; the HAT itself has no speaker. |
 | Waveshare 1.3-inch ST7789, 240×240 | Repeat layout/input/audio checks, including alert text wrapping and a prolonged scan. |
@@ -142,3 +146,48 @@ Keep this as a draft until those device checks and the normal CI gates are revie
 retain version 1.5.1 for build validation; release work should assign the next version consistently, create the
 appropriate Cardputer/Pi releases, and update the store through the existing publication workflow. No release
 tag, merge, store submission or hardware installation was performed as part of this review.
+
+## Follow-up: immediate alerts and scan continuity
+
+The owner asked why cooldowns exist and requested immediate sounds for newly detected eligible devices. The
+old first-minute silence and longer category limits were introduced under the 1.2.2 changelog's calmer-alert
+policy. They reduce repetitive notifications; they are separate from scan scheduling and power protection.
+
+**Alert pacing now defaults to Immediate**, including for existing configuration files with no pacing key.
+Calm retains the previous rules as an explicit option. Immediate removes startup silence, category/global
+tone gaps, hourly limits and automatic category flood muting. The assigned sound and volume are retained for
+each distinct alert; a category name alone no longer coalesces different new devices. Recon also uses distinct
+audio requests in Immediate mode while retaining its own per-device eligibility rules.
+
+One speaker still plays one sound at a time. Immediate requests have a fixed thirty-second freshness window
+and at most 64 waiting entries; ordinary Calm requests keep their ten-second audio deadline. Higher-priority
+audio can interrupt a lower-priority immediate request, which is retained while fresh. A burst exceeding the
+speaker's capacity can still expire or displace queued audio. Repeated sightings of one device, merged
+Wi-Fi/Bluetooth identities, selected evidence/RSSI thresholds and explicit quiet/mute/silence continue to apply.
+Changing exclusion lists cancels affected queued Drive Alerts so stale requests cannot bypass the new choices.
+
+The Wi-Fi audit confirmed repeated sweeps with `wifi_pause=0.0` by default and one worker per adapter. Alert
+playback does not block those workers. NetworkManager/driver timing, a user-selected pause and Power guard are
+preserved. Rejected `nmcli` requests and a missing `nmcli` now reach the existing visible error/retry path;
+accepted empty scans remain successful. Kernel event completion and the polling fallback retain their existing
+behavior. Actual per-channel coverage and cadence still require the device's radio/driver measurements.
+
+Bluetooth uses a long-lived BlueZ LE discovery session. The default one-second setting controls how often
+results are read, followed by that wait; it does not repeatedly turn discovery off and on. The normal scanner
+uses one controller and requests LE, while fox hunt has a separate multi-controller path. The prior broad claim
+of active Classic discovery was corrected in the documentation. Existing Classic cache-record parsing remains.
+
+A confirmed BLE bug discarded changed names, advertised UUIDs and manufacturer/service payloads when RSSI
+stayed the same. Both wardrive detection and Recon now reclassify changed evidence while identical cache
+snapshots remain suppressed. Metadata alone does not move the wardrive GPS observation or add Recon signal,
+location or following-history points. CardputerZero/DIY BlueZ calls now have explicit four-second RPC timeouts,
+with three seconds for StopDiscovery; a multi-call open or reconnect can take longer. Controller paths are
+matched with a boundary so `hci1` cannot accidentally include `hci10` devices.
+
+Regression coverage includes immediate startup, distinct same-kind alerts, duplicate observations, explicit
+controls, queue bounds/expiry, interruption/retry, device-specific cancellation, all three display profiles,
+Recon sound shutdown, same-RSSI evidence and GPS-history preservation, BlueZ timeouts/reconnects, and Wi-Fi
+request refusal/recovery. The three settings reference pictures were regenerated and inspected after adding
+the pacing setting. Follow-up full-suite and package results are recorded on
+[PR #16](https://github.com/valleytechsolutions/Quartermaster/pull/16); the table above preserves the initial
+pass's local test evidence.

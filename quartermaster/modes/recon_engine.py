@@ -23,7 +23,7 @@ from quartermaster.logbook.gnss import gps_epoch
 from quartermaster.logbook.tracker import distance_m
 from quartermaster.modes.engine import DEFAULT_ROOT, MIN_FREE_BYTES
 from quartermaster.radio import deepscan
-from quartermaster.radio.ble import BleScanner
+from quartermaster.radio.ble import BleScanner, observation
 from quartermaster.radio.wifi import ScanUnavailable, WifiFleet
 from quartermaster.system import faults, hardware, ownership
 
@@ -62,11 +62,16 @@ class SignalHistory:
 class AlertSound:
     """Queue Recon sounds on the tone player's thread."""
 
-    def __init__(self, player=None):
+    def __init__(self, player=None, *, immediate=True):
         self.player = player if player is not None else tones.Player()
+        self.immediate = immediate
 
     def play(self, volume="medium", tone="beep", kind="recon"):
-        return self.player.play(tone, volume, kind=kind)
+        return self.player.play(tone, volume, kind=kind, distinct=self.immediate)
+
+    def cancel(self, kinds=None):
+        self.player.cancel(kinds if kinds is not None else
+                           {"recon"} | {"recon-" + category for category in recon.CATEGORIES})
 
 
 class Recon:
@@ -81,7 +86,7 @@ class Recon:
         self.ble = ble
         self.fleet_class = fleet
         self.fleet = None
-        self.sound = sound or AlertSound()
+        self.sound = sound or AlertSound(immediate=cfg.get("drive_alert_pacing", "immediate") != "calm")
         self.clock = clock
         self.lock = threading.Lock()
         self.state = "idle"
@@ -100,6 +105,30 @@ class Recon:
         self._stop = threading.Event()
         self._threads = []
         self._hotplug = False
+
+    def configure(self, cfg):
+        """Apply live choices and discard queued sounds whose settings no longer apply."""
+        with self.lock:
+            previous, self.cfg = self.cfg, dict(cfg)
+            if not isinstance(self.sound, AlertSound):
+                return
+            self.sound.immediate = self.cfg.get("drive_alert_pacing", "immediate") != "calm"
+            defaults = {"recon_sound": True, "drive_alert_volume": "medium", "drive_alert_pacing": "immediate",
+                        "recon_display_min": "low", "recon_alert_min": "medium"}
+            if any(previous.get(key, default) != self.cfg.get(key, default) for key, default in defaults.items()):
+                self.sound.cancel()
+                return
+            changed = set(previous.get("recon_categories", recon.CATEGORIES)) - set(
+                self.cfg.get("recon_categories", recon.CATEGORIES))
+            before, after = set(previous.get("drive_alert_mute", ())), set(self.cfg.get("drive_alert_mute", ()))
+            for category in recon.CATEGORIES:
+                if category in drive_watch.DEFAULT_TONES and (
+                        drive_watch.tone_for(previous, category) != drive_watch.tone_for(self.cfg, category) or
+                        (category in before) != (category in after)):
+                    changed.add(category)
+            if changed:
+                self.sound.cancel({"recon-" + category if category in drive_watch.DEFAULT_TONES else "recon"
+                                   for category in changed})
 
     def enabled(self, category):
         return category in self.cfg.get("recon_categories", recon.CATEGORIES)
@@ -225,6 +254,8 @@ class Recon:
         if self.ble is not None:
             self.ble.close()
         with self.lock:
+            if isinstance(self.sound, AlertSound):
+                self.sound.cancel()
             if self._log is not None:
                 try:
                     self._log.close()
@@ -252,23 +283,25 @@ class Recon:
         for item in seen:
             self._observe("ble", item, partial=True)
 
-    def _observe(self, transport, item, partial=False):
+    def _observe(self, transport, item, partial=False, *, fresh_signal=True):
         """One device that cannot be read must not hide the others heard with it."""
         try:
-            self.observe(transport, item, partial=partial)
+            self.observe(transport, item, partial=partial, fresh_signal=fresh_signal)
         except Exception:
             faults.note("Recon, a %s device" % transport)
 
     def _ble_loop(self):
-        last_rssi = {}
+        last_seen = {}
         while not self._stop.is_set():
             try:
                 seen = self.ble.scan()
                 self.errors.pop("ble", None)
                 for item in seen:
-                    if item["address"] and last_rssi.get(item["address"]) != item["rssi"]:
-                        last_rssi[item["address"]] = item["rssi"]
-                        self._observe("ble", item)
+                    current = observation(item)
+                    previous = last_seen.get(item["address"])
+                    if item["address"] and previous != current:
+                        last_seen[item["address"]] = current
+                        self._observe("ble", item, fresh_signal=previous is None or previous[0] != current[0])
             except ScanUnavailable as exc:
                 self.errors["ble"] = str(exc)
                 self._stop.wait(5)
@@ -278,8 +311,8 @@ class Recon:
                 self.errors["ble"] = "Bluetooth scan failed. Trying again."
                 self._stop.wait(5)
                 continue
-            if len(last_rssi) > 20000:
-                last_rssi.clear()
+            if len(last_seen) > 20000:
+                last_seen.clear()
             self._stop.wait(BLE_INTERVAL)
 
     def classify(self, transport, item):
@@ -304,9 +337,10 @@ class Recon:
             self._cache[key] = recon.classify_ble(item["address"], item.get("address_type", 1), ad)
         return self._cache[key]
 
-    def observe(self, transport, item, now=None, partial=False):
+    def observe(self, transport, item, now=None, partial=False, *, fresh_signal=True):
         """partial: the item carries less than a full advertisement (a node's line), so what was found from a
-        fuller one is kept."""
+        fuller one is kept. Changed evidence without a new signal can reclassify a device, but cannot place its
+        cached signal at the receiver's new position or extend its signal history."""
         now = self.clock() if now is None else now
         address = item["bssid"] if transport == "wifi" else item["address"]
         result = self.classify(transport, item)
@@ -316,7 +350,7 @@ class Recon:
             result = known["result"]
         category = result.get("category")
         shown = bool(category) and self.enabled(category) and result["confidence"] >= self.display_min()
-        gps = self.gps.snapshot()
+        gps = self.gps.snapshot() if fresh_signal else {}
         rssi = item.get("rssi")
         key = (transport, address)
         record = alert = None
@@ -339,7 +373,8 @@ class Recon:
             away = now - device.get("last_seen", now)
             device["last_seen"] = now
             device["rssi"] = rssi
-            device["rssi_history"].append((now, rssi))
+            if fresh_signal:
+                device["rssi_history"].append((now, rssi))
             if transport == "wifi":
                 device["name"] = item.get("ssid") or (device.get("name", "") if item.get("frame") else "")
             else:
@@ -400,15 +435,19 @@ class Recon:
                 if result.get("beacon"):
                     record["beacon"] = result["beacon"]
                 self._write(record)
-        if alert and self.cfg.get("recon_sound", True):
-            volume = self.cfg.get("drive_alert_volume", "medium")
-            # Every kind with a tone in Settings > Alert me about sounds that tone here too; a kind without one beeps.
-            if category in drive_watch.DEFAULT_TONES:
-                tone = drive_watch.tone_for(self.cfg, category)
-                if tone != "silent" and category not in self.cfg.get("drive_alert_mute", ()):
-                    self.sound.play(volume, tone, "recon-" + category)
-            else:
-                self.sound.play(volume)
+        with self.lock:
+            if alert and not self._stop.is_set() and self.cfg.get("recon_sound", True) and self.enabled(category) and \
+                    result["confidence"] >= self.display_min() and (result["confidence"] >= self.alert_min() or follow):
+                if isinstance(self.sound, AlertSound):
+                    self.sound.immediate = self.cfg.get("drive_alert_pacing", "immediate") != "calm"
+                volume = self.cfg.get("drive_alert_volume", "medium")
+                # Every kind with a tone in Settings > Alert me about sounds that tone here too; a kind without one beeps.
+                if category in drive_watch.DEFAULT_TONES:
+                    tone = drive_watch.tone_for(self.cfg, category)
+                    if tone != "silent" and category not in self.cfg.get("drive_alert_mute", ()):
+                        self.sound.play(volume, tone, "recon-" + category)
+                else:
+                    self.sound.play(volume)
         return device
 
     @staticmethod

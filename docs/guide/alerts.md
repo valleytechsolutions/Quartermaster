@@ -111,16 +111,27 @@ After **N**, the device's address is kept in **Settings > No alerts for** (up to
 
 - A device alerts once while it is around. Flock and other fixed cameras alert once per drive. Moving devices, such as body cameras, may alert again after they have been gone for 15 minutes (**Settings > Alert again (moving devices)**).
 - Weak hints are saved but do not alert (**Settings > Alert from**). Weak signals below **Settings > Only when signal is above** are saved but do not alert.
-- No tones in the first minute of a wardrive. Those alerts still show.
+
+**Settings > Alert pacing** starts on **Immediate**, including when an existing configuration has no pacing setting. Each newly eligible device requests its assigned tone straight away. There is no first-minute silence, category cooldown, shared eight-second gap, hourly tone cap or automatic category flood mute in this mode. A second distinct device of the same kind can sound even if the first was just heard. Repeated packets and joined Wi-Fi/Bluetooth observations of the same device remain one alert.
+
+The speaker plays one sound at a time. If several alerts arrive together, they queue by priority, and a more urgent sound may interrupt and defer a lower-priority one. Immediate requests expire after thirty seconds, and the queue is bounded, so a large burst cannot create an endless backlog. Quiet, mute, disabling alerts and stopping the drive cancel pending sounds.
+
+Recon also uses separate audio requests for newly eligible devices in Immediate mode, while keeping its own per-device alert rules. Ending Recon cancels its pending sounds.
+
+Choose **Calm** for the former noise-reduction policy:
+
+- No tones in the first minute of a wardrive. Those alerts still show and are not sounded later.
 - A Flock tone plays at most once a minute, a My alert every 30 seconds, Meta glasses every 2 minutes, body cameras and other kinds every 5 minutes. In a busy town a kind sounds less often.
-- Different kinds normally sound at least 8 seconds apart. An eligible kind arriving inside that gap waits for its turn, for at most 30 seconds; another alert of the same kind replaces the waiting details without extending that deadline. Body cameras and My alerts keep their urgent priority. Quiet, a mute, disabling alerts or ending the drive cancels waiting sounds.
+- Different kinds normally sound at least 8 seconds apart, with at most 30 nonurgent tones an hour. Body cameras and My alerts each have an urgent allowance of 6 an hour. An eligible kind arriving inside the shared gap waits for at most 30 seconds; repeated sightings do not extend that deadline.
 - A flood of new devices of one kind mutes that kind for 5 minutes. Flock cameras, body cameras, Meta glasses and My alerts are never muted.
+
+These Calm limits reduce repeated notifications. They do not control the Wi-Fi or Bluetooth scan rate. See [Getting the most networks](more-networks.md).
 
 ### When an alert shows without a tone
 
-First check **Alert tones**, **Tone volume**, the kind's **Silent** choice or mute, and **Quiet 10 min**. The first-minute silence and the limits above also apply: a banner does not always request audio. Alerts intentionally silenced by those rules are not replayed when the quiet period ends.
+First check **Alert tones**, **Tone volume**, the kind's **Silent** choice or mute, and **Quiet 10 min**. In **Calm** mode, the first-minute silence and the timing limits above also apply. Alerts intentionally silenced by those rules are not replayed when the quiet period ends.
 
-When audio was requested but the speaker was temporarily busy, Quartermaster retries the same designated tone while the request is less than 10 seconds old. An early PipeWire failure falls back to ALSA. A player stuck for 10 seconds is stopped so it cannot hold up later alerts. Old requests expire instead of playing a backlog long after you passed the device.
+When audio was requested but the speaker was temporarily busy, Quartermaster retries the same designated tone while the request is still fresh: up to 30 seconds in Immediate mode or 10 seconds in Calm mode. An early PipeWire failure falls back to ALSA. A player stuck for 10 seconds is stopped so it cannot hold up later alerts. Old requests expire instead of playing a backlog long after you passed the device.
 
 On Gh0st OS, keep Quartermaster in front while scanning. Active radio work keeps the foreground app awake so automatic screen timeout does not pause the drive. Locking the device or switching apps still follows the launcher's normal pause behavior. A Waveshare HAT has no speaker of its own; a DIY Pi needs a working audio output.
 

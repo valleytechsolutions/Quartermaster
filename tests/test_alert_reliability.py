@@ -168,7 +168,7 @@ def test_worker_notices_a_failed_player_even_when_no_new_alert_arrives(tmp_path,
 
 def two_kinds(tmp_path):
     clock = Clock()
-    watched = watch(tmp_path, clock, drive_alert_sounds={"flock": "owl", "glasses": "wrist"})
+    watched = watch(tmp_path, clock, drive_alert_pacing="calm", drive_alert_sounds={"flock": "owl", "glasses": "wrist"})
     watched.offer_wifi([wifi("B4:1E:52:00:00:01")])
     watched.offer_ble(META_BLE)
     watched.drain()
@@ -192,14 +192,14 @@ def test_drive_worker_dispatches_a_waiting_kind_without_another_scan(tmp_path, m
     heard = threading.Event()
 
     class Speaker(Player):
-        def play(self, tone, volume="high", kind=None, priority=50, preview=False):
+        def play(self, tone, volume="high", kind=None, priority=50, preview=False, *, distinct=False, event=None):
             result = super().play(tone, volume, kind, priority, preview)
             if kind == "glasses":
                 heard.set()
             return result
 
     monkeypatch.setattr(drive_watch, "TONE_SPACING", 0.04)
-    watched = watch(tmp_path, time.monotonic, player=Speaker())
+    watched = watch(tmp_path, time.monotonic, player=Speaker(), drive_alert_pacing="calm")
     watched.threads = True
     watched.start(watched.clock())
     watched.started -= drive_watch.START_SILENCE
@@ -229,7 +229,7 @@ def test_canceling_a_drive_kind_leaves_an_unrelated_preview_alone(tmp_path, monk
                                      {"drive_alert_sounds": {"glasses": "silent"}}])
 def test_deferred_tones_respect_settings_changed_while_waiting(tmp_path, setting):
     watched, clock = two_kinds(tmp_path)
-    watched.configure({"drive_alert_sounds": {"flock": "owl", "glasses": "wrist"}, **setting})
+    watched.configure({"drive_alert_pacing": "calm", "drive_alert_sounds": {"flock": "owl", "glasses": "wrist"}, **setting})
     clock.advance(drive_watch.TONE_SPACING)
     watched.drain()
     assert watched.player.calls == [("owl", "flock")]
@@ -248,12 +248,12 @@ def test_silencing_a_device_cancels_its_waiting_tone(tmp_path):
 @pytest.mark.parametrize("entry", [META_BLE["address"], "Ray-Ban Meta"])
 def test_a_waiting_alert_rechecks_new_device_skip_and_ignore_entries(tmp_path, setting, entry):
     clock = Clock()
-    watched = watch(tmp_path, clock)
+    watched = watch(tmp_path, clock, drive_alert_pacing="calm")
     watched.offer_wifi([wifi("B4:1E:52:00:00:01")])
     watched.offer_ble(dict(META_BLE, name="Ray-Ban Meta"))
     watched.drain()
     assert watched.player.calls == [("caw", "flock")]
-    watched.configure({setting: [entry]})
+    watched.configure({"drive_alert_pacing": "calm", setting: [entry]})
     clock.advance(drive_watch.TONE_SPACING)
     watched.drain()
     assert watched.player.calls == [("caw", "flock")]
@@ -261,7 +261,7 @@ def test_a_waiting_alert_rechecks_new_device_skip_and_ignore_entries(tmp_path, s
 
 def test_a_flood_muted_kind_cannot_sound_a_previously_deferred_tone(tmp_path):
     clock = Clock()
-    watched = watch(tmp_path, clock, drive_alert_types=["flock", "hacker"], drive_alert_min="low")
+    watched = watch(tmp_path, clock, drive_alert_pacing="calm", drive_alert_types=["flock", "hacker"], drive_alert_min="low")
     watched.offer_wifi([wifi("B4:1E:52:00:00:01")])
     for i in range(drive_watch.FLOOD_COUNT + 1):
         watched.offer_ble(dict(FLIPPER_BLE, address="80:E1:26:44:56:%02X" % i, address_type=0))

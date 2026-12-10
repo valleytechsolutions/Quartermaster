@@ -7,7 +7,21 @@ from quartermaster.radio.wifi import ScanUnavailable
 from quartermaster.system import faults
 
 RESTART_SECONDS = 5.0
+CALL_TIMEOUT, STOP_TIMEOUT = 4, 3
 RECONNECTING = "Bluetooth controller timed out. Reconnecting…"
+
+
+def observation(item):
+    """The signal and detection evidence in one BlueZ snapshot, with RSSI first for log freshness.
+
+    BlueZ may learn a name or receive new advertising data without the signal changing. Unchanged cached
+    properties still are not another sighting. Freeze payloads so later mutation cannot hide new evidence.
+    """
+    return (item["rssi"], item.get("address_type", 1), item.get("name") or "",
+            frozenset(str(u).lower() for u in item.get("uuids") or ()),
+            tuple(sorted((int(k), bytes(v)) for k, v in (item.get("manufacturer") or {}).items())),
+            tuple(sorted((str(k).lower(), bytes(v)) for k, v in (item.get("service_data") or {}).items())),
+            bytes(item.get("raw_ad") or b""))
 
 
 def ble_refusal(name, text=""):
@@ -38,14 +52,13 @@ class BleScanner:
         """Connect to BlueZ and start LE discovery. Safe to call again after a refusal."""
         if self.started:
             return self
-        calls = {}
+        calls = {"timeout": CALL_TIMEOUT}
         private = self.recovery is not None
         if private:
             if self.recovery.in_progress():
                 raise ScanUnavailable(RECONNECTING)
             if not self.recovery.begin():
                 raise ScanUnavailable("Bluetooth discovery stopped")
-            calls["timeout"] = 4
         try:
             import dbus
         except ImportError as exc:
@@ -101,8 +114,7 @@ class BleScanner:
         if not self.started:
             self.open()
         try:
-            calls = {"timeout": 4} if self.recovery is not None else {}
-            objects = self.manager.GetManagedObjects(byte_arrays=True, **calls)
+            objects = self.manager.GetManagedObjects(byte_arrays=True, timeout=CALL_TIMEOUT)
         except self.dbus.exceptions.DBusException as exc:
             self._close_discovery()
             raise ScanUnavailable("Bluetooth service stopped") from exc
@@ -121,7 +133,7 @@ class BleScanner:
         seen = []
         for path, interfaces in objects.items():
             device = interfaces.get("org.bluez.Device1")
-            if not device or not str(path).startswith(str(self.adapter_path)) or "RSSI" not in device:
+            if not device or not str(path).startswith(str(self.adapter_path) + "/") or "RSSI" not in device:
                 continue
             try:
                 seen.append(self._record(device))
@@ -167,10 +179,7 @@ class BleScanner:
         self.bus = self.adapter = self.manager = None
         if stop and started and adapter is not None:
             with suppress(Exception):
-                if self.recovery is None:
-                    adapter.StopDiscovery()
-                else:
-                    adapter.StopDiscovery(timeout=3)
+                adapter.StopDiscovery(timeout=STOP_TIMEOUT)
         if self.recovery is not None and bus is not None:
             with suppress(Exception):
                 bus.close()

@@ -520,7 +520,7 @@ class App:
         if key == "lora" and value is not False and self.cap.state == sx1262.OFF:
             self.cap.state = sx1262.CHECKING
             self.cap.start()
-        self.recon.cfg = dict(self.cfg)
+        self.recon.configure(self.cfg)
         self.stale()
 
     def ignore(self, entry):
@@ -1140,7 +1140,7 @@ class App:
     def start_recon(self):
         if self.node_mode_on():
             return
-        self.recon.cfg = dict(self.cfg)
+        self.recon.configure(self.cfg)
         try:
             self.recon.start()
         except RuntimeError as exc:

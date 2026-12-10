@@ -29,6 +29,7 @@ PLAIN_VOLUMES = {"high": 0.7, "kinda": 0.55, "medium": 0.4, "low": 0.2, "off": 0
 # A boosted player that ends this soon after it started could not play: aplay plays from then on.
 EARLY_SECONDS = 2.0
 REPEAT_SECONDS, EXPIRE_SECONDS = 4.0, 10.0
+DISTINCT_EXPIRE_SECONDS, MAX_PENDING = 30.0, 64
 PLAY_TIMEOUT = 10.0      # every tone is under four seconds; a stuck player must release the speaker
 END_TIMEOUT = 0.1
 PREEMPT, PREVIEW = 95, 1000
@@ -305,21 +306,51 @@ def speaker_gain(run=subprocess.run):
 
 
 class ToneQueue:
-    """One waiting request per kind. A kind that played under four seconds ago is not asked again, a request
-    left waiting ten seconds lapses, and the most important waiting kind plays first."""
+    """A bounded priority queue. Ordinary requests coalesce by kind with a four-second repeat guard and expire
+    after ten seconds. Distinct detections keep separate entries for thirty seconds, without that repeat guard."""
 
     def __init__(self):
         self.pending, self.last = {}, {}
+        self.sequence = self.dropped = 0
 
-    def request(self, kind, sound, priority, now, force=False):
-        if not force and now - self.last.get(kind, -REPEAT_SECONDS) < REPEAT_SECONDS:
-            return False
-        held = self.pending.get(kind)
-        self.pending[kind] = (priority, held[1] if held else now, sound)
+    @staticmethod
+    def kind(key):
+        return key[0] if isinstance(key, tuple) else key
+
+    @staticmethod
+    def lifetime(key):
+        return DISTINCT_EXPIRE_SECONDS if isinstance(key, tuple) else EXPIRE_SECONDS
+
+    def _put(self, key, sound, priority, at):
+        if key not in self.pending and len(self.pending) >= MAX_PENDING:
+            oldest = min(self.pending, key=lambda k: (self.pending[k][0], self.pending[k][1]))
+            self.dropped += 1
+            if priority < self.pending[oldest][0]:
+                return False
+            del self.pending[oldest]
+        self.pending[key] = (priority, at, sound)
         return True
 
+    def request(self, kind, sound, priority, now, force=False, distinct=False, event=None):
+        self.best(now)
+        if not distinct and not force and now - self.last.get(kind, -REPEAT_SECONDS) < REPEAT_SECONDS:
+            return False
+        if distinct:
+            self.sequence += 1
+            key = (kind, event if event is not None else self.sequence)
+        else:
+            key = kind
+        held = self.pending.get(key)
+        return self._put(key, sound, priority, held[1] if held else now)
+
+    def restore(self, key, sound, priority, at, now):
+        if key not in self.pending and now - at <= self.lifetime(key):
+            self.best(now)
+            return self._put(key, sound, priority, at)
+        return False
+
     def best(self, now):
-        for kind in [k for k, (_, at, _) in self.pending.items() if now - at > EXPIRE_SECONDS]:
+        for kind in [k for k, (_, at, _) in self.pending.items() if now - at > self.lifetime(k)]:
             del self.pending[kind]
         return max((item[0] for item in self.pending.values()), default=None)
 
@@ -328,7 +359,8 @@ class ToneQueue:
             return None
         kind = max(self.pending, key=lambda k: self.pending[k][0])
         priority, _, sound = self.pending.pop(kind)
-        self.last[kind] = now
+        if not isinstance(kind, tuple):
+            self.last[kind] = now
         return kind, priority, sound
 
 
@@ -363,7 +395,7 @@ class Player:
         """Every try of the last tones failed: aplay is there, but the sound device is missing or busy."""
         return self.failures >= len(RETRY_SECONDS)
 
-    def play(self, tone, volume="high", kind=None, priority=50, preview=False):
+    def play(self, tone, volume="high", kind=None, priority=50, preview=False, *, distinct=False, event=None):
         if tone not in TONES or tone == "silent" or volume == "off" or not self.available():
             return False
         with self._lock:
@@ -372,7 +404,8 @@ class Player:
             if preview:
                 self.queue.pending.pop("preview", None)
             accepted = self.queue.request("preview" if preview else (kind or tone), (tone, volume),
-                                          PREVIEW if preview else priority, self.clock(), force=preview)
+                                          PREVIEW if preview else priority, self.clock(), force=preview,
+                                          distinct=distinct and not preview, event=event)
             if accepted and self._thread is None:
                 self._stopping = False
                 self._thread = threading.Thread(target=self._run, daemon=True, name="tones")
@@ -402,12 +435,16 @@ class Player:
             self.queue.pending.clear()
             self._end_child()
 
-    def cancel(self, kinds):
+    def cancel(self, kinds, *, event=None):
         """Cancel a mode's alerts without stopping an unrelated settings preview."""
+        def matches(key):
+            return self.queue.kind(key) in kinds and (event is None or isinstance(key, tuple) and key[1] == event)
+
         with self._lock:
-            for kind in kinds:
-                self.queue.pending.pop(kind, None)
-            if self._request is not None and self._request[0] in kinds:
+            for key in list(self.queue.pending):
+                if matches(key):
+                    self.queue.pending.pop(key, None)
+            if self._request is not None and matches(self._request[0]):
                 self._generation += 1
                 self._end_child()
 
@@ -453,8 +490,7 @@ class Player:
         request of the same kind or resetting the four-second repeat guard."""
         if request is not None:
             kind, priority, at, sound = request
-            if now - at <= EXPIRE_SECONDS:
-                self.queue.pending.setdefault(kind, (priority, at, sound))
+            self.queue.restore(kind, sound, priority, at, now)
 
     def step(self):
         """Start the next tone when the speaker is free. Returns the kind started, if any."""
@@ -486,7 +522,10 @@ class Player:
             if running:
                 if best < PREEMPT or best <= self._child_priority and best < PREVIEW:
                     return None
+                interrupted = self._request
                 self._end_child()
+                if best < PREVIEW and interrupted is not None and isinstance(interrupted[0], tuple):
+                    self._retry(interrupted, now)
             at = self.queue.pending[max(self.queue.pending, key=lambda k: self.queue.pending[k][0])][1]
             kind, priority, (tone, volume) = self.queue.take(now)
             request = self._request = (kind, priority, at, (tone, volume))
@@ -523,7 +562,7 @@ class Player:
                 else:
                     self.failed = True
             return None
-        return kind
+        return self.queue.kind(kind)
 
     def route(self):
         """pw-play and its stream volume, read again every GAIN_SECONDS at most, or None to play with aplay.
