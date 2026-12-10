@@ -890,7 +890,7 @@ The line at the bottom of each DIY screen shows its controls too. [Where the Car
 
 ## Settings
 
-A DIY Pi has the same settings, except **LoRa mesh**, **Cap and Grove power** and **Top port TX/RX**, which are for the Cap LoRa-1262 and the Grove port of the CardputerZero. On a Pi, **GPS source** has no **Cap / Grove** choice, **Alert me about** has no **LoRaWAN networks**, and **Check for updates** asks GitHub for a newer Pi release. [Settings on a Pi](docs/guide/settings.md#on-a-diy-raspberry-pi) shows how the settings screen of a Pi works.
+A DIY Pi has the same settings, except **LoRa mesh**, **Cap and Grove power**, **Top port TX/RX** and **Top port USB**, which are for the Cap LoRa-1262 and the Grove port of the CardputerZero. On a Pi, **GPS source** has no **Cap / Grove** choice, **Alert me about** has no **LoRaWAN networks**, and **Check for updates** asks GitHub for a newer Pi release. [Settings on a Pi](docs/guide/settings.md#on-a-diy-raspberry-pi) shows how the settings screen of a Pi works.
 
 Your nodes, flashing a node and the two node modes are not in Settings. They are on the **Node** tile of the menu. See [Nodes](#nodes).
 
@@ -924,6 +924,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | GPS accuracy needed | Any fix, Fair, Good, Best | Any fix |
 | | Cap and Grove power | When needed, Leave off. CardputerZero only | When needed |
 | | Top port TX/RX | GPS, Stamp C5 node. CardputerZero only | GPS |
+| | Top port USB | Off, On: D+ and D- of the top port are a USB port. CardputerZero only | Off |
 | Uploads | Home Wi-Fi | Join a network with the built-in Wi-Fi so logs can upload | |
 | | Send logs | Automatic, Only when asked | Automatic |
 | Drive alerts | Alerts while wardriving | On, Off | On |

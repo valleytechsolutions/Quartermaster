@@ -3411,4 +3411,26 @@ def test_the_top_port_set_for_a_stamp_c5_takes_the_uart_from_a_cap_or_grove_gps(
 
 def test_the_top_port_setting_is_only_on_the_cardputer(tmp_path):
     keys = [item[0] for item in screens.Settings().items]
+    assert "top_port" in keys and "top_usb" in keys
     assert "top_port" in keys and "top_port" not in [item[0] for item in screens.Settings(diy=True).items]
+    assert "top_usb" not in [item[0] for item in screens.Settings(diy=True).items]
+
+
+def test_top_port_usb_turns_the_pins_into_a_usb_port_with_5v_and_back(tmp_path, monkeypatch):
+    from quartermaster.system import hardware
+    switch, power = tmp_path / "usb", tmp_path / "5v"
+    switch.write_text("0\n")
+    power.write_text("0\n")
+    assert hardware.set_top_usb(True, switch, power)
+    assert switch.read_text() == "255" and power.read_text() == "255"
+    assert hardware.set_top_usb(False, switch, power) and switch.read_text() == "0" and power.read_text() == "255"
+    assert not hardware.set_top_usb(True, tmp_path / "missing", power)
+    asked = []
+    monkeypatch.setattr(hardware, "set_top_usb", lambda on: asked.append(on) or True)
+    app = make_app(tmp_path / "a")
+    assert asked == []                                   # left alone unless it is on
+    app.change("top_usb", True)
+    app.change("top_usb", False)
+    assert asked == [True, False]
+    make_app(tmp_path / "b", top_usb=True)
+    assert asked == [True, False, True]

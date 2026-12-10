@@ -30,6 +30,8 @@ NODE_NATIVE = "303a:1001"
 NODE_BRIDGES = ("10c4:ea60", "1a86:55d4", "1a86:7523", "1a86:55d3")
 NODE_GPIO = "gpio"
 TOP_PORT_POWER = Path("/sys/class/leds/ext_5v_out/brightness")
+# Turns the D+ and D- pins of the top port into the fourth port of the USB hub, for a USB board on the top port.
+TOP_USB = Path("/sys/class/leds/ext_usb_gpio_fun/brightness")
 
 # Driver name -> chipset family, for the adapter line in the UI.
 DRIVER_CHIPSETS = {
@@ -378,6 +380,22 @@ def top_port(dev=Path("/dev"), power=TOP_PORT_POWER):
     if not Path(power).exists():
         return None
     return cardputer_uart(dev)
+
+
+def set_top_usb(on, switch=TOP_USB, power=TOP_PORT_POWER):
+    """Make the D+ and D- pins of the top port a USB port (on) or GPIO pins again (off), with 5 V on the port for a
+    USB board. A device on it then shows up like any other USB device. False where the CardputerZero's switch is
+    missing or cannot be set. A Cap LoRa-1262 sets the pins back to GPIO while it is in use, and back after."""
+    switch, power = Path(switch), Path(power)
+    if not switch.exists():
+        return False
+    try:
+        if on and power.exists() and power.read_text().strip() == "0":
+            power.write_text("255")
+        switch.write_text("255" if on else "0")
+    except OSError:
+        return False
+    return True
 
 
 def gps_candidates(sys_tty=SYS_TTY, dev=Path("/dev"), extra=(), *, cardputer=True):

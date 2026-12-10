@@ -52,7 +52,7 @@ class Settings(Screen, ListMixin):
                 self.items.extend(entries)
                 continue
             for key, label, choices, help_line in entries:
-                if key in ("lora", "gps_power", "top_port"):
+                if key in ("lora", "gps_power", "top_port", "top_usb"):
                     continue
                 if key == "gps_source":
                     choices = [(value, name) for value, name in choices if value != "/dev/ttyS0"]

@@ -257,6 +257,8 @@ class App:
         self.accounts_path = accounts_path
         self.config_path = config_path
         self.nodes = nodes if nodes is not None else NodeManager(cfg, rails=getattr(gps, "rails", None))
+        if cfg.get("top_usb"):
+            hardware.set_top_usb(True)
         self._thread = threading.current_thread()
         self.nodes.on_change = lambda entries: self.on_screen_thread(lambda: self.change("nodes", self.nodes.entries()))
         self.nodes.on_key = lambda key: self.call_soon(lambda: self.change("cluster_key", key))
@@ -503,6 +505,8 @@ class App:
         if key == "gps_source" and value == "/dev/ttyS0" and self.cfg.get("top_port") == "node":
             self.cfg["top_port"] = "gps"
             self.save()
+        if key == "top_usb":
+            hardware.set_top_usb(bool(value))
         if key in ("top_port", "gps_source"):
             self.nodes.set_top_port(self.cfg.get("top_port") == "node")
         if key == "gps_source":

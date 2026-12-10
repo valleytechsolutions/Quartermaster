@@ -88,6 +88,8 @@ SECTIONS = [
          "Switches on 5 V for a GPS on the Cap or the Grove port."),
         ("top_port", "Top port TX/RX", [("gps", "GPS"), ("node", "Stamp C5 node")],
          "Stamp C5 node: a Stamp C5 on 5V, GND, TX and RX of the top port joins My nodes. No Cap or Grove GPS then."),
+        ("top_usb", "Top port USB", [(False, "Off"), (True, "On")],
+         "On: D+ and D- of the top port are a USB port, for a USB board on the top port."),
     ]),
     ("UPLOADS", [
         ("home_wifi", "Home Wi-Fi", None, "Joins a network with the built-in Wi-Fi so logs can upload."),
