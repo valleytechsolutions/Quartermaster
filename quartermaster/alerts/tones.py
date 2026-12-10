@@ -39,6 +39,9 @@ PREVIEW = 1000      # a preview cuts off the tone playing; an alert tone never d
 RETRY_SECONDS = (2.0, 10.0, 60.0)
 # A speaker slider under 10 % keeps part of its cut: PipeWire takes stream volumes up to 10.
 MAX_GAIN, GAIN_SECONDS, GAIN_TIMEOUT = 10.0, 10.0, 2.0
+# The CardputerZero's speaker crackles and skips when a tone comes out above half of its own level, so Loud plays
+# at half of it, by ear on the device: clean, and still the loudest it sounds right.
+SPEAKER_CLEAN = 0.5
 
 
 def _seg(f0, f1, ms, kind="sine", level=1.0, curve="lin"):
@@ -447,9 +450,9 @@ def speaker_gain(run=subprocess.run):
 
     PipeWire scales every stream by the speaker volume, which wpctl shows on a cubic scale: the CardputerZero's
     60 % is 0.216, about a fifth of full, and turned Loud alerts into a whisper in a car. An alert stream asks back
-    what the slider took, so Loud is loud whatever the slider says. The CardputerZero's speaker volume is in software
-    and PipeWire mixes in floating point, so the louder stream comes out at the tone's own level, unclipped. A muted
-    speaker stays muted, and a slider above 100 % keeps its extra."""
+    what the slider took, so Loud is loud whatever the slider says, up to SPEAKER_CLEAN of the tone's own level: louder,
+    the speaker crackles. The CardputerZero's speaker volume is in software and PipeWire mixes in floating point, so
+    the stream is not clipped on its way. A muted speaker stays muted."""
     command, wpctl = shutil.which("pw-play"), shutil.which("wpctl")
     if not command or not wpctl:
         return None
@@ -461,7 +464,7 @@ def speaker_gain(run=subprocess.run):
         return None
     if level is None:
         return None
-    return command, min(MAX_GAIN, max(1.0, 1.0 / max(level, 1e-6)))
+    return command, min(MAX_GAIN, SPEAKER_CLEAN / max(level, 1e-6))
 
 
 class ToneQueue:

@@ -80,8 +80,8 @@ def ask_speaker(monkeypatch, said, *, programs=("pw-play", "wpctl")):
     return SPEAKER_GAIN(run), asked
 
 
-@pytest.mark.parametrize("said,gain", [("Volume: 0.60\n", 1 / 0.216), ("Volume: 0.60 [MUTED]\n", 1 / 0.216),
-                                       ("Volume: 1.00\n", 1.0), ("Volume: 1.30\n", 1.0),
+@pytest.mark.parametrize("said,gain", [("Volume: 0.60\n", 0.5 / 0.216), ("Volume: 0.60 [MUTED]\n", 0.5 / 0.216),
+                                       ("Volume: 1.00\n", 0.5), ("Volume: 1.30\n", 0.5 / 1.3 ** 3),
                                        ("Volume: 0.20\n", tones.MAX_GAIN), ("Volume: 0.00\n", tones.MAX_GAIN)])
 def test_an_alert_asks_back_what_the_speaker_slider_took(monkeypatch, said, gain):
     (command, found), asked = ask_speaker(monkeypatch, said)
