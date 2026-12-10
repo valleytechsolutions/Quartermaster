@@ -1,4 +1,4 @@
-"""Keep Gh0st's foreground app awake while its radios work, through the launcher-owned socket.
+"""Keep Gh0st's foreground app awake while it is busy.
 
 Only the awake message is used. Without hello, Gh0st keeps its normal pause/resume behavior for a stock app.
 The protocol is documented in CardPuterZeroOS/docs/apps.md; its shell accepts awake independently of hello.
@@ -7,9 +7,93 @@ The protocol is documented in CardPuterZeroOS/docs/apps.md; its shell accepts aw
 from contextlib import contextmanager
 import os
 import socket
+import threading
 
 ENV = "GH0ST_SHELL_FD"
 FLAGS = getattr(socket, "MSG_NOSIGNAL", 0) | getattr(socket, "MSG_DONTWAIT", 0)
+SCREENSAVER = "org.freedesktop.ScreenSaver"
+SESSION_RETRY = 5
+
+
+def _session_bus(address):
+    from dbus.bus import BusConnection
+    bus = BusConnection(address)
+    bus.set_exit_on_disconnect(False)
+    return bus
+
+
+def _owner(bus, name):
+    return bus.call_blocking("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                             "GetNameOwner", "s", (name,), timeout=1)
+
+
+class _SessionHold:
+    """Gh0st attributes a child's session-bus hold to the foreground app that launched it."""
+
+    def __init__(self, address):
+        self.address = address
+        self.changed = threading.Condition()
+        self.active = False
+        self.closed = False
+        self.worker = None
+
+    def update(self, active):
+        with self.changed:
+            if self.closed or active == self.active:
+                return
+            self.active = active
+            if self.worker is None:
+                self.worker = threading.Thread(target=self._run, daemon=True, name="gh0st-idle")
+                try:
+                    self.worker.start()
+                except RuntimeError:
+                    self.worker = None
+                    self.active = False
+                    return
+            self.changed.notify()
+
+    def close(self):
+        with self.changed:
+            self.closed = True
+            self.changed.notify()
+
+    def _idle(self):
+        return self.closed or not self.active
+
+    def _run(self):
+        while True:
+            with self.changed:
+                self.changed.wait_for(lambda: self.active or self.closed)
+                if self.closed:
+                    return
+            bus = None
+            try:
+                bus = _session_bus(self.address)
+                owner = _owner(bus, SCREENSAVER)
+                # A desktop ScreenSaver can inhibit idle globally. Gh0st's session daemon
+                # owns both names and assigns its inhibitor to the caller's launcher task.
+                if owner == _owner(bus, "org.gh0st.Clipboard"):
+                    with self.changed:
+                        if self._idle():
+                            continue
+                    bus.call_blocking(owner, "/org/freedesktop/ScreenSaver", SCREENSAVER, "Inhibit",
+                                      "ss", ("Quartermaster", "Active hardware session"), timeout=1)
+                    while True:
+                        with self.changed:
+                            if self.changed.wait_for(self._idle, timeout=30):
+                                break
+                        if _owner(bus, SCREENSAVER) != owner:
+                            break
+                    continue
+            except Exception:
+                # An absent or restarting session daemon must not hold up input or shutdown.
+                pass
+            finally:
+                if bus is not None:
+                    # Gh0st releases this connection's cookies on disconnect, including a late reply.
+                    bus.close()
+            with self.changed:
+                self.changed.wait_for(self._idle, timeout=SESSION_RETRY)
 
 
 def inherited(environ):
@@ -35,12 +119,15 @@ def inherited(environ):
 
 
 class Awake:
-    """One nonblocking packet per state change. A full socket is retried by the next UI step, never by a worker."""
+    """Use the direct shell link when present and Gh0st's scoped session inhibitor for nested launches."""
 
     def __init__(self, environ=None):
         self.environ = os.environ if environ is None else environ
         self.sock = inherited(self.environ)
         self.sent = None
+        address = self.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
+        self.session = (_SessionHold(address) if self.sock is None and address.startswith("unix:") and
+                        os.path.isfile("/usr/bin/gh0st") else None)
         if self.sock is not None:
             try:
                 self.sock.set_inheritable(False)
@@ -53,6 +140,11 @@ class Awake:
 
     def update(self, active):
         active = bool(active)
+        if self.session is not None:
+            if self.sent != active:
+                self.session.update(active)
+                self.sent = active
+            return
         if self.sock is None or self.sent == active:
             return
         try:
@@ -75,6 +167,9 @@ class Awake:
 
     def close(self, preserve=False):
         """Release the hold. Only an in-place update keeps the fd for the next copy of Quartermaster."""
+        if self.session is not None:
+            self.session.close()
+            self.session = None
         sock, self.sock = self.sock, None
         if sock is None:
             return
