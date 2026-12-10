@@ -46,6 +46,7 @@ The pins are GPIO pins until they are switched to USB, so a board on them shows 
 What to know:
 
 - The port is part of the CardputerZero's hub, so a device on it shares the hub's power like the others. A small device, such as a GPS, a node or one adapter, is fine. For more than one big adapter, use a powered hub, as above.
+- While **Top port USB** is **On**, the 5 V of the top port stays on. Without it, Quartermaster switches that 5 V off and on again while GPS **Auto** looks for a Cap or Grove GPS, and a USB board on the top port would lose its device each time.
 - A Cap LoRa-1262 uses the same pins. It still works: while it is in use the pins are GPIO again, and they go back to USB after it stops. A device on the board is away for that time.
 - To check from a terminal, run `lsusb -t`: the board's device is on **Port 004** of the hub.
 - **Top port USB** is only on the CardputerZero. A DIY Pi has USB sockets of its own.

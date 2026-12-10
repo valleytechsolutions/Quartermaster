@@ -403,6 +403,25 @@ def test_rails_power_a_uart_gps_and_are_put_back(tmp_path):
     assert cap.read_text() == "0" and grove.read_text() == "1\n"
 
 
+def test_the_top_5v_stays_on_while_the_top_port_is_a_usb_port(tmp_path):
+    from quartermaster.system import power
+    top, switch = tmp_path / "top", tmp_path / "usb"
+    top.write_text("0\n")
+    switch.write_text("255\n")
+    rails = Rails([top], keep=lambda path: power.top_usb_keeps(path, switch) or True)
+    assert rails.on() and top.read_text() == "1"
+    rails.restore()
+    assert top.read_text() == "1"                        # a USB board on the top port runs on it
+    switch.write_text("0\n")
+    assert not power.top_usb_keeps(power.RAILS[0], switch) and power.top_usb_keeps(power.RAILS[0], top)
+    assert not power.top_usb_keeps(power.RAILS[1], top)
+    plain = Rails([top], keep=lambda path: False)
+    top.write_text("0\n")
+    plain.on()
+    plain.restore()
+    assert top.read_text() == "0"
+
+
 def test_gps_powers_rails_only_for_a_port_that_is_not_usb(tmp_path, monkeypatch):
     rail = tmp_path / "rail"
     rail.write_text("0")
