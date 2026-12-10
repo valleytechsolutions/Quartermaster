@@ -113,7 +113,16 @@ After **N**, the device's address is kept in **Settings > No alerts for** (up to
 - Weak hints are saved but do not alert (**Settings > Alert from**). Weak signals below **Settings > Only when signal is above** are saved but do not alert.
 - No tones in the first minute of a wardrive. Those alerts still show.
 - A Flock tone plays at most once a minute, a My alert every 30 seconds, Meta glasses every 2 minutes, body cameras and other kinds every 5 minutes. In a busy town a kind sounds less often.
+- Different kinds normally sound at least 8 seconds apart. An eligible kind arriving inside that gap waits for its turn, for at most 30 seconds; another alert of the same kind replaces the waiting details without extending that deadline. Body cameras and My alerts keep their urgent priority. Quiet, a mute, disabling alerts or ending the drive cancels waiting sounds.
 - A flood of new devices of one kind mutes that kind for 5 minutes. Flock cameras, body cameras, Meta glasses and My alerts are never muted.
+
+### When an alert shows without a tone
+
+First check **Alert tones**, **Tone volume**, the kind's **Silent** choice or mute, and **Quiet 10 min**. The first-minute silence and the limits above also apply: a banner does not always request audio. Alerts intentionally silenced by those rules are not replayed when the quiet period ends.
+
+When audio was requested but the speaker was temporarily busy, Quartermaster retries the same designated tone while the request is less than 10 seconds old. An early PipeWire failure falls back to ALSA. A player stuck for 10 seconds is stopped so it cannot hold up later alerts. Old requests expire instead of playing a backlog long after you passed the device.
+
+On Gh0st OS, keep Quartermaster in front while scanning. Active radio work keeps the foreground app awake so automatic screen timeout does not pause the drive. Locking the device or switching apps still follows the launcher's normal pause behavior. A Waveshare HAT has no speaker of its own; a DIY Pi needs a working audio output.
 
 ### My alerts
 

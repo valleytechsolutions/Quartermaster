@@ -842,7 +842,10 @@ def test_a_failed_tone_backs_off_and_tries_again(tmp_path, monkeypatch):
     assert player.step() == "axon"
     started[1].code = 0
     clock.advance(5)
-    assert player.play("ping", kind="glasses") and player.step() == "glasses" and player.failures == 0
+    assert player.play("ping", kind="glasses") and player.step() == "flock" and player.failures == 0
+    assert started[2].argv == started[0].argv     # retry the original fresh alert before lower-priority glasses
+    started[2].code = 0
+    assert player.step() == "glasses"
 
     def missing(argv, **kwargs):
         raise OSError("no aplay")

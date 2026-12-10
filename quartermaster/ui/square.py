@@ -764,8 +764,19 @@ class SquareUI:
                 at_top = False
             if message:
                 lines = c.wrap(message.replace(" > ", "\u00a0>\u00a0"), self.size - 10, self.small)[:3]
+                if at_top and isinstance(screen, screens.Wardrive):
+                    # As on the Cardputer, a top Drive Alert starts after the timer
+                    # and counters. The 128px HAT has room for one fitted line there.
+                    y = self.top + 2 + 4 * self.row
+                    limit = max(1, (self.bottom - y - 5) // (self.small.size + 3))
+                    if len(lines) > limit:
+                        lines = lines[:limit - 1] + [c.fit(" ".join(lines[limit - 1:]),
+                                                          self.size - 10, self.small)]
+                else:
+                    y = self.top + 1 if at_top else None
                 h = len(lines) * (self.small.size + 3) + 3
-                y = self.top + 1 if at_top else self.bottom - h
+                if y is None:
+                    y = self.bottom - h
                 c.rect((1, y - 1, self.size - 2, y + h), fill=SURFACE, outline=color, radius=3)
                 for line in lines:
                     c.text((5, y), line, self.small, color)

@@ -136,7 +136,7 @@ sudo systemctl enable "quartermaster@$USER.service"
 sudo reboot
 ```
 
-The Pi now opens Quartermaster on the HAT. To start it by hand instead, leave the service off, restart once, and run `quartermaster` as your normal user. You do not need the Raspyjack software. If both apps are on the same card, stop the other app's display service before you start Quartermaster, so that only one app uses the screen and the buttons.
+The Pi now opens Quartermaster on the HAT. To start it by hand instead, leave the service off, restart once, and run `quartermaster` as your normal user. You do not need the Raspyjack software. If both apps are on the same card, starting the Quartermaster service stops `raspyjack.service` and waits for it to release the screen and buttons. Enable only the app you want at boot. When starting Quartermaster by hand, stop the other app's display service first.
 
 ## Controls
 
@@ -570,7 +570,7 @@ Your login has a link called `quartermaster` in its home folder, so `~/quarterma
 
 **Power problems.** When the power supply is too weak, the Pi reports under-voltage. During a wardrive, the Hardware screen then shows "USB power ran short", with the reason "The Pi reports under-voltage". Use a stronger power supply, and a powered USB hub for the adapters. See [Power and USB hubs](guide/power.md#on-a-diy-raspberry-pi).
 
-**Raspyjack on the same card.** Only one app at a time can use the screen and the buttons. Stop Raspyjack's display service before you start Quartermaster.
+**Raspyjack on the same card.** Only one app at a time can use the screen and the buttons. The Quartermaster service conflicts with `raspyjack.service`, so starting either service stops the other before it opens the HAT. Raspyjack's separate device and WebUI services are not stopped. Enable only one display service at boot. When running `quartermaster` directly from a terminal, first stop Raspyjack's display service yourself.
 
 **Messages that ask you to restart, update or reinstall.** Where a message says to restart the Pi, such as "Restart the Pi once so the new permission applies.", log in and type `sudo reboot`. Where a message says "Update Quartermaster", "Reinstall Quartermaster" or "Radio helper not found. Reinstall the Pi package from GitHub.", follow [On a DIY Raspberry Pi](guide/troubleshooting.md#on-a-diy-raspberry-pi) on the troubleshooting page of the user guide.
 

@@ -111,6 +111,7 @@ def test_pi_installer_contains_both_profiles_and_an_unprivileged_launcher(tmp_pa
     assert "python3-luma.lcd" in meta and "python3-gpiozero" in meta
     depends = subprocess.check_output(["dpkg-deb", "-f", str(deb), "Depends"], text=True).strip().split(", ")
     assert {"firmware-realtek", "firmware-mediatek", "firmware-atheros"} <= set(depends)
+    assert "python3 (>= 3.11)" in depends
     assert "gh0st-wifi" not in meta
     stage = tmp_path / "unpack"
     subprocess.run(["dpkg-deb", "--raw-extract", str(deb), str(stage)], check=True)
@@ -125,6 +126,11 @@ def test_pi_installer_contains_both_profiles_and_an_unprivileged_launcher(tmp_pa
     assert not any(stage.rglob("__pycache__"))
     unit = (stage / "usr/lib/systemd/system/quartermaster@.service").read_text()
     assert "User=%i\n" in unit and "%I" not in unit and "ExecStart=/usr/bin/quartermaster\n" in unit
+    # Conflicts stops the other UI; ordering prevents both from opening the HAT
+    # while that stop is still running. RaspyJack's WebUI is independent.
+    after = next(line.partition("=")[2].split() for line in unit.splitlines() if line.startswith("After="))
+    assert "raspyjack.service" in after and "Conflicts=raspyjack.service\n" in unit
+    assert "raspyjack-device.service" not in unit and "raspyjack-webui.service" not in unit
     doc = stage / "usr/share/doc/quartermaster-pi"
     guide, source = (doc / "diy.md").read_text(encoding="utf-8"), (build_deb.HERE / "docs/diy.md").read_text()
     assert build_deb.LINK.sub("]()", guide) == build_deb.LINK.sub("]()", source)

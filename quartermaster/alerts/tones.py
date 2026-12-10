@@ -29,6 +29,8 @@ PLAIN_VOLUMES = {"high": 0.7, "kinda": 0.55, "medium": 0.4, "low": 0.2, "off": 0
 # A boosted player that ends this soon after it started could not play: aplay plays from then on.
 EARLY_SECONDS = 2.0
 REPEAT_SECONDS, EXPIRE_SECONDS = 4.0, 10.0
+PLAY_TIMEOUT = 10.0      # every tone is under four seconds; a stuck player must release the speaker
+END_TIMEOUT = 0.1
 PREEMPT, PREVIEW = 95, 1000
 RETRY_SECONDS = (2.0, 10.0, 60.0)
 # A speaker slider under 10 % keeps part of its cut: PipeWire takes stream volumes up to 10.
@@ -344,6 +346,8 @@ class Player:
         self.failures, self.retry_at = 0, 0.0
         self._child, self._child_priority, self._child_boosted = None, 0, False
         self._child_at = 0.0
+        self._request = None
+        self._generation = 0
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._thread = None
@@ -363,6 +367,8 @@ class Player:
         if tone not in TONES or tone == "silent" or volume == "off" or not self.available():
             return False
         with self._lock:
+            if self._stopping and self._thread is not None:
+                return False
             if preview:
                 self.queue.pending.pop("preview", None)
             accepted = self.queue.request("preview" if preview else (kind or tone), (tone, volume),
@@ -376,53 +382,102 @@ class Player:
         return accepted
 
     def stop(self):
-        self._stopping = True
+        with self._lock:
+            self._stopping = True
+            self._generation += 1
+            self.queue.pending.clear()
+            self._end_child()
         self._wake.set()
-        thread, self._thread = self._thread, None
+        thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2)
-        self._end_child()
+        with self._lock:
+            if thread is None or not thread.is_alive():
+                self._thread = None
 
     def hush(self):
         """Drop the tones waiting and cut off the one playing."""
         with self._lock:
+            self._generation += 1
             self.queue.pending.clear()
             self._end_child()
 
+    def cancel(self, kinds):
+        """Cancel a mode's alerts without stopping an unrelated settings preview."""
+        with self._lock:
+            for kind in kinds:
+                self.queue.pending.pop(kind, None)
+            if self._request is not None and self._request[0] in kinds:
+                self._generation += 1
+                self._end_child()
+
     def _end_child(self):
         child, self._child = self._child, None
+        self._request = None
         if child is not None and child.poll() is None:
             try:
                 child.terminate()
-            except OSError:
+                wait = getattr(child, "wait", None)
+                if wait is not None:
+                    try:
+                        wait(timeout=END_TIMEOUT)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        wait(timeout=END_TIMEOUT)
+            except (OSError, subprocess.SubprocessError):
                 pass
 
     def _run(self):
-        while not self._stopping:
-            self._wake.wait(0.05 if self.queue.pending else None)
-            self._wake.clear()
-            try:
-                self.step()
-            except Exception:
-                from quartermaster.system import faults
-                faults.note("Alert tone")
+        try:
+            while not self._stopping:
+                with self._lock:
+                    active = self.queue.pending or self._child is not None
+                self._wake.wait(0.05 if active else None)
+                self._wake.clear()
+                try:
+                    self.step()
+                except Exception:
+                    from quartermaster.system import faults
+                    faults.note("Alert tone")
+        finally:
+            with self._lock:
+                if self._thread is threading.current_thread():
+                    self._thread = None
 
     def _backoff(self, now):
         self.retry_at = now + RETRY_SECONDS[min(self.failures, len(RETRY_SECONDS) - 1)]
         self.failures += 1
 
+    def _retry(self, request, now):
+        """A busy speaker did not play this request. Keep its tone and original expiry, without replacing a newer
+        request of the same kind or resetting the four-second repeat guard."""
+        if request is not None:
+            kind, priority, at, sound = request
+            if now - at <= EXPIRE_SECONDS:
+                self.queue.pending.setdefault(kind, (priority, at, sound))
+
     def step(self):
         """Start the next tone when the speaker is free. Returns the kind started, if any."""
         with self._lock:
             now = self.clock()
+            if self._stopping:
+                return None
             child = self._child
-            running = child is not None and child.poll() is None
+            code = child.poll() if child is not None else None
+            running = child is not None and code is None
+            if running and now - self._child_at >= PLAY_TIMEOUT:
+                self._end_child()
+                self._backoff(now)
+                running = False
+                child = None
             if child is not None and not running:
                 self._child = None
-                if child.poll():
+                request, self._request = self._request, None
+                if code:
                     if self._child_boosted and now - self._child_at < EARLY_SECONDS:
-                        self._pipewire = False      # pw-play could not play: aplay plays the next tones
+                        self._pipewire = False      # retry this tone through aplay while it is still fresh
                     self._backoff(now)
+                    self._retry(request, now)
                 else:
                     self.failures = 0
             best = self.queue.best(now)
@@ -432,7 +487,11 @@ class Player:
                 if best < PREEMPT or best <= self._child_priority and best < PREVIEW:
                     return None
                 self._end_child()
+            at = self.queue.pending[max(self.queue.pending, key=lambda k: self.queue.pending[k][0])][1]
             kind, priority, (tone, volume) = self.queue.take(now)
+            request = self._request = (kind, priority, at, (tone, volume))
+            generation = self._generation
+        route = None
         try:
             route = self.route()
             path = self.path(tone, volume, plain=not route)
@@ -440,18 +499,30 @@ class Player:
                 argv = [route[0], "--media-role=Notification", "--volume=%.3f" % route[1], str(path)]
             else:
                 argv = [self.command, "-q", str(path)]
-            child = self.popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            # Synthesis and the speaker query may take time. Quiet, stop or a changed alert setting during either
+            # must cancel this request before it reaches the speaker. Serialize only the short process launch.
+            with self._lock:
+                if self._stopping or generation != self._generation:
+                    return None
+                child = self.popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                self._child, self._child_priority, self._child_boosted = child, priority, bool(route)
+                self._child_at = self.clock()
+                self.played += 1
         except OSError as error:
             with self._lock:
-                if error.errno in (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE):
+                if generation != self._generation:
+                    return None
+                self._request = None
+                if route and error.errno in (errno.ENOENT, errno.ENOEXEC, errno.EACCES):
+                    self._pipewire = False
                     self._backoff(self.clock())
+                    self._retry(request, self.clock())
+                elif error.errno in (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE):
+                    self._backoff(self.clock())
+                    self._retry(request, self.clock())
                 else:
                     self.failed = True
             return None
-        with self._lock:
-            self._child, self._child_priority, self._child_boosted = child, priority, bool(route)
-            self._child_at = self.clock()
-            self.played += 1
         return kind
 
     def route(self):

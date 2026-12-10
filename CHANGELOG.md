@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Alert tones recover from a busy speaker.** A failed audio-player launch or early playback failure retries the same chosen tone while the alert is still fresh. If PipeWire cannot play, that alert falls back to ALSA. A stuck player is stopped after ten seconds so later alerts can use the speaker.
+- **Different alert kinds get their turn.** An otherwise eligible tone that arrives inside the shared eight-second gap waits briefly instead of being lost. One waiting alert per kind is kept, for at most thirty seconds. Quiet, per-kind mute, disabling alerts and stopping the drive cancel pending sounds; the existing first-minute silence and rate limits still apply.
+- **Gh0st OS keeps active radio work awake.** Quartermaster asks the launcher to keep the foreground app awake while it records, scans, flashes or listens, then releases that request when idle or closing. An explicit lock or app switch still follows Gh0st's usual pause behavior.
+- **Keyboard state recovers after a launcher pause.** A dropped Linux input queue is discarded through its next synchronization event, then Shift and Caps Lock are read from the keyboard again. Keys from a damaged queue no longer become app commands or leave a modifier stuck.
+- **Display fixes.** The CardputerZero framebuffer respects its visible page and full row stride, releases resources after a failed close, and skips writes of unchanged frames. On both Waveshare HATs, top-positioned drive alerts leave the timer, GPS status and counters visible.
+- **RaspyJack coexistence.** The DIY Quartermaster service and RaspyJack's display service stop one another before taking the screen and buttons. Enable only one of them at boot. The packages now require Python 3.11 or later, matching the supported app runtime.
+
 ## 1.5.1
 
 - Optimized detection.

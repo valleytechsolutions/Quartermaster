@@ -1,6 +1,9 @@
 [Unit]
 Description=Quartermaster Waveshare handheld for %i
-After=NetworkManager.service bluetooth.service
+After=NetworkManager.service bluetooth.service raspyjack.service
+# Both apps own the same HAT screen and GPIO buttons. Finish stopping the
+# RaspyJack UI before opening them; its separate device/WebUI services may stay.
+Conflicts=raspyjack.service
 
 [Service]
 User=%i
