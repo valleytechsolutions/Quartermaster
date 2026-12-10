@@ -820,7 +820,9 @@ def test_the_tone_queue_plays_one_at_a_time_by_priority(tmp_path, monkeypatch):
     assert player.step() == "flock" and player.step() is None and len(started) == 1
     assert started[0].argv[-1].endswith("chirp-high.wav") and (tmp_path / "chirp-high.wav").exists()
     player.play("siren", kind="axon", priority=99)
-    assert player.step() == "axon" and started[0].ended and len(started) == 2
+    assert player.step() is None and not started[0].ended and len(started) == 1   # a tone is never cut off
+    started[0].code = 0
+    assert player.step() == "axon" and len(started) == 2          # the most important one plays next
     started[1].code = 0
     clock.advance(1)
     assert player.step() == "glasses"

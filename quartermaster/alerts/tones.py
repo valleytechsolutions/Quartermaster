@@ -35,7 +35,7 @@ REPEAT_SECONDS, EXPIRE_SECONDS = 4.0, 10.0
 # Every new device sounds: its tone plays once more after the one playing, up to EACH_MAX waiting per kind
 # (so a flood of fake adverts never rings on for minutes), and waits up to EACH_EXPIRE_SECONDS for its turn.
 EACH_MAX, EACH_EXPIRE_SECONDS = 3, 30.0
-PREEMPT, PREVIEW = 95, 1000
+PREVIEW = 1000      # a preview cuts off the tone playing; an alert tone never does, it plays next
 RETRY_SECONDS = (2.0, 10.0, 60.0)
 # A speaker slider under 10 % keeps part of its cut: PipeWire takes stream volumes up to 10.
 MAX_GAIN, GAIN_SECONDS, GAIN_TIMEOUT = 10.0, 10.0, 2.0
@@ -636,7 +636,7 @@ class Player:
             if best is None or self.failed or now < self.retry_at:
                 return None
             if running:
-                if best < PREEMPT or best <= self._child_priority and best < PREVIEW:
+                if best < PREVIEW:
                     return None
                 self._end_child()
             kind, priority, (tone, volume) = self.queue.take(now)
