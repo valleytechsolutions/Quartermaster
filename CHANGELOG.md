@@ -5,6 +5,7 @@
 - After Bluetooth discovery restarts, Wardrive and Recon read a fresh controller snapshot before reporting observations. Cached results from inactive discovery no longer count during the retry delay.
 
 - Sound previews and alerts recover when space returns to a full tone cache. Restarting playback during shutdown keeps one sound worker.
+- Quiet and sound settings stay responsive when an audio process takes time to exit.
 
 - **Alert tones recover from a busy speaker.** A failed audio-player launch or early playback failure retries the same chosen tone while the alert is still fresh. If PipeWire cannot play, that alert falls back to ALSA. A stuck player is stopped after ten seconds so later alerts can use the speaker.
 - **Immediate Drive Alerts by default.** A newly eligible device requests its assigned sound without the old first-minute silence, shared gap, category cooldown or hourly cap. Distinct devices of the same kind keep separate sounds. Repeated observations of the same device are still one alert, and explicit quiet, mute and device silence still apply. Settings > Alert pacing > Calm keeps the former quieter policy.

@@ -377,6 +377,7 @@ class Player:
         self.played = 0
         self.failures, self.retry_at = 0, 0.0
         self._child, self._child_priority, self._child_boosted = None, 0, False
+        self._retiring = None
         self._child_at = 0.0
         self._request = None
         self._generation = 0
@@ -452,23 +453,39 @@ class Player:
         child, self._child = self._child, None
         self._request = None
         if child is not None and child.poll() is None:
+            self._retiring = child
             try:
                 child.terminate()
-                wait = getattr(child, "wait", None)
-                if wait is not None:
-                    try:
-                        wait(timeout=END_TIMEOUT)
-                    except subprocess.TimeoutExpired:
-                        child.kill()
-                        wait(timeout=END_TIMEOUT)
             except (OSError, subprocess.SubprocessError):
                 pass
+            self._wake.set()
+
+    def _reap_ended(self):
+        """Only the sound worker waits for a player. Finish before starting its replacement."""
+        with self._lock:
+            child = self._retiring
+        if child is None:
+            return True
+        wait = getattr(child, "wait", None)
+        if wait is not None:
+            try:
+                try:
+                    wait(timeout=END_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    wait(timeout=END_TIMEOUT)
+            except (OSError, subprocess.SubprocessError):
+                if child.poll() is None:
+                    return False
+        with self._lock:
+            self._retiring = None
+        return True
 
     def _run(self):
         try:
             while not self._stopping:
                 with self._lock:
-                    active = self.queue.pending or self._child is not None
+                    active = self.queue.pending or self._child is not None or self._retiring is not None
                 self._wake.wait(0.05 if active else None)
                 self._wake.clear()
                 try:
@@ -477,6 +494,7 @@ class Player:
                     from quartermaster.system import faults
                     faults.note("Alert tone")
         finally:
+            self._reap_ended()
             with self._lock:
                 if self._thread is threading.current_thread():
                     self._thread = None
@@ -516,16 +534,22 @@ class Player:
                     self._retry(request, now)
                 else:
                     self.failures = 0
-            best = self.queue.best(now)
-            if best is None or self.failed or now < self.retry_at:
-                return None
             if running:
-                if best < PREEMPT or best <= self._child_priority and best < PREVIEW:
+                best = self.queue.best(now)
+                if self.failed or now < self.retry_at or best is None or best < PREEMPT or \
+                        best <= self._child_priority and best < PREVIEW:
                     return None
                 interrupted = self._request
                 self._end_child()
                 if best < PREVIEW and interrupted is not None and isinstance(interrupted[0], tuple):
                     self._retry(interrupted, now)
+            reap = self._retiring is not None
+        if reap and not self._reap_ended():
+            return None
+        with self._lock:
+            now = self.clock()
+            if self._stopping or self.failed or now < self.retry_at or self.queue.best(now) is None:
+                return None
             at = self.queue.pending[max(self.queue.pending, key=lambda k: self.queue.pending[k][0])][1]
             kind, priority, (tone, volume) = self.queue.take(now)
             request = self._request = (kind, priority, at, (tone, volume))

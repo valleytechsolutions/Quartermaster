@@ -343,3 +343,47 @@ def test_tone_cache_retries_after_space_becomes_available(tmp_path, monkeypatch,
     assert player.step() == "preview"
     assert attempts == ["ping-medium.wav"] * 2 and len(started) == 1
     assert started[0].argv[-1].endswith("ping-medium.wav")
+
+
+def test_quiet_and_new_requests_keep_working_while_a_stubborn_player_exits(tmp_path, monkeypatch):
+    player, _, children = player_rig(tmp_path, monkeypatch)
+    assert player.play("ping", preview=True) and player.step() == "preview"
+    child = children[0]
+    child.terminate = lambda: None
+    reaped = []
+
+    def wait(timeout):
+        # Submitting another preview here proves neither the UI nor the queue lock waits on the sound process.
+        assert threading.current_thread() is not threading.main_thread()
+        assert not player._lock.locked()
+        assert len(children) == 1 and player.play("blip", preview=True)
+        child.code = -15
+        reaped.append(True)
+
+    child.wait = wait
+    player.hush()
+    assert not reaped and player._child is None
+    worker = threading.Thread(target=player.step)
+    worker.start()
+    worker.join(2)
+    assert not worker.is_alive() and reaped and len(children) == 2
+    assert children[-1].argv[-1].endswith("blip-high.wav")
+
+
+def test_a_killed_player_must_exit_before_another_starts(tmp_path, monkeypatch):
+    player, _, children = player_rig(tmp_path, monkeypatch)
+    assert player.play("ping", preview=True) and player.step() == "preview"
+    child = children[0]
+    child.terminate = child.kill = lambda: None
+
+    def wait(timeout):
+        if child.code is None:
+            raise tones.subprocess.TimeoutExpired(child.argv, timeout)
+        return child.code
+
+    child.wait = wait
+    player.hush()
+    assert player.play("blip", preview=True)
+    assert player.step() is None and len(children) == 1
+    child.code = -9
+    assert player.step() == "preview" and len(children) == 2
