@@ -155,7 +155,7 @@ Each match is graded as a **Weak indicator**, **Medium evidence** or **Strong si
 
 For **Axon body cams** and **Flock cameras**, read the evidence in the details screen. A vendor match can come from a related device, such as a Flock battery. A name alone is a weak hint. The alert does not establish the camera model, whether it is recording, or who is nearby.
 
-On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the tone and the mute each kind has in **Alert me about**. A kind with no tone there uses the Recon beep. **Settings > Alert sound** turns Recon audio on or off.
+On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the tone and the mute each kind has in **Alert me about**. A kind with no tone there uses the Recon beep. **Settings > Alert sound** turns Recon audio on or off. Recon makes its tones ready when it starts, so the first alert sounds at once.
 
 Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 
