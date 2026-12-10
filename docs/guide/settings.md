@@ -74,7 +74,7 @@ Nodes are not in Settings. Since version 1.4.10 they have their own menu: press 
 | GPS accuracy needed | **Any fix**, Fair, Good, Best | Rows wait until the fix is at least this good. Fair, Good and Best mean an HDOP of 10, 5 and 2 or lower. (HDOP is a number for how precise the fix is. Lower is better.) |
 | Cap and Grove power | **When needed**, Leave off | Switches on 5 V power for a GPS on the cap or the Grove port. |
 | Top port TX/RX | **GPS**, Stamp C5 node | Stamp C5 node: a Stamp-C5 wired to 5V, GND, TX and RX of the top port joins **My nodes**, and can be the hub of wireless nodes. A Cap or Grove GPS is then not used. See [Nodes](nodes.md#a-stamp-c5-on-the-top-port). |
-| Top port USB | **Off**, On | On: the D+ and D- pins of the top port become a USB port, with 5 V on the port, for a board that gives the top port a USB socket. What you plug into it shows up like any USB device. A Cap LoRa-1262 still works: it takes the pins while it is in use. |
+| Top port USB | **Off**, On | On: the D+ and D- pins of the top port become a USB port, with 5 V on the port, for a board that gives the top port a USB socket. What you plug into it shows up like any USB device. A Cap LoRa-1262 still works: it takes the pins while it is in use. See [A USB port on the top port](power.md#a-usb-port-on-the-top-port). |
 
 ## Uploads
 

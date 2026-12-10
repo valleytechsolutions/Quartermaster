@@ -33,6 +33,23 @@ An **unpowered** hub only shares the Cardputer's own power. The hub itself count
 
 Some powered hubs wrongly tell Linux they have no power of their own. If yours is plugged into its power supply, set **Settings > USB hub power** to **Hub has power**. Then the devices on it are no longer counted against the Cardputer's port.
 
+## A USB port on the top port
+
+The CardputerZero's own USB hub has a fourth port. Its two data pins, **D+** and **D-**, are on the top port, next to **5V** and **GND**. A small board wired to those four pins gives the CardputerZero one more USB socket, without a cable or an extra hub.
+
+The pins are GPIO pins until they are switched to USB, so a board on them shows nothing at first. To use one:
+
+1. Wire the board's **D+**, **D-**, **5V** and **GND** to the same pins of the top port.
+2. Set **Settings > GPS > Top port USB** to **On**. Quartermaster switches the pins to USB and turns on the 5 V of the top port. The switch goes back to GPIO when the CardputerZero restarts, so Quartermaster switches it again each time it starts.
+3. Plug a device into the board's socket. It shows up like a device on any other USB port: a GPS is found by **GPS source: Auto**, a node joins **My nodes**, a Wi-Fi adapter scans, and the Hardware screen (**H**) lists it.
+
+What to know:
+
+- The port is part of the CardputerZero's hub, so a device on it shares the hub's power like the others. A small device, such as a GPS, a node or one adapter, is fine. For more than one big adapter, use a powered hub, as above.
+- A Cap LoRa-1262 uses the same pins. It still works: while it is in use the pins are GPIO again, and they go back to USB after it stops. A device on the board is away for that time.
+- To check from a terminal, run `lsusb -t`: the board's device is on **Port 004** of the hub.
+- **Top port USB** is only on the CardputerZero. A DIY Pi has USB sockets of its own.
+
 ## Signs that power runs short (brownout)
 
 - Adapters drop off and come back, or stop scanning.

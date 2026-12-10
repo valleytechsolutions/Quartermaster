@@ -924,7 +924,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | GPS accuracy needed | Any fix, Fair, Good, Best | Any fix |
 | | Cap and Grove power | When needed, Leave off. CardputerZero only | When needed |
 | | Top port TX/RX | GPS, Stamp C5 node. CardputerZero only | GPS |
-| | Top port USB | Off, On: D+ and D- of the top port are a USB port. CardputerZero only | Off |
+| | Top port USB | Off, On: D+ and D- of the top port are a USB port ([USB board on the top port](docs/guide/power.md#a-usb-port-on-the-top-port)). CardputerZero only | Off |
 | Uploads | Home Wi-Fi | Join a network with the built-in Wi-Fi so logs can upload | |
 | | Send logs | Automatic, Only when asked | Automatic |
 | Drive alerts | Alerts while wardriving | On, Off | On |
