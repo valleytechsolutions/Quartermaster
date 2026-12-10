@@ -416,16 +416,16 @@ class Player:
 
     def stop(self):
         with self._lock:
+            thread = self._thread
             self._stopping = True
             self._generation += 1
             self.queue.pending.clear()
             self._end_child()
         self._wake.set()
-        thread = self._thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout=2)
         with self._lock:
-            if thread is None or not thread.is_alive():
+            if thread is not None and self._thread is thread and not thread.is_alive():
                 self._thread = None
 
     def hush(self):
@@ -559,7 +559,8 @@ class Player:
                     self._pipewire = False
                     self._backoff(self.clock())
                     self._retry(request, self.clock())
-                elif error.errno in (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE):
+                elif error.errno in (errno.EAGAIN, errno.ENOMEM, errno.EMFILE, errno.ENFILE,
+                                     errno.ENOSPC, errno.EDQUOT):
                     self._backoff(self.clock())
                     self._retry(request, self.clock())
                 else:

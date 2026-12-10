@@ -294,3 +294,52 @@ def test_a_deferred_alert_cannot_become_stale_audio(tmp_path):
     clock.advance(drive_watch.TONE_WAIT_SECONDS + 1)
     watched.drain()
     assert watched.player.calls == [("owl", "flock")]
+
+
+def test_stopping_worker_cannot_forget_the_worker_that_started_after_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(tones, "find_player", lambda: "/usr/bin/aplay")
+    player = tones.Player(tmp_path, lambda argv, **kwargs: Child(argv))
+    monkeypatch.setattr(player, "path", lambda *args, **kwargs: tmp_path / "preview.wav")
+    assert player.play("ping", preview=True)
+    first = player._thread
+    join_first = first.join
+    successors = []
+
+    def restart_after_exit(timeout):
+        join_first(timeout)
+        assert not first.is_alive()
+        assert player.play("blip", preview=True)
+        successors.append(player._thread)
+
+    monkeypatch.setattr(first, "join", restart_after_exit)
+    try:
+        player.stop()
+        assert player._thread is successors[0]
+        assert player.play("ping", preview=True) and player._thread is successors[0]
+    finally:
+        player.stop()
+        for thread in successors:
+            thread.join(2)
+            assert not thread.is_alive()
+
+
+@pytest.mark.parametrize("number", [errno.ENOSPC, errno.EDQUOT])
+def test_tone_cache_retries_after_space_becomes_available(tmp_path, monkeypatch, number):
+    player, clock, started = player_rig(tmp_path, monkeypatch)
+    replace = tones.os.replace
+    attempts = []
+
+    def save(source, destination):
+        attempts.append(destination.name)
+        if len(attempts) == 1:
+            raise OSError(number, "tone cache is full")
+        return replace(source, destination)
+
+    monkeypatch.setattr(tones.os, "replace", save)
+    assert player.play("ping", "medium", preview=True) and player.step() is None
+    assert player.available() and not started
+    assert player.step() is None and len(attempts) == 1
+    clock.advance(tones.RETRY_SECONDS[0])
+    assert player.step() == "preview"
+    assert attempts == ["ping-medium.wav"] * 2 and len(started) == 1
+    assert started[0].argv[-1].endswith("ping-medium.wav")

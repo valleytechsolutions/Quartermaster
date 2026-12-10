@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sound previews and alerts recover when space returns to a full tone cache. Restarting playback during shutdown keeps one sound worker.
+
 - **Alert tones recover from a busy speaker.** A failed audio-player launch or early playback failure retries the same chosen tone while the alert is still fresh. If PipeWire cannot play, that alert falls back to ALSA. A stuck player is stopped after ten seconds so later alerts can use the speaker.
 - **Immediate Drive Alerts by default.** A newly eligible device requests its assigned sound without the old first-minute silence, shared gap, category cooldown or hourly cap. Distinct devices of the same kind keep separate sounds. Repeated observations of the same device are still one alert, and explicit quiet, mute and device silence still apply. Settings > Alert pacing > Calm keeps the former quieter policy.
 - **Calm alerts keep their turn.** In Calm mode, an otherwise eligible kind arriving inside the shared eight-second gap waits briefly instead of being lost. One waiting alert per kind is kept for at most thirty seconds. Quiet, per-kind mute, disabling alerts and stopping the drive cancel pending sounds.
