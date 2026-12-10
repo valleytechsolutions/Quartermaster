@@ -188,6 +188,10 @@ Regression coverage includes immediate startup, distinct same-kind alerts, dupli
 controls, queue bounds/expiry, interruption/retry, device-specific cancellation, all three display profiles,
 Recon sound shutdown, same-RSSI evidence and GPS-history preservation, BlueZ timeouts/reconnects, and Wi-Fi
 request refusal/recovery. The three settings reference pictures were regenerated and inspected after adding
-the pacing setting. Follow-up full-suite and package results are recorded on
+the pacing setting. Full-suite validation also exposed a notification-ordering bug: a late speaker failure could
+replace a just-issued Saved or Quiet confirmation. The speaker warning now waits for the active confirmation
+to expire and then appears once; deterministic regression cases cover both actions.
+
+Follow-up full-suite and package results are recorded on
 [PR #16](https://github.com/valleytechsolutions/Quartermaster/pull/16); the table above preserves the initial
 pass's local test evidence.

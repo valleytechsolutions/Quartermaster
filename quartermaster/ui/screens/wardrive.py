@@ -146,7 +146,10 @@ class Wardrive(Screen):
         if notice and guard is not None and guard.said != notice["id"]:
             guard.said = notice["id"]
             app.toast(notice["text"], AMBER, 6)
-        if watch and watch["speaker"] is False and not drive.watch.speaker_said:
+        # A failed tone can arrive between a key press and this frame. Let its confirmation finish before
+        # showing this notice; leave it pending so the speaker failure is still reported afterwards.
+        if watch and watch["speaker"] is False and not drive.watch.speaker_said and \
+                time.monotonic() >= app.toast_until:
             drive.watch.speaker_said = True
             app.toast("No speaker found: alerts show on screen only", AMBER, 5)
 

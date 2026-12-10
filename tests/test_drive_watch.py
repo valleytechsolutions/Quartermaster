@@ -1300,6 +1300,41 @@ def flock_drive(tmp_path, **settings):
     return app
 
 
+@pytest.mark.parametrize("action", ["saved", "quiet"])
+def test_a_late_speaker_warning_waits_for_the_user_confirmation_then_appears_once(tmp_path, action):
+    from tests.test_ui import make_app, press
+
+    Fleet.found = []
+    try:
+        app = make_app(tmp_path)
+        press(app, "W")
+    finally:
+        Fleet.found = None
+    try:
+        watched = app.drive.watch
+        watched.player = Player(ok=False)
+        assert watched.idle() and watched.status()["speaker"]
+        # No tone failed during the first frame. The next observation discovers the unavailable test speaker.
+        watched.offer_wifi([wifi("B4:1E:52:00:00:01", "Flock-1A")])
+        assert watched.idle() and not watched.status()["speaker"] and not watched.speaker_said
+        if action == "quiet":
+            press(app, "Q")
+            expected = "Quiet for 10 min. Alerts are still listed."
+        else:
+            app.toast("Saved")
+            app.compose()
+            expected = "Saved"
+        assert app.toast_text == expected and not watched.speaker_said
+        app.toast_until = time.monotonic() - 1
+        app.compose()
+        assert app.toast_text == "No speaker found: alerts show on screen only" and watched.speaker_said
+        app.toast("Another confirmation")
+        app.compose()
+        assert app.toast_text == "Another confirmation"
+    finally:
+        app.shutdown()
+
+
 def test_del_hides_the_banner_so_the_whole_live_list_shows_and_a_new_alert_still_comes_up(tmp_path, monkeypatch, drawn):
     from tests.test_ui import placed, press
     from quartermaster.ui.keys import Key
