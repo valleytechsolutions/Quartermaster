@@ -248,6 +248,41 @@ def test_a_controller_name_prefix_does_not_include_a_different_controllers_cache
     scanner.close()
 
 
+def test_restarted_discovery_reads_the_new_sessions_snapshot(bluez, monkeypatch):
+    scanner = BleScanner()
+    scanner.open()
+    path = "/org/bluez/hci1/dev_02_00_00_00_00_01"
+    advert = {"Address": "02:00:00:00:00:01", "RSSI": -85}
+    bluez.extra[path] = {"org.bluez.Device1": advert}
+    bus = type(scanner.bus)
+    original = bus.StartDiscovery
+
+    def start(current, **kwargs):
+        original(current, **kwargs)
+        bluez.extra[path] = {"org.bluez.Device1": dict(advert, RSSI=-51)}
+
+    monkeypatch.setattr(bus, "StartDiscovery", start)
+    bluez.discovering = False
+    try:
+        results = {row["address"]: row["rssi"] for row in scanner.scan()}
+        assert results[advert["Address"]] == -51
+    finally:
+        scanner.close()
+
+
+def test_inactive_controller_cache_does_not_create_observations_during_backoff(bluez):
+    scanner = BleScanner()
+    try:
+        scanner.open()
+        bluez.discovering = False
+        scanner.scan()
+        bluez.discovering = False
+        assert scanner.scan() == []
+        assert [name for name, _ in bluez.calls].count("start") == 2
+    finally:
+        scanner.close()
+
+
 def crowded(number):
     return [dict(BASE, address="C0:11:00:00:%02X:%02X" % (i >> 8, i & 255)) for i in range(number)]
 

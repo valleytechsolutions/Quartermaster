@@ -161,12 +161,7 @@ class BleScanner:
             generation, manager, adapter_path = self._generation, self.manager, self.adapter_path
             if not self.started:
                 raise ScanUnavailable("Bluetooth discovery stopped")
-        try:
-            objects = manager.GetManagedObjects(byte_arrays=True, timeout=CALL_TIMEOUT)
-        except self.dbus.exceptions.DBusException as exc:
-            self._close_discovery(generation=generation)
-            raise ScanUnavailable("Bluetooth service stopped") from exc
-        self._check(generation)
+        objects = self._snapshot(manager, generation)
         self._recover_if_stalled(adapter_path, objects, generation)
         if self.recovery is not None and self.recovery.take_quiet_restart():
             self._restarted = time.monotonic()
@@ -174,12 +169,17 @@ class BleScanner:
             return []
         if not self._discovering(objects, adapter_path):
             now = time.monotonic()
-            if self._restarted is None or now - self._restarted >= RESTART_SECONDS:
-                self._restarted = now
-                generation = self._restart(generation)
-                with self._lifecycle:
-                    self._check_locked(generation)
-                    adapter_path = self.adapter_path
+            if self._restarted is not None and now - self._restarted < RESTART_SECONDS:
+                return []
+            self._restarted = now
+            generation = self._restart(generation)
+            with self._lifecycle:
+                self._check_locked(generation)
+                manager, adapter_path = self.manager, self.adapter_path
+            # BlueZ may keep devices from the previous discovery session in its cache.
+            objects = self._snapshot(manager, generation)
+            if not self._discovering(objects, adapter_path):
+                return []
         seen = []
         for path, interfaces in objects.items():
             device = interfaces.get("org.bluez.Device1")
@@ -191,6 +191,15 @@ class BleScanner:
                 faults.note("Reading a Bluetooth device")
         self._check(generation)
         return seen
+
+    def _snapshot(self, manager, generation):
+        try:
+            objects = manager.GetManagedObjects(byte_arrays=True, timeout=CALL_TIMEOUT)
+        except self.dbus.exceptions.DBusException as exc:
+            self._close_discovery(generation=generation)
+            raise ScanUnavailable("Bluetooth service stopped") from exc
+        self._check(generation)
+        return objects
 
     def _restart(self, generation):
         next_generation = self._close_discovery(generation=generation)
