@@ -931,6 +931,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Send logs | Automatic, Only when asked | Automatic |
 | Drive alerts | Alerts while wardriving | On, Off | On |
 | | Alert me about | Each kind of device: alert on or off, tone on or off, and its tone | Flock cameras, Axon body cams, Meta glasses, My alerts |
+| | My alert sounds | Import, preview or remove up to 20 sounds. [Using your own alert sounds](docs/guide/alerts.md#using-your-own-alert-sounds) | Empty |
 | | Alert tones | On, Off | On |
 | | Alert pacing | Immediate, Calm | Immediate |
 | | Tone volume | Loud, Kinda loud (70 %), Medium (45 %), Quiet (20 %), Silent. Applies to Drive Alerts and Recon, whatever the speaker volume is | Medium |
