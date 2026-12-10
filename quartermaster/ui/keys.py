@@ -14,7 +14,9 @@ import select
 import struct
 
 EVENT = struct.Struct("llHHi")
+EV_SYN = 0
 EV_KEY = 1
+SYN_REPORT, SYN_DROPPED = 0, 3
 SHIFTS = (42, 54)
 CAPS_LOCK = 58
 # linux/input.h: EVIOCGKEY and EVIOCGLED for 96 bytes, and LED_CAPSL
@@ -145,6 +147,7 @@ def state(fd, request):
 class EvdevInput:
     def __init__(self, paths=None):
         self.devices = {}
+        self._syncing = set()
         self.symbols = built_in_symbols()
         for path in paths or find_keyboards():
             try:
@@ -184,7 +187,16 @@ class EvdevInput:
                 continue
             for offset in range(0, len(data) - EVENT.size + 1, EVENT.size):
                 _, _, kind, code, value = EVENT.unpack_from(data, offset)
-                if kind != EV_KEY:
+                if kind == EV_SYN:
+                    if code == SYN_DROPPED:
+                        self._syncing.add(fd)
+                    elif code == SYN_REPORT and fd in self._syncing:
+                        self._syncing.remove(fd)
+                        self.look()
+                    continue
+                # An overflow loses key releases too. Gh0st forces one before resume;
+                # discard the damaged packet, then read the keyboard's current state.
+                if fd in self._syncing or kind != EV_KEY:
                     continue
                 key = self.translate(code, value, self.devices[fd])
                 if key is not None:
@@ -199,6 +211,7 @@ class EvdevInput:
                     pass
             except OSError:
                 pass
+        self._syncing.clear()
         self.look()
 
     def translate(self, code, value, built_in=False):
@@ -226,6 +239,7 @@ class EvdevInput:
     def _drop(self, fd):
         """An unplugged keyboard stays readable for ever: without this the app would spin on it."""
         del self.devices[fd]
+        self._syncing.discard(fd)
         try:
             os.close(fd)
         except OSError:

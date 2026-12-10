@@ -145,6 +145,11 @@ flowchart TD
 `__main__` sits above all of them: it parses the arguments, opens the display and input of the device, starts the
 GPS and runs the app.
 
+On Gh0st OS, `system.launcher.Awake` owns the inherited shell socket and sends an `awake` state change while the
+foreground app has active radio work. It uses nonblocking packets and no worker thread. The socket is closed to
+child processes, released on shutdown, and preserved only for Quartermaster's own update exec. It does not opt in
+to cooperative background drawing: explicit lock and app switching still use the launcher's stock pause handling.
+
 `tests/test_architecture.py` holds these rules: every package has its layer, no package imports from above, every
 import names the module it comes from, and every module starts with a docstring that says what it is for. The one
 exception is `system.config`, which reads the catalogs of alert kinds and tones it checks settings against when a

@@ -68,6 +68,7 @@ BANNER_SECONDS, AXON_BANNER_SECONDS = 6.0, 10.0
 BANNER_MIN, BANNER_EXTEND, BANNER_MAX, BANNER_WAITING = 3.0, 3.0, 12.0, 3
 RUN_SECONDS, RUN_SPACING, PASS_SECONDS = 30.0, 0.4, 600.0
 TONE_SPACING, TONES_PER_HOUR, URGENT_PER_HOUR = 8.0, 30, 6
+TONE_WAIT_SECONDS = 30.0
 CARD_REST = {"axon": 300.0}
 START_SILENCE, QUIET_SECONDS = 60.0, 600.0
 BACKOFF_TONES, BACKOFF_WINDOW, BACKOFF_MAX = 5, 600.0, 240.0
@@ -87,7 +88,7 @@ CLASH_KEEP = 120.0
 
 def tone_for(cfg, kind):
     tone = (cfg.get("drive_alert_sounds") or {}).get(kind)
-    return tone if tone in tones.ORDER else DEFAULT_TONES.get(kind, "blip")
+    return tone if tones.known(tone) else DEFAULT_TONES.get(kind, "blip")
 
 
 def same_vendor(one, other):
@@ -315,6 +316,8 @@ class DriveWatch:
         self._cache = {}
         self._incidents = {}
         self._tones, self._tone_at = deque(), {}
+        self._deferred_tones = {}
+        self._tone_serial = 0
         self._kind_tones, self._kind_alert_at, self._backoff, self._streak = {}, {}, {}, {}
         self._banner, self._waiting = None, []
         self._card_at = {}
@@ -327,6 +330,7 @@ class DriveWatch:
         self._log = None
         self._synced = 0.0
         self._lock = threading.Lock()
+        self._log_lock = threading.Lock()
         self._ready = threading.Event()
         self._stop = threading.Event()
         self._busy = False
@@ -334,6 +338,7 @@ class DriveWatch:
         self.configure(cfg)
 
     def configure(self, cfg):
+        previous = getattr(self, "settings", None)
         types = set(cfg.get("drive_alert_types", DEFAULT_TYPES))
         if not cfg.get("drive_alerts", True):
             types = set()
@@ -345,12 +350,33 @@ class DriveWatch:
         self.settings = {
             "types": frozenset(types), "hot": frozenset(hot), "burst": "hacker" in types, "watch": watch,
             "tones": cfg.get("drive_alert_tones", True), "volume": cfg.get("drive_alert_volume", "medium"),
+            "calm": cfg.get("drive_alert_pacing", "immediate") == "calm",
             "min": recon.CONFIDENCE_BY_KEY.get(cfg.get("drive_alert_min", "medium"), recon.MEDIUM),
             "again": cfg.get("drive_alert_again", 900), "floor": cfg.get("drive_alert_floor", -100),
             "sounds": {kind: tone_for(cfg, kind) for kind in TYPES}, "mute": frozenset(cfg.get("drive_alert_mute", ())),
             "skip": (frozenset(e.upper().replace("-", ":") for e in skip if is_mac(e)),
                      frozenset(e.lower() for e in skip if not is_mac(e))),
             "ignore": ignoring(cfg.get("ignore", ()))}
+        if previous is not None:
+            settings = self.settings
+            changed = {kind for kind in TYPES if kind not in settings["types"] or not settings["tones"] or
+                       settings["volume"] == "off" or settings["volume"] != previous["volume"] or kind in settings["mute"] or
+                       settings["sounds"][kind] != previous["sounds"][kind] or settings["calm"] != previous["calm"]}
+            # Filters take effect even for audio already queued, including a request whose alert has rolled out of
+            # the on-screen history. My alerts intentionally override the general ignore list, but never silence.
+            if settings["skip"] != previous["skip"]:
+                changed.update(TYPES)
+            if any(settings[key] != previous[key] for key in ("ignore", "min", "floor")):
+                changed.update(kind for kind in TYPES if kind != "mine")
+            before = previous["watch"]
+            if (watch.macs, watch.names) != (before.macs, before.names):
+                changed.add("mine")
+            with self._lock:
+                for kind in changed:
+                    self._deferred_tones.pop(kind, None)
+                cancel = getattr(self.player, "cancel", None)
+                if cancel is not None:
+                    cancel(changed)
 
     def start(self, epoch):
         stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime(self.utc(epoch)))
@@ -376,6 +402,11 @@ class DriveWatch:
     def stop(self):
         self._stop.set()
         self._ready.set()
+        with self._lock:
+            self._deferred_tones.clear()
+            cancel = getattr(self.player, "cancel", None)
+            if cancel is not None:
+                cancel(TYPES)
         thread, self._thread = self._thread, None
         if thread is not None:
             thread.join(timeout=5)
@@ -383,7 +414,7 @@ class DriveWatch:
                 self._thread = thread
         if self._thread is None:
             self.drain()
-        with self._lock:
+        with self._log_lock:
             if self._log is not None:
                 try:
                     self._log.close()
@@ -397,7 +428,7 @@ class DriveWatch:
         except (AttributeError, OSError):
             pass
         while not self._stop.is_set():
-            self._ready.wait()
+            self._ready.wait(0.25 if self._deferred_tones else None)
             self._ready.clear()
             self.drain()
 
@@ -407,6 +438,7 @@ class DriveWatch:
             try:
                 item = self.urgent.popleft() if self.urgent else self.rest.popleft()
             except IndexError:
+                self._drain_tones()
                 return
             self._busy = True
             try:
@@ -676,7 +708,8 @@ class DriveWatch:
             fresh = device is None
             if fresh:
                 while len(self.devices) >= MAX_DEVICES:
-                    self.devices.popitem(last=False)
+                    _, forgotten = self.devices.popitem(last=False)
+                    self._unlink_handoff(forgotten)
                 device = self.devices[key] = {"first": now, "last": now, "run": now, "hits": 0, "notified": False,
                                               "category": category, "confidence": confidence, "result": result,
                                               "logged_at": None, "best_rssi": rssi, "repeats": 0, "alert": None,
@@ -764,13 +797,14 @@ class DriveWatch:
             if category not in FIRST_HIT and source != "dragon" and \
                     (device["hits"] < 2 or now - device["run"] < RUN_SPACING):
                 return False
-            if category not in FIRST:
-                if self._muted.get(category, -FLOOD_QUIET) > now - FLOOD_QUIET:
-                    return False
-                if not device["notified"] and self._flooded(category, now):
-                    return False
-            elif not device["notified"]:
-                self._first_flood(category, now)
+            if s["calm"]:
+                if category not in FIRST:
+                    if self._muted.get(category, -FLOOD_QUIET) > now - FLOOD_QUIET:
+                        return False
+                    if not device["notified"] and self._flooded(category, now):
+                        return False
+                elif not device["notified"]:
+                    self._first_flood(category, now)
         elif "mine" not in s["types"]:
             return False
         if device["notified"]:
@@ -784,6 +818,18 @@ class DriveWatch:
             return False
         device["notified"] = True
         return True
+
+    @staticmethod
+    def _unlink_handoff(device):
+        """An evicted address must not stay alive through a chain of Bluetooth address handoffs. Its retained
+        neighbors keep their alert/dedup state; only replay links to history we already discarded are removed."""
+        parent = device.pop("handed", None)
+        if parent is not None:
+            parent["handed_to"] = [child for child in parent.get("handed_to", ()) if child is not device]
+        for child in device.pop("handed_to", ()):
+            if child.get("handed") is device:
+                child["handed"] = None
+                child.pop("replay", None)
 
     def _join_twin(self, key, device, now):
         """A new device that is one already alerted about: the same camera on Wi-Fi and Bluetooth, a Bluetooth
@@ -833,9 +879,17 @@ class DriveWatch:
         """No more alerts on this drive for the devices of an alert. Whether this drive knew any of them."""
         known = False
         with self._lock:
+            shown["skip"] = True
             for device in self.devices.values():
                 if device.get("alert") is shown:
                     device["skip"] = known = True
+            category = shown.get("category")
+            held = self._deferred_tones.get(category)
+            if held is not None and held[1] is shown:
+                self._deferred_tones.pop(category, None)
+            cancel = getattr(self.player, "cancel", None)
+            if cancel is not None and (shown.get("tone_id") is not None or self.settings["calm"]):
+                cancel({category}, event=shown.get("tone_id"))
         return known
 
     def hide(self):
@@ -855,6 +909,7 @@ class DriveWatch:
                 return False
             self.quiet_until = now + QUIET_SECONDS
             self._banner, self._waiting = None, []
+            self._deferred_tones.clear()
         hush = getattr(self.player, "hush", None)
         if hush is not None:
             hush()
@@ -918,7 +973,7 @@ class DriveWatch:
             if not hushed:
                 self._present(shown, now)
         if tone and not hushed:
-            shown["tone"] = self._sound(shown["category"], now)
+            shown["tone"] = self._sound(shown["category"], now, shown)
 
     def _view(self, shown, now):
         hold = AXON_BANNER_SECONDS if shown["category"] == "axon" else BANNER_SECONDS
@@ -932,7 +987,7 @@ class DriveWatch:
         if current is not None and current["category"] == shown["category"]:
             return self._fold(current, shown, now)
         category = shown["category"]
-        if now - self._card_at.get(category, -1e9) < CARD_REST.get(category, 0.0) and not any(
+        if self.settings["calm"] and now - self._card_at.get(category, -1e9) < CARD_REST.get(category, 0.0) and not any(
                 waiting["category"] == category for waiting in self._waiting):
             return
         self._card_at[category] = now
@@ -973,17 +1028,66 @@ class DriveWatch:
             self._banner = banner
         return banner
 
-    def _sound(self, category, now):
+    def _drain_tones(self):
+        """A distinct kind held by the shared spacing gets its turn even when the next scan hears nothing.
+        One request per kind, with a fixed deadline, keeps a noisy street from building an old-sighting backlog."""
+        with self._lock:
+            waiting = sorted(self._deferred_tones.items(), key=lambda item: _rank(item[0]), reverse=True)
+            self._deferred_tones.clear()
+            now = self.monotonic()
+            for category, (until, shown) in waiting:
+                try:
+                    if now <= until and self._sound_locked(category, now, shown, until):
+                        shown["tone"] = True
+                except Exception:
+                    faults.note("Drive alert tone")
+
+    def _sound(self, category, now, shown=None, waiting_until=None):
+        with self._lock:
+            return self._sound_locked(category, now, shown, waiting_until)
+
+    def _sound_locked(self, category, now, shown, waiting_until):
         s = self.settings
         tone = s["sounds"].get(category, DEFAULT_TONES.get(category, "blip"))
-        if not s["tones"] or category in s["mute"] or tone == "silent" or tone not in tones.TONES:
+        if self._stop.is_set() or self.quiet_until is not None and now < self.quiet_until:
             return False
+        if category not in s["types"] or not s["tones"] or s["volume"] == "off" or category in s["mute"] or \
+                tone == "silent" or not tones.known(tone):
+            return False
+        if s["calm"] and category not in FIRST and self._muted.get(category, -FLOOD_QUIET) > now - FLOOD_QUIET:
+            return False
+        if shown is not None:
+            address, name = shown.get("address", ""), shown.get("name", "")
+            if self._skipped(address, name, shown):
+                return False
+            if category != "mine" and (address in s["ignore"][0] or name and name in s["ignore"][1]):
+                return False
+            # Settings may have changed while this already-classified alert was being written to disk. Ordinary
+            # devices obey the current evidence/signal filters; incidents retain their own policy, and a Dragon
+            # watch-list hit belongs to that detector's list rather than Quartermaster's My alerts patterns.
+            if category != "mine" and not shown.get("incident"):
+                rssi = shown.get("rssi")
+                if shown.get("confidence", recon.NONE) < s["min"] or isinstance(rssi, (int, float)) and rssi < s["floor"]:
+                    return False
+            elif category == "mine" and shown.get("source") != "dragon" and not s["watch"].match(address, name):
+                return False
+        priority = TONE_PRIORITY.get(category, min(PRIORITY.get(category, 50), 90))
+        if not s["calm"]:
+            self._tone_serial += 1
+            event = (id(self), self._tone_serial)
+            if shown is not None:
+                shown["tone_id"] = event
+            accepted = self.player.play(tone, s["volume"], kind=category, priority=priority, distinct=True, event=event)
+            if not accepted:
+                self.no_speaker = self.no_speaker or not self.player.available()
+            return accepted
         if self.started is not None and now - self.started < START_SILENCE:
             return False
-        if now - self._kind_alert_at.get(category, -1e9) >= BACKOFF_WINDOW:
-            self._backoff[category] = 0
-            self._streak.pop(category, None)
-        self._kind_alert_at[category] = now
+        if waiting_until is None:
+            if now - self._kind_alert_at.get(category, -1e9) >= BACKOFF_WINDOW:
+                self._backoff[category] = 0
+                self._streak.pop(category, None)
+            self._kind_alert_at[category] = now
         base = TONE_GAP.get(category, 300.0)
         gap = min(base * 2 ** self._backoff.get(category, 0), max(base, BACKOFF_MAX))
         if now - self._tone_at.get(category, -1e9) < gap:
@@ -996,15 +1100,20 @@ class DriveWatch:
             if sum(1 for at in played if now - at < 3600) >= URGENT_PER_HOUR:
                 return False
         else:
-            if self._tones and now - self._tones[-1][0] < TONE_SPACING:
-                return False
             if sum(1 for _, counted in self._tones if counted) >= TONES_PER_HOUR:
                 return False
-        priority = TONE_PRIORITY.get(category, min(PRIORITY.get(category, 50), 90))
+            if self._tones and now - self._tones[-1][0] < TONE_SPACING:
+                if shown is not None:
+                    held = self._deferred_tones.get(category)
+                    until = held[0] if held is not None else waiting_until if waiting_until is not None else \
+                        now + TONE_WAIT_SECONDS
+                    self._deferred_tones[category] = (until, shown)
+                return False
         if not self.player.play(tone, s["volume"], kind=category, priority=priority):
             self.no_speaker = self.no_speaker or not self.player.available()
             return False
         self._tone_at[category] = now
+        self._deferred_tones.pop(category, None)
         self._tones.append((now, not urgent))
         played.append(now)
         while played and now - played[0] > 3600:
@@ -1019,7 +1128,9 @@ class DriveWatch:
         return True
 
     def _write(self, record):
-        with self._lock:
+        # Flush and fsync can wait on a slow card. Keep their serialization separate from the radio/list/UI state;
+        # stop still takes this lock before closing, so an in-flight record is never closed underneath its write.
+        with self._log_lock:
             try:
                 if self._log is None:
                     if self.log_path is None:

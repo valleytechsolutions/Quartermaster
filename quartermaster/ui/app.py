@@ -23,7 +23,7 @@ from quartermaster.online import accounts, updates_check, uploads
 from quartermaster.online.setup_server import SetupServer
 from quartermaster.online.stats import Stats, path_for
 from quartermaster.sdr import runner as stick_runner
-from quartermaster.system import config, faults, hardware, power, powerguard, selfupdate
+from quartermaster.system import config, faults, hardware, launcher, power, powerguard, selfupdate
 from quartermaster.ui import fox_screen, icons, lora_screens, recon_screens, screens
 from quartermaster.ui.gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE,
                                   TEXT, W, Canvas, clock, dim, font, set_theme)
@@ -247,7 +247,7 @@ class App:
     def __init__(self, display, keyboard, gps, cfg, root=DEFAULT_ROOT, splash=True, wardrive=None, recon=None,
                  uploader=None, hw=None, accounts_path=None, config_path=None, tester=uploads.test,
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
-                 viewer=None, intro=None, stats=None, fox=None, stick=None):
+                 viewer=None, intro=None, stats=None, fox=None, stick=None, launcher_link=None):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
         self._restored = cfg.pop("config_restored", None)
         set_theme(cfg.get("theme"))
@@ -267,6 +267,7 @@ class App:
         self.cap = cap if cap is not None else sx1262.Cap(getattr(gps, "rails", None))
         self.country_asked = False
         self.player = tones.Player(cardputer=profile == "cardputer")
+        tones.use_folder(root / tones.SOUNDS)
         self.wardrive_factory = wardrive or (
             lambda c, g, **extra: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap, player=self.player,
                                           display_profile=profile, **extra))
@@ -330,6 +331,7 @@ class App:
         self._banner_held = None
         self._deaf = False
         self._finisher = None
+        self.launcher = launcher_link if launcher_link is not None else launcher.Awake()
 
     @property
     def screen(self):
@@ -519,7 +521,7 @@ class App:
         if key == "lora" and value is not False and self.cap.state == sx1262.OFF:
             self.cap.state = sx1262.CHECKING
             self.cap.start()
-        self.recon.cfg = dict(self.cfg)
+        self.recon.configure(self.cfg)
         self.stale()
 
     def ignore(self, entry):
@@ -560,6 +562,12 @@ class App:
         self.change("drive_alert_sounds", dict(drive_watch.DEFAULT_TONES))
         self.change("drive_alert_mute", [])
         self.toast("Alert types and tones restored")
+
+    def reset_removed_sound(self, tone):
+        chosen = self.cfg.get("drive_alert_sounds", {})
+        if tone in chosen.values() and tones.my_path(tone) is None:
+            self.change("drive_alert_sounds", {kind: drive_watch.DEFAULT_TONES.get(kind, "blip") if sound == tone
+                                               else sound for kind, sound in chosen.items()})
 
     def preview(self, tone):
         """Play a tone as it would sound in an alert, at once."""
@@ -830,7 +838,10 @@ class App:
             return outcome
         return self.setup_class(self.logs_dir, self.cfg, self.accounts_path, on_keys=changed, on_ignore=ignored,
                                 on_upload=lambda: self.call_soon(self.upload_now), tester=tested,
-                                marks=self.uploader.marks, diy=bool(self.square))
+                                marks=self.uploader.marks, diy=bool(self.square), sounds_dir=self.root / tones.SOUNDS,
+                                on_remove_sound=lambda name: self.call_soon(lambda: self.reset_removed_sound(tones.MY + name)),
+                                on_sound=lambda name: self.call_soon(
+                                    lambda: self.toast("Sound %s saved from the setup page" % name, GREEN)))
 
     def stick_tool(self):
         """What starts the tools that open the RTL-SDR stick outside a wardrive, one at a time."""
@@ -1139,7 +1150,7 @@ class App:
     def start_recon(self):
         if self.node_mode_on():
             return
-        self.recon.cfg = dict(self.cfg)
+        self.recon.configure(self.cfg)
         try:
             self.recon.start()
         except RuntimeError as exc:
@@ -1528,6 +1539,13 @@ class App:
             if self._deaf or not self.running:
                 break
         self._listen()
+        self.keep_awake()
+
+    def keep_awake(self):
+        """Gh0st pauses an idle foreground app when the screen sleeps, including its radio and sound workers."""
+        self.launcher.update(self.wardriving or self.recon_running or self.fox_running or self.flashing() or
+                             self.biscuit.running or self.jcmk.running or self.lora is not None or
+                             self.sky is not None or bool(getattr(self.sticks, "holder", "")))
 
     def _listen(self):
         """Keys pressed while a notice held the screen were meant for nothing on it."""
@@ -1598,22 +1616,25 @@ class App:
         self.toast("That screen hit a problem. Back at the menu.", AMBER, 5)
 
     def shutdown(self):
-        self.biscuit.stop(wait=True)
-        self.jcmk.stop(wait=True)
-        if self.wardriving:
-            self.drive.stop()
-        if self.recon_running:
-            self.recon.stop()
-        self.end_fox()
-        while self.stack:
-            self.stack.pop().closed(self)
-        if self.flashing():
-            self.flash_job.wait(FLASH_WAIT)
-        if self._finisher is not None:
-            self._finisher.join(FINISH_WAIT)
-        self.uploader.stop()
-        self.nodes.stop()
-        self.hw.stop()
-        if self.sticks is not None:
-            self.sticks.close()
-        self.player.stop()
+        try:
+            self.biscuit.stop(wait=True)
+            self.jcmk.stop(wait=True)
+            if self.wardriving:
+                self.drive.stop()
+            if self.recon_running:
+                self.recon.stop()
+            self.end_fox()
+            while self.stack:
+                self.stack.pop().closed(self)
+            if self.flashing():
+                self.flash_job.wait(FLASH_WAIT)
+            if self._finisher is not None:
+                self._finisher.join(FINISH_WAIT)
+            self.uploader.stop()
+            self.nodes.stop()
+            self.hw.stop()
+            if self.sticks is not None:
+                self.sticks.close()
+            self.player.stop()
+        finally:
+            self.launcher.close(preserve=self.restart_for is not None)

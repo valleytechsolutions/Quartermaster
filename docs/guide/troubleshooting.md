@@ -94,6 +94,8 @@ Deep scan lines (**MON** and **DEEP**) are explained in [Deep scan](deep-scan.md
 | Bluetooth scan is off in Settings | Turn **Settings > Bluetooth scan** on. |
 | No Bluetooth adapter found. Bluetooth devices cannot be logged. | Check whether Linux lists a controller under `/sys/class/bluetooth/`. A USB Wi-Fi adapter adds Bluetooth only if it also exposes a Bluetooth controller. |
 
+When discovery drops, the app waits for an active controller before using Bluetooth results again. Wi-Fi sweeps continue on their own workers.
+
 While a wardrive or Recon is running, use the controller name from Hardware in place of `hci0` below. BlueZ reports `b true` for both properties when that controller is powered and discovery is active. Repeat for each controller.
 
 ```sh
@@ -223,7 +225,7 @@ See also [Troubleshooting](../diy.md#troubleshooting) in the DIY guide.
 | --- | --- |
 | Restart the Pi once | Restart the Pi with `sudo reboot`. |
 | Update Quartermaster | Install the newest Pi package, as **Updating** under [Good to know](../diy.md#good-to-know) in the DIY guide shows. Run only step 3 of the manual install, then restart the Pi. |
-| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.5.1_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
+| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.5.2_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
 | Radio helper not found. Reinstall the Pi package from GitHub. | Switch the radio helper on with `sudo systemctl enable --now quartermaster-radio.socket`. If the message stays, reinstall the Pi package as the line above shows. |
 
 **Quartermaster closed.** After **Quit** on the menu, Quartermaster stays closed until the Pi starts again. Restart the Pi to open it. If Quartermaster stops because of an error, it opens again by itself after a few seconds.

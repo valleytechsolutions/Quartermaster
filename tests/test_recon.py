@@ -1,5 +1,6 @@
 import json
 import struct
+import threading
 
 import pytest
 
@@ -86,6 +87,52 @@ def test_recon_flags_alerts_and_logs_only_flagged_devices(tmp_path):
     assert r.log_path.stat().st_mode & 0o777 == 0o600 and r.log_path.parent.name == "recon"
 
 
+def test_recon_cannot_restart_until_a_previous_ble_worker_has_finished(tmp_path, monkeypatch):
+    entered, release, restarted = (threading.Event() for _ in range(3))
+
+    class HeldBle:
+        calls = 0
+
+        def scan(self):
+            self.calls += 1
+            if self.calls == 1:
+                entered.set()
+                assert release.wait(5)
+            else:
+                restarted.set()
+            return []
+
+        def close(self):
+            pass
+
+    mode = make(tmp_path)
+    mode.ble = HeldBle()
+    mode.start()
+    worker = next(thread for thread in mode._threads if thread.name == "recon-ble")
+    join = worker.join
+    # Reproduce a mode stop whose bounded join ends while the D-Bus worker is still busy, without sleeping 5s.
+    monkeypatch.setattr(worker, "join", lambda timeout=None: join(timeout=0))
+    try:
+        assert entered.wait(2)
+        mode.stop()
+        assert worker.is_alive() and mode._stop.is_set()
+        with pytest.raises(RuntimeError, match="Recon is still stopping"):
+            mode.start()
+        assert mode._stop.is_set() and mode.state == "idle" and ownership.owner() is None
+        assert mode.ble.calls == 1 and not restarted.is_set()
+        release.set()
+        join(timeout=2)
+        assert not worker.is_alive()
+        mode.start()
+        assert restarted.wait(2)
+        active = [thread for thread in mode._threads if thread.name == "recon-ble" and thread.is_alive()]
+        assert len(active) == 1 and active[0] is not worker and not worker.is_alive()
+    finally:
+        release.set()
+        mode.stop()
+        join(timeout=2)
+
+
 def test_recon_respects_the_watch_list_and_evidence_level(tmp_path):
     r = make(tmp_path, {"recon_categories": ["flock"], "recon_display_min": "medium", "recon_sound": False})
     r.start()
@@ -128,11 +175,11 @@ def test_recon_alert_sounds_follow_the_saved_choices_from_the_home_screen(tmp_pa
         app.change("recon_sound", False)
         observe(7, "ring")
         assert len(app.recon.alerts) == 8
-        assert player.play.call_args_list == [call("caw", "low", kind="recon-flock"),
-                                             call("siren", "low", kind="recon-axon"),
-                                             call("blip", "low", kind="recon-ring"),
-                                             call("chirp", "low", kind="recon-flock"),
-                                             call("oolala", "low", kind="recon-adult")]
+        assert player.play.call_args_list == [call("caw", "low", kind="recon-flock", distinct=True),
+                                             call("siren", "low", kind="recon-axon", distinct=True),
+                                             call("blip", "low", kind="recon-ring", distinct=True),
+                                             call("chirp", "low", kind="recon-flock", distinct=True),
+                                             call("oolala", "low", kind="recon-adult", distinct=True)]
     finally:
         app.stop_recon()
 

@@ -691,7 +691,7 @@ class AlertTypes(Screen, ListMixin):
         elif key.name in ("LEFT", "RIGHT"):
             if key.repeat:
                 return True
-            order = tones.ORDER
+            order = tones.choices()
             current = tone_of(app, chosen)
             step = -1 if key.name == "LEFT" else 1
             tone = order[(order.index(current) + step) % len(order)] if current in order else order[0]

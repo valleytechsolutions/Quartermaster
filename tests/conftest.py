@@ -164,7 +164,7 @@ def no_alert_log_left_open(monkeypatch):
     monkeypatch.setattr(Recon, "__init__", keep)
     yield
     for watch in started:
-        with watch._lock:
+        with watch._log_lock:
             if watch._log is not None:
                 watch._log.close()
                 watch._log = None

@@ -453,8 +453,15 @@ class AdapterScanner:
 
     def _ask(self):
         """Ask NetworkManager for a sweep. The request returns at once."""
-        if shutil.which("nmcli"):
-            self._run(["nmcli", "device", "wifi", "rescan", "ifname", self.interface], timeout=10)
+        if not shutil.which("nmcli"):
+            raise ScanUnavailable("The nmcli tool is missing")
+        result = self._run(["nmcli", "device", "wifi", "rescan", "ifname", self.interface], timeout=10)
+        if result.returncode != 0:
+            said = (result.stderr or "").strip().splitlines() or ["scan request failed"]
+            self.last_error = said[-1][:80]
+            # The fleet retries refusals, including a busy adapter. Reading its old
+            # cache instead would count a failed request as a successful sweep.
+            raise ScanUnavailable("%s: %s" % (self.interface, self.last_error))
 
     def _dump(self):
         result = self._run(["iw", "dev", self.interface, "scan", "dump"], text=False)

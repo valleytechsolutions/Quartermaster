@@ -217,6 +217,69 @@ def event(kind, code, value):
 
 
 @pytest.fixture
+def event_keyboards():
+    board = EvdevInput(paths=["/nonexistent"])
+    pipes = [os.pipe(), os.pipe()]
+    for read, _ in pipes:
+        os.set_blocking(read, False)
+        board.devices[read] = False
+    try:
+        yield board, pipes
+    finally:
+        board.close()
+        for _, write in pipes:
+            os.close(write)
+
+
+@pytest.mark.parametrize("shift,caps,expected", [(False, False, "a1"), (False, True, "A1"), (True, False, "A!")])
+def test_an_overflow_discards_stale_keys_and_restores_modifiers(event_keyboards, monkeypatch, shift, caps, expected):
+    board, ((read, write), _) = event_keyboards
+    board.translate(SHIFT, 1)
+    board.translate(keys.CAPS_LOCK, 1)
+    answers = {keys.KEYS_DOWN: bits(SHIFT) if shift else bits(),
+               keys.LIGHTS_ON: bits(keys.CAPS_LIGHT) if caps else bits()}
+    monkeypatch.setattr(keys.fcntl, "ioctl", lambda fd, request, buffer: answers[request] if fd == read else bits())
+    os.write(write, event(keys.EV_SYN, keys.SYN_DROPPED, 0) +
+             event(keys.EV_KEY, 30, 1) + event(keys.EV_KEY, SHIFT, 0) + event(keys.EV_KEY, keys.CAPS_LOCK, 1) +
+             event(keys.EV_SYN, keys.SYN_REPORT, 0) + event(keys.EV_KEY, 30, 1) + event(keys.EV_KEY, 2, 1))
+    assert "".join(key.char for key in board.poll(0)) == expected
+    assert board.shift == shift and board.caps == caps
+
+
+def test_overflow_recovery_crosses_read_batches_without_blocking_another_keyboard(event_keyboards):
+    board, ((_, first), (_, second)) = event_keyboards
+    os.write(first, event(keys.EV_SYN, keys.SYN_DROPPED, 0) + event(keys.EV_KEY, 30, 1) * 31 +
+             event(keys.EV_KEY, 46, 1) + event(keys.EV_SYN, keys.SYN_REPORT, 0) + event(keys.EV_KEY, 32, 1))
+    os.write(second, event(keys.EV_KEY, 48, 1))
+    assert "".join(key.char for key in board.poll(0)) == "b"
+    assert "".join(key.char for key in board.poll(0)) == "d"
+    assert board.poll(0) == []
+
+
+def test_flushing_an_overflow_restores_input_without_replaying_discarded_keys(event_keyboards, monkeypatch):
+    board, ((_, write), _) = event_keyboards
+    board.translate(SHIFT, 1)
+    os.write(write, event(keys.EV_SYN, keys.SYN_DROPPED, 0))
+    assert board.poll(0) == []
+    os.write(write, event(keys.EV_KEY, 30, 1) + event(keys.EV_SYN, keys.SYN_REPORT, 0))
+    monkeypatch.setattr(keys.fcntl, "ioctl", lambda *_: bits())
+    board.flush()
+    assert not board.shift and not board.caps
+    os.write(write, event(keys.EV_KEY, 48, 1))
+    assert "".join(key.char for key in board.poll(0)) == "b"
+
+
+def test_a_removed_keyboard_does_not_leave_overflow_tracking_behind(event_keyboards):
+    board, ((read, write), (_, second)) = event_keyboards
+    os.write(write, event(keys.EV_SYN, keys.SYN_DROPPED, 0))
+    assert board.poll(0) == []
+    board._drop(read)
+    assert not board._syncing
+    os.write(second, event(keys.EV_KEY, 48, 1))
+    assert "".join(key.char for key in board.poll(0)) == "b"
+
+
+@pytest.fixture
 def device(tmp_path):
     """An app whose keyboard is a pipe carrying raw input events, as the built-in keyboard sends them.
 

@@ -23,6 +23,17 @@ def to_rgb565(img):
     return Image.merge("LA", (low, high)).tobytes()
 
 
+def _fixed_info(data, word_size=None):
+    """Read the fields needed from Linux's 32-bit or 64-bit fb_fix_screeninfo.
+
+    smem_start is an unsigned long, but smem_len and line_length are always uint32.
+    The three uint16 pan fields before line_length also leave two bytes of padding.
+    """
+    word_size = struct.calcsize("L") if word_size is None else word_size
+    return (struct.unpack_from("I", data, 16 + word_size)[0],
+            struct.unpack_from("I", data, 40 + word_size)[0])
+
+
 class FramebufferDisplay:
     def __init__(self, device=None):
         self.device = device or os.environ.get("APPLAUNCH_LINUX_FBDEV_DEVICE", "/dev/fb0")
@@ -30,15 +41,21 @@ class FramebufferDisplay:
         try:
             var = bytearray(160)
             fcntl.ioctl(self.fd, FBIOGET_VSCREENINFO, var)
-            self.width, self.height, _, _, _, _, self.bpp = struct.unpack_from("7I", var, 0)
-            fix_format = "16sL" + "I" * 6 + "HHHI"
-            fix = bytearray(struct.calcsize(fix_format))
+            self.width, self.height, _, _, xoffset, yoffset, self.bpp = struct.unpack_from("7I", var, 0)
+            # 80 bytes on a 64-bit kernel, 68 on a 32-bit kernel. Supply the complete
+            # structure, even though the app only reads its memory size and stride.
+            fix = bytearray(80)
             fcntl.ioctl(self.fd, FBIOGET_FSCREENINFO, fix)
-            fields = struct.unpack(fix_format, fix)
-            self.size, self.stride = fields[2], fields[8]
+            self.size, self.stride = _fixed_info(fix)
             if self.bpp != 16:
                 raise OSError("Expected a 16-bit framebuffer")
+            self._row = self.width * 2
+            self._offset = yoffset * self.stride + xoffset * 2
+            if not self.width or not self.height or (xoffset + self.width) * 2 > self.stride or \
+                    self._offset + (self.height - 1) * self.stride + self._row > self.size:
+                raise OSError("Framebuffer visible area is outside its memory")
             self.map = mmap.mmap(self.fd, self.size, mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE)
+            self._last = None
         except Exception:
             os.close(self.fd)
             raise
@@ -47,19 +64,41 @@ class FramebufferDisplay:
         if img.size != (self.width, self.height):
             img = img.resize((self.width, self.height))
         data = to_rgb565(img)
-        row = self.width * 2
-        if self.stride == row:
-            self.map.seek(0)
+        if data == self._last and self._matches(data):
+            return
+        self._last = None
+        self._write(data)
+        self._last = data
+
+    def _matches(self, data):
+        """The framebuffer is shared with the launcher: cached pixels may have been overwritten."""
+        if self.stride == self._row:
+            self.map.seek(self._offset)
+            return self.map.read(len(data)) == data
+        for y in range(self.height):
+            self.map.seek(self._offset + y * self.stride)
+            if self.map.read(self._row) != data[y * self._row:(y + 1) * self._row]:
+                return False
+        return True
+
+    def _write(self, data):
+        if self.stride == self._row:
+            self.map.seek(self._offset)
             self.map.write(data)
         else:
             for y in range(self.height):
-                self.map.seek(y * self.stride)
-                self.map.write(data[y * row:(y + 1) * row])
+                self.map.seek(self._offset + y * self.stride)
+                self.map.write(data[y * self._row:(y + 1) * self._row])
 
     def close(self):
+        if self.fd is None:
+            return
         try:
-            self.map.seek(0)
-            self.map.write(b"\x00" * min(self.size, self.stride * self.height))
-            self.map.close()
+            try:
+                self._write(b"\x00" * (self._row * self.height))
+            finally:
+                self.map.close()
         finally:
-            os.close(self.fd)
+            fd, self.fd = self.fd, None
+            self._last = None
+            os.close(fd)

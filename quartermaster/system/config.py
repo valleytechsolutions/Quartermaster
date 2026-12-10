@@ -35,7 +35,7 @@ SECTIONS = [
         ("min_rssi", "Weakest signal kept", [(-100, "Everything"), (-90, "-90 dBm"), (-85, "-85 dBm"),
                                              (-80, "-80 dBm"), (-70, "-70 dBm")],
          "Ignore sightings weaker than this."),
-        ("ble", "Bluetooth scan", ON_OFF, "Log Bluetooth LE and classic devices."),
+        ("ble", "Bluetooth scan", ON_OFF, "Listen for Bluetooth LE advertisements."),
         ("ble_random", "Random BLE addresses", [(True, "Log"), (False, "Skip")],
          "Phones rotate random addresses. Skip keeps logs smaller."),
         ("ble_interval", "Bluetooth check", [(0.5, "0.5 s"), (1.0, "1 s"), (2.0, "2 s"), (5.0, "5 s")],
@@ -96,7 +96,10 @@ SECTIONS = [
         ("drive_alerts", "Alerts while wardriving", ON_OFF,
          "Warns you about the devices you pick while you wardrive, from what the scan already hears."),
         ("drive_alert_types", "Alert me about", None, "Which kinds of device alert, and the tone of each."),
+        ("my_sounds", "My alert sounds", None, "Your own MP3 or WAV sounds, to pick as tones in Alert me about."),
         ("drive_alert_tones", "Alert tones", ON_OFF, "Off shows alerts on screen without a sound."),
+        ("drive_alert_pacing", "Alert pacing", [("immediate", "Immediate"), ("calm", "Calm")],
+         "Immediate sounds each new eligible device as soon as the speaker is free. Calm spaces and limits tones."),
         ("drive_alert_volume", "Tone volume", [("high", "Loud"), ("kinda", "Kinda loud"), ("medium", "Medium"),
                                                ("low", "Quiet"), ("off", "Silent")],
          "Wardrive alerts and Recon. Kinda loud is 70 %, Medium 45 %, Quiet 20 % of Loud."),
@@ -322,7 +325,8 @@ def load(path=PATH):
         cfg["ignore"] = [str(item)[:64] for item in ignore if isinstance(item, str) and item.strip()][:MAX_IGNORED]
     from quartermaster.alerts.drive_watch import TYPES
     from quartermaster.alerts.recon import CATEGORIES
-    from quartermaster.alerts.tones import ORDER
+    from quartermaster.alerts.tones import known
+
     categories = data.get("recon_categories")
     if isinstance(categories, list):
         categories = renamed(categories)
@@ -343,10 +347,10 @@ def load(path=PATH):
     if isinstance(sounds, dict):
         from quartermaster.alerts.drive_watch import RENAMED
         for old, new in RENAMED.items():
-            if sounds.get(old) in ORDER:
+            if known(sounds.get(old)):
                 for key in new:
                     sounds.setdefault(key, sounds[old])
-        cfg["drive_alert_sounds"].update((k, v) for k, v in sounds.items() if k in TYPES and v in ORDER)
+        cfg["drive_alert_sounds"].update((k, v) for k, v in sounds.items() if k in TYPES and known(v))
         version = data.get("sounds_version")
         if (not isinstance(version, int) or version < 2) and sounds.get("adult") == "whistle":
             cfg["drive_alert_sounds"]["adult"] = default_sounds()["adult"]

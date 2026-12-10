@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.5.2
+
+- **My alert sounds.** Import a WAV or MP3 through phone setup, preview it on the handheld and choose it for a category in Drive Alerts and Recon. Existing custom sound assignments carry forward. Both Waveshare displays have a dedicated sound list.
+
+- Stats and uploads recognize newly saved account settings even when the filesystem gives both saves the same modification time.
+
+- After Bluetooth discovery restarts, Wardrive and Recon read a fresh controller snapshot before reporting observations. Cached results from inactive discovery no longer count during the retry delay.
+
+- Sound previews and alerts recover when space returns to a full tone cache. Restarting playback during shutdown keeps one sound worker.
+- Quiet and sound settings stay responsive when an audio process takes time to exit.
+
+- **Alert tones recover from a busy speaker.** A failed audio-player launch or early playback failure retries the same chosen tone while the alert is still fresh. If PipeWire cannot play, that alert falls back to ALSA. A stuck player is stopped after ten seconds so later alerts can use the speaker.
+- **Immediate Drive Alerts by default.** A newly eligible device requests its assigned sound without the old first-minute silence, shared gap, category cooldown or hourly cap. Distinct devices of the same kind keep separate sounds. Repeated observations of the same device are still one alert, and explicit quiet, mute and device silence still apply. Settings > Alert pacing > Calm keeps the former quieter policy.
+- **Calm alerts keep their turn.** In Calm mode, an otherwise eligible kind arriving inside the shared eight-second gap waits briefly instead of being lost. One waiting alert per kind is kept for at most thirty seconds. Quiet, per-kind mute, disabling alerts and stopping the drive cancel pending sounds.
+- **Bluetooth detection notices changed evidence at the same signal.** Newly received names, service identifiers and advertising payloads are reclassified even when RSSI stays the same. Unchanged cache snapshots do not become new sightings, and metadata alone does not move a device's logged position or add following evidence. BlueZ calls now have explicit timeouts on CardputerZero and DIY too, and controller paths are matched exactly.
+- **Failed Wi-Fi scan requests are visible and retried.** A missing scan tool or an explicit NetworkManager refusal now reaches the existing error/retry path instead of looking like a successful empty sweep. Normal accepted empty scans keep working. The default remains repeated sweeps with no optional pause.
+- **Speaker warnings leave confirmations readable.** If a tone discovers that no speaker is available just after saving or choosing Quiet, its one-time warning waits for the current confirmation to finish before appearing.
+- **Slow alert-log writes leave scanning controls responsive.** Alert-file flush/sync uses its own lock, so Bluetooth listening state and the UI do not wait on that disk operation. Shutdown still finishes the in-flight record. Sound eligibility is checked again after a pending write if alert filters changed, and an expired request cannot start after slow speaker preparation.
+- **Long drives retain bounded alert history without inventing sightings.** Evicted Bluetooth address-handoff records release their old links. A Bluetooth snapshot with more than 20,000 addresses keeps still-present cache entries instead of forgetting every address and treating the next unchanged read as fresh.
+- **Bluetooth startup and stop stay with their own session.** Each scanner owns its discovery connection, so a delayed startup can be cancelled without leaving its own session running or stopping a newer scanner. Late results are discarded after stop, and Recon waits for an old worker to finish before restarting. Normal discovery still stays open between result reads.
+- **Waveshare notices survive Pan details.** Power and missing-speaker warnings stay pending while that view hides notices; returning to the normal view shows the power warning first, then the speaker notice.
+- RaspyJack can launch Quartermaster on Gh0st without borrowing the launcher's socket. While busy, the child asks Gh0st's session service to keep the foreground task awake. Exiting or losing the connection releases the request.
+- **Gh0st OS keeps active radio work awake.** Quartermaster asks the launcher to keep the foreground app awake while it records, scans, flashes or listens, then releases that request when idle or closing. An explicit lock or app switch still follows Gh0st's usual pause behavior.
+- **Keyboard state recovers after a launcher pause.** A dropped Linux input queue is discarded through its next synchronization event, then Shift and Caps Lock are read from the keyboard again. Keys from a damaged queue no longer become app commands or leave a modifier stuck.
+- **Display fixes.** The CardputerZero framebuffer respects its visible page and full row stride, releases resources after a failed close, and skips writes of unchanged frames. On both Waveshare HATs, top-positioned drive alerts leave the timer, GPS status and counters visible.
+- **RaspyJack coexistence.** The DIY Quartermaster service and RaspyJack's display service stop one another before taking the screen and buttons. Enable only one of them at boot. The packages now require Python 3.11 or later, matching the supported app runtime.
+
 ## 1.5.1
 
 - Optimized detection.

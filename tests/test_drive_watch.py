@@ -42,7 +42,7 @@ class Player:
     def __init__(self, ok=True):
         self.calls, self.ok, self.failed = [], ok, False
 
-    def play(self, tone, volume="high", kind=None, priority=50, preview=False):
+    def play(self, tone, volume="high", kind=None, priority=50, preview=False, *, distinct=False, event=None):
         if self.ok:
             self.calls.append((tone, kind))
         return self.ok
@@ -283,9 +283,9 @@ def test_evidence_signal_floor_and_ignore_list_hold_alerts_back(tmp_path):
     assert w2.alert_list() == [] and json.loads(w2.log_path.read_text())["ignored"] is True
 
 
-def test_tones_are_spaced_capped_and_follow_the_settings(tmp_path, monkeypatch):
+def test_calm_tones_are_spaced_capped_and_follow_the_settings(tmp_path, monkeypatch):
     clock = Clock()
-    w = watch(tmp_path, clock)
+    w = watch(tmp_path, clock, drive_alert_pacing="calm")
     w.offer_wifi([wifi("B4:1E:52:00:00:01")])
     w.drain()
     clock.advance(2)
@@ -312,7 +312,7 @@ def test_tones_are_spaced_capped_and_follow_the_settings(tmp_path, monkeypatch):
     assert muted.player.calls == silent.player.calls == [] and len(muted.alert_list()) == len(silent.alert_list())
     assert chosen.player.calls == [("yelp", "axon")] and removed.player.calls == [("siren", "axon")]
     monkeypatch.setattr(drive_watch, "BACKOFF_TONES", 999)
-    w = watch(tmp_path / "h", clock)
+    w = watch(tmp_path / "h", clock, drive_alert_pacing="calm")
     for i in range(40):
         w.offer_wifi([wifi("B4:1E:52:00:01:%02X" % i)])
         w.drain()
@@ -323,9 +323,9 @@ def test_tones_are_spaced_capped_and_follow_the_settings(tmp_path, monkeypatch):
     assert w.player.calls[-1] == ("siren", "axon") and w.alert_list()[0]["tone"] is True
 
 
-def test_a_flood_of_new_devices_mutes_its_kind_but_cameras_only_get_a_summary(tmp_path):
+def test_calm_flood_control_mutes_a_kind_but_cameras_only_get_a_summary(tmp_path):
     clock = Clock()
-    w = watch(tmp_path, clock, drive_alert_types=["hacker", "axon"], drive_alert_min="low")
+    w = watch(tmp_path, clock, drive_alert_pacing="calm", drive_alert_types=["hacker", "axon"], drive_alert_min="low")
     for i in range(31):
         w.offer_ble(dict(FLIPPER_BLE, address="80:E1:26:44:56:%02X" % i, address_type=0))
         w.offer_ble(dict(AXON_BLE, address="11:22:33:44:56:%02X" % i, address_type=0))
@@ -842,7 +842,10 @@ def test_a_failed_tone_backs_off_and_tries_again(tmp_path, monkeypatch):
     assert player.step() == "axon"
     started[1].code = 0
     clock.advance(5)
-    assert player.play("ping", kind="glasses") and player.step() == "glasses" and player.failures == 0
+    assert player.play("ping", kind="glasses") and player.step() == "flock" and player.failures == 0
+    assert started[2].argv == started[0].argv     # retry the original fresh alert before lower-priority glasses
+    started[2].code = 0
+    assert player.step() == "glasses"
 
     def missing(argv, **kwargs):
         raise OSError("no aplay")
@@ -1066,9 +1069,9 @@ def test_a_dragon_detector_plugged_in_feeds_the_drive_alerts(tmp_path):
     assert not rig.manager.dragons
 
 
-def test_a_body_camera_siren_is_short_spaced_and_capped(tmp_path):
+def test_calm_body_camera_sirens_are_short_spaced_and_capped(tmp_path):
     clock = Clock()
-    w = watch(tmp_path, clock)
+    w = watch(tmp_path, clock, drive_alert_pacing="calm")
     for i in range(28):
         w.offer_ble(dict(AXON_BLE, address="11:22:33:44:57:%02X" % i, address_type=0))
         w.drain()
@@ -1081,9 +1084,9 @@ def test_a_body_camera_siren_is_short_spaced_and_capped(tmp_path):
     assert drive_watch.URGENT_PER_HOUR <= 6
 
 
-def test_body_cams_after_the_first_siren_fold_into_the_banner_silently(tmp_path):
+def test_calm_body_cams_after_the_first_siren_fold_into_the_banner_silently(tmp_path):
     clock = Clock()
-    w = watch(tmp_path, clock)
+    w = watch(tmp_path, clock, drive_alert_pacing="calm")
     for i in range(12):
         clock.advance(1)
         w.offer_ble(dict(AXON_BLE, address="11:22:33:44:58:%02X" % i, address_type=0))
@@ -1097,9 +1100,9 @@ def test_body_cams_after_the_first_siren_fold_into_the_banner_silently(tmp_path)
     assert w.player.calls == [("siren", "axon")] * 2
 
 
-def test_alert_tones_back_off_in_a_town_full_of_cameras_and_recover(tmp_path):
+def test_calm_alert_tones_back_off_in_a_town_full_of_cameras_and_recover(tmp_path):
     clock = Clock()
-    w = watch(tmp_path, clock)
+    w = watch(tmp_path, clock, drive_alert_pacing="calm")
     for i in range(40):
         w.offer_wifi([wifi("B4:1E:52:00:02:%02X" % i)])
         w.drain()
@@ -1297,6 +1300,41 @@ def flock_drive(tmp_path, **settings):
     return app
 
 
+@pytest.mark.parametrize("action", ["saved", "quiet"])
+def test_a_late_speaker_warning_waits_for_the_user_confirmation_then_appears_once(tmp_path, action):
+    from tests.test_ui import make_app, press
+
+    Fleet.found = []
+    try:
+        app = make_app(tmp_path)
+        press(app, "W")
+    finally:
+        Fleet.found = None
+    try:
+        watched = app.drive.watch
+        watched.player = Player(ok=False)
+        assert watched.idle() and watched.status()["speaker"]
+        # No tone failed during the first frame. The next observation discovers the unavailable test speaker.
+        watched.offer_wifi([wifi("B4:1E:52:00:00:01", "Flock-1A")])
+        assert watched.idle() and not watched.status()["speaker"] and not watched.speaker_said
+        if action == "quiet":
+            press(app, "Q")
+            expected = "Quiet for 10 min. Alerts are still listed."
+        else:
+            app.toast("Saved")
+            app.compose()
+            expected = "Saved"
+        assert app.toast_text == expected and not watched.speaker_said
+        app.toast_until = time.monotonic() - 1
+        app.compose()
+        assert app.toast_text == "No speaker found: alerts show on screen only" and watched.speaker_said
+        app.toast("Another confirmation")
+        app.compose()
+        assert app.toast_text == "Another confirmation"
+    finally:
+        app.shutdown()
+
+
 def test_del_hides_the_banner_so_the_whole_live_list_shows_and_a_new_alert_still_comes_up(tmp_path, monkeypatch, drawn):
     from tests.test_ui import placed, press
     from quartermaster.ui.keys import Key
@@ -1423,9 +1461,9 @@ def test_quiet_cuts_off_a_tone_and_drops_the_waiting_ones(tmp_path, monkeypatch)
     assert not w.quiet() and w.quiet_left() == 0
 
 
-def test_no_tones_in_the_first_minute_of_a_wardrive(tmp_path):
+def test_calm_has_no_tones_in_the_first_minute_of_a_wardrive(tmp_path):
     clock = Clock()
-    w = watch(tmp_path, clock, fresh=True)
+    w = watch(tmp_path, clock, fresh=True, drive_alert_pacing="calm")
     w.offer_ble(dict(AXON_BLE, address_type=0))
     w.offer_wifi([wifi("B4:1E:52:00:00:01", "cam")])
     w.drain()
@@ -1510,9 +1548,9 @@ def test_the_no_alerts_list_is_saved_checked_and_managed_in_settings(tmp_path, d
     assert app.cfg["drive_alert_skip"] == ["x" * 64]
 
 
-def test_more_body_cams_within_five_minutes_only_add_to_the_count(tmp_path):
+def test_calm_body_cams_within_five_minutes_only_add_to_the_count(tmp_path):
     clock = Clock()
-    w = watch(tmp_path, clock)
+    w = watch(tmp_path, clock, drive_alert_pacing="calm")
     w.offer_ble(dict(AXON_BLE, address="11:22:33:44:59:01", address_type=0))
     w.drain()
     assert w.banner()["category"] == "axon"

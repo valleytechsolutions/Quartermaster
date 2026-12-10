@@ -165,6 +165,77 @@ def test_a_request_that_starts_nothing_is_made_again_and_the_wait_ends_at_the_li
     assert held.blind == 0, "nothing was heard, so the events did not miss a sweep"
 
 
+@pytest.mark.parametrize("events", [False, True])
+@pytest.mark.parametrize("reason", ["Error: Not authorized to scan.",
+                                  "Error: Scanning not allowed while unavailable.", ""])
+def test_a_refused_request_is_not_counted_as_a_successful_empty_sweep(radio, events, reason):
+    held = scanner(radio, events=events)
+
+    def runner(args, **more):
+        if args[0] == "nmcli":
+            return Result(1, "", reason)
+        return radio.runner(args, **more)
+    held.runner = runner
+    with pytest.raises(wifi.ScanUnavailable, match="wlan1") as refused:
+        held.scan()
+    assert (reason or "scan request failed") in str(refused.value)
+    assert held.sweeps == 0 and held.last_sweep_seconds is None
+    assert radio.dumps == [] and radio.now[0] == 100.0
+
+
+@pytest.mark.parametrize("events", [False, True])
+def test_a_missing_scan_request_tool_is_reported_instead_of_reading_the_cache(radio, monkeypatch, events):
+    monkeypatch.setattr(wifi.shutil, "which", lambda name: None if name == "nmcli" else "/usr/bin/" + name)
+    held = scanner(radio, events=events)
+    with pytest.raises(wifi.ScanUnavailable, match="nmcli.*missing"):
+        held.scan()
+    assert held.sweeps == 0 and radio.dumps == [] and radio.now[0] == 100.0
+
+
+@pytest.mark.parametrize("events", [False, True])
+def test_an_accepted_scan_with_no_networks_is_still_a_successful_sweep(radio, events):
+    radio.hears = ()
+    held = scanner(radio, events=events)
+    assert held.scan() == [] and held.sweeps == 1 and held.last_error == ""
+    assert len(radio.sweeps) == 1
+
+
+@pytest.mark.parametrize("already_scanning", [False, True])
+def test_the_fleet_retries_a_refused_request_and_reads_a_scan_already_in_progress(radio, already_scanning):
+    held = scanner(radio)
+    requests, waits, handed = [], [], []
+    reason = "Error: Scanning not allowed while already scanning." if already_scanning else "Error: Not authorized."
+
+    def runner(args, **more):
+        if args[0] == "nmcli":
+            requests.append(list(args))
+            if len(requests) == 1:
+                if already_scanning:
+                    radio.ask()
+                return Result(1, "", reason)
+        return radio.runner(args, **more)
+    held.runner = runner
+
+    def sink(found, adapter):
+        handed.extend(found)
+        fleet.stopped.set()
+    fleet = wifi.WifiFleet([held.adapter], sink, clock=radio.clock)
+
+    class Pauses:
+        def is_set(self):
+            return held.halt.is_set()
+
+        def wait(self, seconds):
+            waits.append((seconds, held.last_error))
+            radio.sleep(seconds)
+            if len(waits) > 3:
+                fleet.stopped.set()
+    fleet._loop(held, Pauses())
+    assert waits[0][0] == 0.5 and reason in waits[0][1]
+    assert names(handed) == ["01", "03"] and held.sweeps == 1 and held.last_error == ""
+    assert len(requests) == (1 if already_scanning else 2)
+
+
 def test_a_request_that_was_lost_costs_four_seconds_and_not_the_whole_limit(radio):
     held = scanner(radio)
     radio.deaf = True

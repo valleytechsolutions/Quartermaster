@@ -22,7 +22,7 @@ Defaults are shown in **bold**.
 | Power guard | **On**, Off | Starts USB radios one by one and eases extra adapters when USB power runs short, so the GPS keeps going. See [Power](power.md). |
 | USB hub power | **Auto**, Hub has power | Pick Hub has power if your USB hub has its own power supply plugged in, even if the hub says it does not. |
 | Weakest signal kept | **Everything**, -90 dBm, -85 dBm, -80 dBm, -70 dBm | Ignores sightings weaker than this. (dBm is signal strength: -50 is strong, -90 is weak.) |
-| Bluetooth scan | **On**, Off | Logs Bluetooth LE and classic devices. |
+| Bluetooth scan | **On**, Off | Keeps Bluetooth LE discovery running for detection and logging. See [How Bluetooth is scanned](more-networks.md#how-bluetooth-is-scanned). |
 | Random BLE addresses | **Log**, Skip | Phones change their Bluetooth address often. Skip keeps logs smaller. |
 | Bluetooth check | 0.5 s, **1 s**, 2 s, 5 s | How often Bluetooth results are read. |
 | Aircraft (ADS-B) | **Auto**, On, Off | Logs aircraft with an RTL-SDR stick. Auto listens when one is plugged in. See [Aircraft](aircraft-and-lora.md). The [aircraft viewer](aircraft-and-lora.md#aircraft-viewer) on the Hardware screen works with any choice when no wardrive runs. |
@@ -89,7 +89,9 @@ See [Drive Alerts and Recon](alerts.md).
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
 | Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 21). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| My alert sounds | Open | Import, preview or remove up to 20 of your own sounds. Copy WAV files to `~/quartermaster/tones/`, or use the paired phone setup for WAV or MP3. Copied MP3 files require `ffmpeg`. [Custom sound instructions](alerts.md#using-your-own-alert-sounds). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
+| Alert pacing | **Immediate**, Calm | Immediate requests the assigned tone for each newly eligible device without startup silence or category cooldowns. Distinct Recon alerts also keep separate audio requests. Calm keeps the previous quieter timing and rate limits. |
 | Tone volume | Loud, Kinda loud, **Medium**, Quiet, Silent | How loud alert tones play, in wardrive alerts and in Recon, whatever the speaker volume is: Loud is the most the speaker gives, Kinda loud 70 %, Medium 45 %, Quiet 20 % and Silent none. |
 | Alert position | **Bottom**, Top | Where alert banners show, in wardrive alerts and in Recon. |
 | Alert from | **Medium evidence**, Strong only, Weak hints | How sure Quartermaster must be before a wardrive alert. Weaker finds are still saved. |

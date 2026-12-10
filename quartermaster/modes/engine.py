@@ -17,7 +17,7 @@ from quartermaster.logbook.gnss import gps_epoch
 from quartermaster.logbook.tracker import BLE, BT, WIFI, Tracker
 from quartermaster.lora import mesh, sx1262
 from quartermaster.radio import deepscan
-from quartermaster.radio.ble import BleScanner
+from quartermaster.radio.ble import BleScanner, observation
 from quartermaster.radio.wifi import ScanUnavailable, WifiFleet
 from quartermaster.system import faults, hardware, ownership, powerguard
 from quartermaster.system.config import ignoring, is_mac
@@ -1038,17 +1038,29 @@ class Wardrive:
                 self.skipped_no_fix += 1
 
     def _ble_loop(self):
+        scanner = self.ble
+        try:
+            self._ble_scan_loop(scanner)
+        finally:
+            try:
+                scanner.close()
+            except Exception:
+                faults.note("Closing Bluetooth scan")
+
+    def _ble_scan_loop(self, scanner):
         interval = self.cfg.get("ble_interval", 1.0)
-        last_rssi, waited = {}, True
+        last_seen, waited = {}, True
         while not self._stop.is_set():
             try:
-                seen = self.ble.scan()
+                seen = scanner.scan()
+                if self._stop.is_set():
+                    return
                 self.ble_error = ""
                 self._listening(True)
                 if waited and not self.waiting:
-                    last_rssi.clear()
+                    last_seen.clear()
                 waited = self.waiting
-                self._ble_sink(seen, last_rssi)
+                self._ble_sink(seen, last_seen)
             except ScanUnavailable as exc:
                 self.ble_error = str(exc)
                 self._listening(False)
@@ -1060,8 +1072,12 @@ class Wardrive:
                 self._listening(False)
                 self._stop.wait(5)
                 continue
-            if len(last_rssi) > 20000:
-                last_rssi.clear()
+            if len(last_seen) > 20000:
+                # Keep cached signals that BlueZ still lists; forgetting them would turn the next unchanged
+                # snapshot into fresh sightings at the receiver's new position.
+                last_seen = {item["address"]: last_seen[item["address"]] for item in seen
+                             if isinstance(item, dict) and isinstance(item.get("address"), str)
+                             and item["address"] in last_seen}
             self._stop.wait(interval)
 
     def _listening(self, on):
@@ -1075,7 +1091,7 @@ class Wardrive:
             self._node_ble_at = time.monotonic()
         self._ble_sink(seen, {})
 
-    def _ble_sink(self, seen, last_rssi):
+    def _ble_sink(self, seen, last_seen):
         _, now, fix = self._position()
         arrived = self.node_clock()
         include_random = self.cfg.get("ble_random", True)
@@ -1084,19 +1100,25 @@ class Wardrive:
             try:
                 when, place = self._placed(item, now, fix)
                 early = self._before_fix(item, arrived)
-                self._ble_seen(item, last_rssi, when, place, include_random, min_rssi, early)
+                self._ble_seen(item, last_seen, when, place, include_random, min_rssi, early)
             except Exception:
                 faults.note("Logging a Bluetooth device")
 
-    def _ble_seen(self, item, last_rssi, now, fix, include_random, min_rssi, early):
+    def _ble_seen(self, item, last_seen, now, fix, include_random, min_rssi, early):
         mac = item["address"]
-        # BlueZ keeps a device listed for a while; only a changed RSSI is a new sighting.
-        if not is_mac(mac) or last_rssi.get(mac) == item["rssi"]:
+        if not is_mac(mac):
             return
-        last_rssi[mac] = item["rssi"]
+        previous, current = last_seen.get(mac), observation(item)
+        if previous == current:
+            return
+        last_seen[mac] = current
         watch = self.watch
         if watch is not None:
             watch.offer_ble(item)
+        # New advertising evidence can change a detection at the same signal. It must not relocate a cached
+        # signal in the wardrive log: keep the existing changed-RSSI rule for location observations.
+        if previous is not None and previous[0] == item["rssi"]:
+            return
         if early or item["rssi"] < min_rssi or (item.get("address_type", 1) != 0 and not include_random):
             return
         kind = BT if item.get("classic") else BLE

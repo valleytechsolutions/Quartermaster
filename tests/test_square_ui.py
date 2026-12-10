@@ -336,6 +336,60 @@ def test_the_hat_wardrive_says_once_what_the_power_guard_did_and_that_no_speaker
     assert "No speaker" not in text and "Too many adapters" not in text
 
 
+@pytest.mark.parametrize("power_notice", [False, True])
+def test_hat_once_only_notices_wait_until_pan_details_can_show_them(app, drawn, later, power_notice):
+    press(app, "ENTER", "TAB")
+    labels = [label for label, _ in app.square.actions]
+    press(app, *["DOWN"] * labels.index("Pan details"), "ENTER")
+    assert app.square.mode == "pan"
+    watched = app.drive.watch
+    watched.no_speaker = True
+    guard = app.drive.guard
+    if power_notice:
+        guard.notice = {"id": 99, "kind": "risk", "text": "Too many adapters. One will rest."}
+    app.toast_until = 0
+    assert "No speaker" not in screen_text(app, drawn)
+    assert not watched.speaker_said, "panning hides toasts, so the notice must stay pending"
+    if power_notice:
+        assert guard.said != 99, "the power warning must also wait until it can be shown"
+    later(6)
+    app.compose()
+    assert not watched.speaker_said
+
+    press(app, "ESC")
+    assert not app.square.mode and isinstance(app.screen, screens.Wardrive)
+    if power_notice:
+        assert "Too many adapters. One will rest." in screen_text(app, drawn).replace("\n", " ")
+        assert guard.said == 99
+        assert not watched.speaker_said, "power warnings still have priority over the speaker notice"
+        later(6)
+    assert "No speaker found: alerts show on screen only" in screen_text(app, drawn).replace("\n", " ")
+    assert watched.speaker_said
+    later(6)
+    assert "No speaker" not in screen_text(app, drawn)
+    app.shutdown()
+
+
+@pytest.mark.parametrize("label", ["Flock camera", "30 Flock cameras detected in one minute near your location"])
+def test_hat_top_drive_alert_preserves_the_timer_counters_and_footer(app, monkeypatch, label):
+    app.cfg["alert_place"] = "top"
+    press(app, "ENTER")
+    status = app.drive.status()
+    status["elapsed"] = 1574
+    monkeypatch.setattr(app.drive, "status", lambda: status)
+    app.toast_until = 0
+    before = app.compose()
+    monkeypatch.setattr(recon_screens, "drive_alert", lambda _: {"alert": {"label": label}})
+    monkeypatch.setattr(app, "banners", lambda *_: ["drive"])
+    after = app.compose()
+    width, bottom = app.display.width, app.square.bottom
+    counters_end = app.square.top + 2 + 4 * app.square.row - 1
+    assert before.crop((0, 0, width, counters_end)) == after.crop((0, 0, width, counters_end))
+    assert before.crop((0, bottom, width, width)) == after.crop((0, bottom, width, width))
+    assert before != after
+    assert "Flock" in words(on_hat(app, monkeypatch))
+
+
 def test_hat_keys_say_which_are_saved_and_what_the_last_test_said(app, monkeypatch):
     app.open("Keys")
     assert "Scan a QR code, then paste all your keys in a web page." in words(on_hat(app, monkeypatch))

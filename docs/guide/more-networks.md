@@ -13,9 +13,27 @@ These matter more than anything else:
 
 **Rows per device** does not change how many networks you find. **Full track** only adds more rows for the same networks.
 
+## Continuous scanning and alerts
+
+During a wardrive, Wi-Fi adapters run repeated sweeps on their own workers while Bluetooth discovery runs on a separate worker. With **Pause between sweeps > None**, Quartermaster adds no optional rest between Wi-Fi sweeps. An alert's sound plays on another worker, so waiting for the speaker does not stop either scan.
+
+A radio visits channels in turn; continuous scanning cannot mean hearing every channel at the same instant. Sweep duration, operating-system scan limits, a selected battery-saving pause and [Power guard](power.md) still affect when a channel is heard again. **Alert pacing** changes notification timing only. It does not slow the radio loops.
+
+## How Bluetooth is scanned
+
+The normal wardrive and Recon scanner starts a long-lived BlueZ **Bluetooth Low Energy (BLE)** discovery session on one Bluetooth controller. Discovery stays active between reads. **Bluetooth check**, which defaults to **1 s**, is how often wardriving reads the discovered devices and their current information; choosing **0.5 s** reads it more often without starting and stopping discovery each time.
+
+Advertisements can provide a device address, name, signal strength, service identifiers, manufacturer data and service data. The detection rules use that information to recognize supported devices. The wardrive logger uses accepted observations with the GPS fix to place devices in the log. Alerts can work while waiting for the first GPS fix; logging waits for a usable fix. Neither path pairs with or connects to the discovered device.
+
+The active scan requests **LE**, not a Bluetooth Classic inquiry. Existing Classic records supplied by BlueZ can still be parsed, but that is not full active Classic discovery. The normal scanner uses one controller; [fox hunt](alerts.md#fox-hunt) has a separate path that can listen with multiple Bluetooth adapters. Added nodes can also supply their own BLE observations.
+
+Unchanged BlueZ cache entries are not treated as fresh radio sightings. A changed name, manufacturer payload, service payload or other detection evidence is checked even if the signal-strength number stays the same; it does not manufacture a fresh GPS log row or a new point in Recon's following history solely because cached metadata changed. If discovery stops or the controller disappears, Quartermaster retries and reports the scan state. Individual BlueZ calls have explicit timeouts; reconnecting can require several calls.
+
+BlueZ documents the distinction between LE and Classic discovery and the advertisement fields in its [Adapter API](https://bluez.readthedocs.io/en/latest/adapter-api/) and [Device API](https://bluez.readthedocs.io/en/latest/device-api/).
+
 ## How the bands are shared
 
-- **Adapters in the Cardputer** each sweep every band they support. A tri-band adapter covers 2.4, 5 and 6 GHz in one sweep, while the built-in Wi-Fi keeps sweeping 2.4 GHz beside it. Quartermaster gives each adapter a full sweep of its bands.
+- **Adapters in the Cardputer** request scans across their supported bands. A tri-band adapter can scan 2.4, 5 and 6 GHz while the built-in Wi-Fi scans 2.4 GHz beside it. The driver and regulatory settings determine the channels actually visited.
 - **Nodes** split the channels between them, so with more nodes each channel is heard more often. See [Nodes](nodes.md).
 - **Listening adapters** (Deep scan) also split the channels between them, each on its own share.
 - **Wi-Fi bands kept** only leaves networks out of the log. It never finds more.
@@ -24,16 +42,20 @@ For 6 GHz you need a Wi-Fi 6E adapter (MT7921AU or MT7925U). See [Wi-Fi adapters
 
 ## How fast an adapter scans
 
-A sweep is one pass of an adapter over every channel it has. How long a sweep takes is up to the adapter and its bands, and no setting makes a radio sweep faster. On a CardputerZero, the built-in Wi-Fi sweeps 2.4 GHz in about 0.7 seconds. An MT7921AU adapter sweeps all three bands in about 5 seconds: 0.8 for 2.4 GHz, 1.8 for 5 GHz and 2.6 for 6 GHz. What Quartermaster does is add no wait of its own between sweeps:
+A sweep is one scan requested from an adapter. Its duration depends on the driver, channels visited, connection state and radio conditions. With **Pause between sweeps > None**, Quartermaster adds no optional rest after a successful sweep, but the operating system can still delay the next one.
 
-- **The next sweep is asked for right away.** Linux tells Quartermaster the moment an adapter has finished a sweep. Quartermaster reads the results right then and asks for the next sweep. NetworkManager takes that request only from 1.5 seconds after the last sweep began, and asked any sooner it can hold the request back for seconds. So after a very short sweep, like the 0.7 seconds of the built-in Wi-Fi on 2.4 GHz, Quartermaster asks 1.6 seconds after the last sweep began.
-- **Long sweeps are read as they go.** A sweep over three bands can take several seconds. Every 2 seconds Quartermaster reads what the adapter has heard so far, so a network reaches the screen and the alerts within about 2 seconds of being heard.
-- **Nothing heard in between is lost.** Everything an adapter heard since its results were last read goes into the log, up to 25 seconds back, each network at the place where it was heard.
-- **It falls back by itself.** Where Quartermaster cannot hear from Linux when a sweep ends, it reads the results once a second until no new ones arrive, as older versions always did.
+- **Kernel events keep the next sweep moving.** When Linux supplies scan events, Quartermaster checks them every 0.1 seconds and reads the results after a sweep finishes or aborts. Before requesting another managed scan, it leaves at least 1.6 seconds from the last observed scan start. A short sweep can therefore finish before the next request is allowed.
+- **Long managed sweeps can deliver partial results.** With kernel events available, Quartermaster reads an ongoing scan's available results about every 2 seconds. This can get detections to the screen and alerts before the whole sweep finishes. It is not a two-second delivery guarantee: command delays, detection checks and queued alerts can add time. Direct scans through `iw` or the radio helper normally return their results when the scan completes.
+- **Recent cached results are retained across reads.** Quartermaster uses a lookback of up to 25 seconds between reads, extended for a longer current sweep. When available, kernel timestamps suppress duplicate observations. This helps preserve results heard between reads; it cannot recover entries already missing from the kernel cache. GPS eligibility, logging filters and storage failures still determine what reaches a saved log.
+- **It falls back by itself.** Without usable scan events, Quartermaster polls the results once a second until the count of fresh entries holds steady or the scan wait reaches its limit. A quiet part of a scan can look finished to this fallback, so its read count is not a precise count of completed radio sweeps.
 
-An adapter that is connected to a network sweeps about every 8 seconds, because NetworkManager allows a connected adapter no more. That is the built-in Wi-Fi while it is on your home network. Away from the networks it knows, it is not connected and sweeps again as soon as NetworkManager allows.
+The usual NetworkManager Wi-Fi backend limits scan starts to at least **1.5 seconds apart while disconnected** and **8 seconds apart while connecting or connected**, as its [scan scheduling code](https://github.com/NetworkManager/NetworkManager/blob/1.52.0/src/core/devices/wifi/nm-device-wifi.c) shows. These are minimum intervals, not guaranteed repeat rates; a busy adapter or a longer sweep can take more time. Quartermaster preserves these limits.
 
-**Pause between sweeps** adds a rest after each sweep to save battery. [Power guard](power.md) spaces out the sweeps of an adapter only while USB power runs short. To hear each channel more often, add adapters or [nodes](nodes.md).
+For example, the [scheduler tests](../../tests/test_sweeps.py) model a short 0.68-second sweep and a longer 5-second sweep with a disconnected adapter. The short one waits for the next allowed start; the longer one can be followed by another request as soon as it finishes. These are simulated timing examples, not measurements of your hardware.
+
+**Pause between sweeps** adds a rest after each sweep to save battery. [Power guard](power.md) can stagger startup and slow or park extra adapters after detecting USB power trouble. Additional adapters or [nodes](nodes.md) can improve channel coverage when the power supply and drivers support them.
+
+If NetworkManager explicitly refuses a scan request, or its scan tool is missing, the adapter reports an error and retries. An accepted scan that simply hears nothing is still a valid empty sweep. Check the Hardware screen when an adapter reports a problem; a running wardrive does not mean every attached radio is succeeding.
 
 To see how fast the adapters of your own device sweep, the repository has a tool. Stop the wardrive, then run it on the device, in a copy of the repository:
 
@@ -73,12 +95,12 @@ During a wardrive, power saving goes off on USB adapters, and their transmit pow
 
 ## An honest note
 
-Deep scan, All adapters listen, Direct scans, Radio tuning and Power guard are designed and tested not to cost you networks:
+Deep scan, All adapters listen, Direct scans, Radio tuning and Power guard have safeguards to preserve coverage:
 
 - An adapter only listens when every one of its bands is still covered by normal scans (with a single listening adapter, nodes count for 2.4 and 5 GHz). 6 GHz is always kept by an adapter that scans normally.
 - The only 6 GHz adapter always keeps scanning normally.
 - If the processor gets too busy, listening adapters go back to normal scans one at a time.
-- When power is fine, Power guard changes nothing.
+- Power guard can stagger startup even before trouble appears. It slows or parks extra adapters when it detects trouble; it protects the built-in radio, GPS and nodes from those reductions.
 
 Still, every street and every set of adapters is different. Whether an option finds **more** networks for you depends on your route and hardware. The only way to know is to compare.
 
@@ -102,6 +124,6 @@ For each band it prints how many unique networks each set found, how fast new on
 - **The built-in Wi-Fi** of a 3B+ or 4B sweeps 2.4 and 5 GHz. On a Zero W, Zero 2 W or 3B it sweeps 2.4 GHz only. See [Wi-Fi adapters](wifi-adapters.md#on-a-diy-raspberry-pi).
 - **Set the Pi's own Wi-Fi country.** Quartermaster never changes it, on a Pi either. A ready SD card image does not set one. Until you set it, Wi-Fi keeps to the channels that are allowed everywhere, which leaves out 6 GHz and a few other channels. Set it on the **Localisation** page of Raspberry Pi Imager, or log in and run `sudo raspi-config nonint do_wifi_country US` with your own two-letter country code in place of `US`.
 - **Settings > Country** sets the channels the nodes use and the channels Deep scan listens on, as on the CardputerZero. A Pi has no LoRa band to set.
-- **Sweeps follow one another as closely as NetworkManager allows** on a Pi too, as [How fast an adapter scans](#how-fast-an-adapter-scans) says. A Pi whose built-in Wi-Fi is connected to your network sweeps with it about every 8 seconds.
+- **Sweeps follow one another as closely as NetworkManager allows** on a Pi too, as [How fast an adapter scans](#how-fast-an-adapter-scans) says. A connected built-in adapter normally has the same minimum eight-second interval, and actual scans can take longer.
 - **The options that can help** need the radio helper. The Pi package and the ready images have it. See [Deep scan](deep-scan.md#on-a-diy-raspberry-pi).
 - **To compare two drives,** copy the logs off the Pi as [Files and logs](files.md#on-a-diy-raspberry-pi) shows.
