@@ -1,6 +1,7 @@
 import http.client
 import io
 import json
+import sys
 import wave
 
 import pytest
@@ -78,6 +79,26 @@ def test_only_a_paired_setup_page_can_add_and_remove_a_sound(tmp_path):
         assert server.sounds() == ["Fixture"]
         assert browser.request("POST", "/sound-remove", {"name": "Fixture", "csrf": server.csrf})[0] == 303
         assert not server.sounds()
+    finally:
+        server.stop()
+
+
+def test_paired_upload_reports_missing_optional_numpy_and_preserves_sound(tmp_path, monkeypatch):
+    library = tmp_path / "tones"
+    library.mkdir()
+    existing = library / "Fixture.wav"
+    original = short_wav()
+    existing.write_bytes(original)
+    server = SetupServer(tmp_path / "logs", accounts_path=tmp_path / "accounts", port=0,
+                         host="127.0.0.1", sounds_dir=library)
+    server.start()
+    try:
+        browser = unlocked(server)
+        monkeypatch.setitem(sys.modules, "numpy", None)
+        status, body = post_wav(server, browser.cookie, server.csrf, original)
+        assert status == 200 and body["ok"] is False and "NumPy" in body["detail"]
+        assert existing.read_bytes() == original and server.sounds() == ["Fixture"]
+        assert browser.request("GET", "/")[0] == 200
     finally:
         server.stop()
 

@@ -368,6 +368,10 @@ class SetupServer:
                 return False, "There are %d sounds already. Delete one first." % tones.MY_LIMIT
             try:
                 samples = tones.read_wav(raw)
+            except ModuleNotFoundError as error:
+                if error.name != "numpy":
+                    raise
+                return False, "Sound import is unavailable on this build. It requires NumPy."
             except ValueError:
                 return False, "That is not a sound Quartermaster can play. Try an MP3 or WAV."
             data = (samples * 32767 * tones.PEAK).round().astype("<i2").tobytes()
