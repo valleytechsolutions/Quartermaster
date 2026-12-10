@@ -509,6 +509,8 @@ The two packages cannot be installed together.
 
 **Sound.** The HATs have no speaker. Alert tones play on the Pi's sound output, if it has one.
 
+On either HAT, open **Settings > My alert sounds** to preview a clip with **OK**. Use **K3** for actions when the list contains sounds. To add a WAV or MP3, open phone setup and select the file there. The browser converts the first six seconds before sending it to the Pi. You can also copy a WAV into the `tones` folder next to `logs`. Playing an MP3 copied directly to that folder requires `ffmpeg` on the Pi. Choose the saved sound under **Settings > Alert me about**.
+
 **Battery.** A Pi has no battery of its own. The battery level shows at the top of the screen only when the Pi's power supply reports a battery to Linux. Only then does Quartermaster save a running wardrive at 5 % and close at 3 %, as it does on the CardputerZero. Without one, there are no battery warnings, so use a power supply or a USB battery that gives enough current for the Pi and everything plugged into it.
 
 **Updates.** There is no AppStore on a Pi. **Settings > Check for updates** asks GitHub for the newest Pi release, and says when there is a newer one. Nothing is downloaded. To update, install the `quartermaster-pi` package of the newest Pi release, or flash its newest image. **Updating** and **Flashing the newest image** under [Good to know](#good-to-know) show both ways, and what to copy before you flash. The Pi releases are on the [releases page](https://github.com/valleytechsolutions/Quartermaster/releases). Never run the one command of the README on a Pi, because it always fetches the CardputerZero package from the release with the **Latest** badge.
