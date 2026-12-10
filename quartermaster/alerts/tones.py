@@ -533,6 +533,31 @@ class Player:
             self._wake.set()
         return accepted
 
+    def prepare(self, wanted):
+        """Make the tones of (tone, volume) pairs ahead, on a quiet thread of their own, so the first alert of each
+        plays at once: a Crow caw takes over a second to make on a CardputerZero. Returns the thread, or None."""
+        wanted = [(tone, volume) for tone, volume in dict.fromkeys(wanted)
+                  if tone != "silent" and volume != "off" and known(tone)]
+        if not wanted or not self.available():
+            return None
+
+        def make():
+            try:
+                os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+            except (AttributeError, OSError):
+                pass
+            for tone, volume in wanted:
+                if self._stopping:
+                    return
+                try:
+                    self.path(tone, volume, plain=not self.route())
+                except Exception:
+                    from quartermaster.system import faults
+                    faults.note("Alert tone")
+        thread = threading.Thread(target=make, daemon=True, name="tones-ahead")
+        thread.start()
+        return thread
+
     def stop(self):
         self._stopping = True
         self._wake.set()

@@ -89,7 +89,7 @@ There are 22 tones to choose from, and **Silent**:
 
 You can add your own MP3 or WAV files and pick them as tones, up to 20 sounds. Each plays its first 6 seconds, as loud as the other tones.
 
-- **Copy them in.** Put the files in the **tones** folder, inside the **quartermaster** folder in your home folder (`~/quartermaster/tones`), for example with SFTP or WinSCP. The file's name, without `.mp3` or `.wav`, is the tone's name. MP3 files need `ffmpeg`. If an MP3 does not show up, install it with `sudo apt install ffmpeg`, or use a WAV file.
+- **Copy them in.** Put the files in the **tones** folder, inside the **quartermaster** folder in your home folder (`~/quartermaster/tones`), for example with SFTP or WinSCP. On a DIY Pi flashed from a ready image, the folder is `/var/lib/quartermaster/quartermaster/tones`. The file's name, without `.mp3` or `.wav`, is the tone's name. MP3 files need `ffmpeg`. If an MP3 does not show up, install it with `sudo apt install ffmpeg`, or use a WAV file.
 - **Or add one from your phone.** Open **Settings > Keys**, then **Set up from a phone or PC**. Under **Alert sounds**, choose the file, give it a name and press **Add sound**.
 
 In **Alert me about**, your sounds come after the built-in tones, just before **Silent**. **Settings > My alert sounds** lists them and the kinds that play each one. **OK** plays it, **A** opens the setup page and **D** deletes it. Kinds that played a deleted sound go back to their default tone. Only add sounds you have the right to use.
@@ -120,8 +120,8 @@ After **N**, the device's address is kept in **Settings > No alerts for** (up to
 
 - A device alerts once while it is around. Flock and other fixed cameras alert once per drive. Moving devices, such as body cameras, may alert again after they have been gone for 15 minutes (**Settings > Alert again (moving devices)**).
 - Weak hints are saved but do not alert (**Settings > Alert from**). Weak signals below **Settings > Only when signal is above** are saved but do not alert.
-- No tones in the first minute of a wardrive. Those alerts still show.
-- A Flock tone plays at most once a minute, a My alert every 30 seconds, Meta glasses every 2 minutes, body cameras and other kinds every 5 minutes. In a busy town a kind sounds less often.
+- A new device sounds its tone at once, from the start of the wardrive. The tones of the kinds you picked are made ready when the wardrive starts.
+- A Flock tone plays at most every 15 seconds, a My alert every 15 seconds, Meta glasses every 30 seconds, body cameras every 5 minutes and other kinds every minute. In a busy town a kind sounds less often. Flock cameras, body cameras, Meta glasses and My alerts never wait for the tone of another kind.
 - A flood of new devices of one kind mutes that kind for 5 minutes. Flock cameras, body cameras, Meta glasses and My alerts are never muted.
 
 ### My alerts

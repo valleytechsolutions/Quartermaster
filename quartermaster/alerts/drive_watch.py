@@ -58,7 +58,8 @@ DEFAULT_TYPES = ["flock", "axon", "glasses", "mine"]
 DEFAULT_TONES = dict({key: "blip" for key in TYPES}, axon="siren", flock="caw", glasses="ping", adult="oolala")
 FIRST_HIT = {"flock", "alpr", "axon", "ring", "camera", "glasses", "drone", "hacker", "lorawan", "mine"}
 FIXED = frozenset({"flock", "alpr", "ring", "camera", "raven", "lorawan"})
-TONE_GAP = {"flock": 60.0, "axon": 300.0, "glasses": 120.0, "mine": 30.0}
+TONE_GAP = {"flock": 15.0, "axon": 300.0, "glasses": 30.0, "mine": 15.0}
+OTHER_GAP = 60.0
 TONE_PRIORITY = {"axon": 99, "mine": 98}
 QUIET = {"eviltwin": 1800.0, "burst": 600.0, "deauth": 600.0}
 INCIDENTS = {"eviltwin": "eviltwin", "deauth": "deauth", "burst": "hacker"}
@@ -67,9 +68,9 @@ INCIDENT_GRADES = {"eviltwin": "high", "deauth": "medium", "burst": "medium"}
 BANNER_SECONDS, AXON_BANNER_SECONDS = 6.0, 10.0
 BANNER_MIN, BANNER_EXTEND, BANNER_MAX, BANNER_WAITING = 3.0, 3.0, 12.0, 3
 RUN_SECONDS, RUN_SPACING, PASS_SECONDS = 30.0, 0.4, 600.0
-TONE_SPACING, TONES_PER_HOUR, URGENT_PER_HOUR = 8.0, 30, 6
+TONE_SPACING, TONES_PER_HOUR, URGENT_PER_HOUR = 4.0, 30, 6
 CARD_REST = {"axon": 300.0}
-START_SILENCE, QUIET_SECONDS = 60.0, 600.0
+START_SILENCE, QUIET_SECONDS = 0.0, 600.0
 BACKOFF_TONES, BACKOFF_WINDOW, BACKOFF_MAX = 5, 600.0, 240.0
 FLOOD_COUNT, FLOOD_WINDOW, FLOOD_QUIET, FIRST_FLOOD = 15, 60.0, 300.0, 30
 HANDOFF_SECONDS, TWIN_SECONDS, DRAGON_FOLD_SECONDS, DRAGON_PASS = 20.0, 60.0, 30.0, 120.0
@@ -360,6 +361,17 @@ class DriveWatch:
         if self.threads and self._thread is None:
             self._thread = threading.Thread(target=self._run, daemon=True, name="drive-alerts")
             self._thread.start()
+        self.prepare()
+
+    def prepare(self):
+        """Make the tones of the kinds that alert ahead, so the first alert of each sounds at once."""
+        s = self.settings
+        prepare = getattr(self.player, "prepare", None)
+        if prepare is None or not s["tones"] or s["volume"] == "off":
+            return None
+        return prepare([(s["sounds"].get(kind, DEFAULT_TONES.get(kind, "blip")), s["volume"])
+                        for kind in sorted(s["types"] | ({"mine"} if s["watch"] else set()))
+                        if kind in TYPES and kind not in s["mute"]])
 
     def utc(self, fallback=None):
         """The time from the GPS once it has told it, as the CardputerZero has no battery clock; until then
@@ -984,7 +996,7 @@ class DriveWatch:
             self._backoff[category] = 0
             self._streak.pop(category, None)
         self._kind_alert_at[category] = now
-        base = TONE_GAP.get(category, 300.0)
+        base = TONE_GAP.get(category, OTHER_GAP)
         gap = min(base * 2 ** self._backoff.get(category, 0), max(base, BACKOFF_MAX))
         if now - self._tone_at.get(category, -1e9) < gap:
             return False
@@ -992,20 +1004,21 @@ class DriveWatch:
             self._tones.popleft()
         played = self._kind_tones.setdefault(category, deque())
         urgent = category in TONE_PRIORITY
+        core = category in TONE_GAP         # Flock, body cams, Meta glasses and My alerts never wait on another kind
         if urgent:
             if sum(1 for at in played if now - at < 3600) >= URGENT_PER_HOUR:
                 return False
         else:
-            if self._tones and now - self._tones[-1][0] < TONE_SPACING:
+            if not core and self._tones and now - self._tones[-1][0] < TONE_SPACING:
                 return False
-            if sum(1 for _, counted in self._tones if counted) >= TONES_PER_HOUR:
+            if not core and sum(1 for _, counted in self._tones if counted) >= TONES_PER_HOUR:
                 return False
         priority = TONE_PRIORITY.get(category, min(PRIORITY.get(category, 50), 90))
         if not self.player.play(tone, s["volume"], kind=category, priority=priority):
             self.no_speaker = self.no_speaker or not self.player.available()
             return False
         self._tone_at[category] = now
-        self._tones.append((now, not urgent))
+        self._tones.append((now, not urgent and not core))
         played.append(now)
         while played and now - played[0] > 3600:
             played.popleft()

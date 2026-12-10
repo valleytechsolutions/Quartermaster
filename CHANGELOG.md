@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.2
+
+- Optimized detection.
+
 ## 1.5.1
 
 - Optimized detection.

@@ -295,7 +295,7 @@ def test_tones_are_spaced_capped_and_follow_the_settings(tmp_path, monkeypatch):
     clock.advance(1)
     w.offer_ble(AXON_BLE)
     w.drain()
-    assert w.player.calls == [("caw", "flock"), ("siren", "axon")]
+    assert w.player.calls == [("caw", "flock"), ("ping", "glasses"), ("siren", "axon")]
     assert len(w.alert_list()) == 4
     muted = watch(tmp_path / "m", drive_alert_mute=["axon"])
     muted.offer_ble(AXON_BLE)
@@ -312,6 +312,7 @@ def test_tones_are_spaced_capped_and_follow_the_settings(tmp_path, monkeypatch):
     assert muted.player.calls == silent.player.calls == [] and len(muted.alert_list()) == len(silent.alert_list())
     assert chosen.player.calls == [("yelp", "axon")] and removed.player.calls == [("siren", "axon")]
     monkeypatch.setattr(drive_watch, "BACKOFF_TONES", 999)
+    monkeypatch.setattr(drive_watch, "TONE_GAP", {"axon": 300.0})     # Flock as a kind that is capped
     w = watch(tmp_path / "h", clock)
     for i in range(40):
         w.offer_wifi([wifi("B4:1E:52:00:01:%02X" % i)])
@@ -1100,19 +1101,21 @@ def test_body_cams_after_the_first_siren_fold_into_the_banner_silently(tmp_path)
 def test_alert_tones_back_off_in_a_town_full_of_cameras_and_recover(tmp_path):
     clock = Clock()
     w = watch(tmp_path, clock)
+    step = drive_watch.TONE_GAP["flock"] + 1
     for i in range(40):
         w.offer_wifi([wifi("B4:1E:52:00:02:%02X" % i)])
         w.drain()
-        clock.advance(61)
+        clock.advance(step)
     played = [a["seen"] for a in reversed(w.alert_list()) if a.get("tone")]
     gaps = [b - a for a, b in zip(played, played[1:])]
-    assert len(w.alert_list()) == 40 and gaps[:4] == [61] * 4
-    assert min(gaps[4:9]) >= 120 and min(gaps[9:]) >= 240 and len(played) <= 16
+    assert len(w.alert_list()) == 40 and gaps[:4] == [step] * 4
+    assert min(gaps[4:9]) >= 2 * drive_watch.TONE_GAP["flock"] and min(gaps[9:]) >= 4 * drive_watch.TONE_GAP["flock"]
+    assert len(played) <= 16
     clock.advance(drive_watch.BACKOFF_WINDOW)
     for i in range(2):
         w.offer_wifi([wifi("B4:1E:52:00:03:%02X" % i)])
         w.drain()
-        clock.advance(61)
+        clock.advance(step)
     assert [a.get("tone") for a in w.alert_list()[:2]] == [True, True]
 
 
@@ -1423,21 +1426,50 @@ def test_quiet_cuts_off_a_tone_and_drops_the_waiting_ones(tmp_path, monkeypatch)
     assert not w.quiet() and w.quiet_left() == 0
 
 
-def test_no_tones_in_the_first_minute_of_a_wardrive(tmp_path):
+def test_the_first_alert_of_a_wardrive_sounds_at_once(tmp_path):
     clock = Clock()
     w = watch(tmp_path, clock, fresh=True)
     w.offer_ble(dict(AXON_BLE, address_type=0))
     w.offer_wifi([wifi("B4:1E:52:00:00:01", "cam")])
     w.drain()
-    assert len(w.alert_list()) == 2 and w.banner() is not None and w.player.calls == []
-    clock.advance(drive_watch.START_SILENCE - 1)
-    w.offer_ble(dict(AXON_BLE, address="11:22:33:44:55:01", address_type=0))
+    assert len(w.alert_list()) == 2 and w.banner() is not None
+    assert w.player.calls == [("siren", "axon"), ("caw", "flock")]
+
+
+def test_a_new_flock_camera_sounds_even_right_after_another_kind_and_after_many_tones(tmp_path):
+    clock = Clock()
+    w = watch(tmp_path, clock, fresh=True)
+    w.offer_ble(dict(AXON_BLE, address_type=0))
     w.drain()
-    assert w.player.calls == []
-    clock.advance(1)
-    w.offer_ble(dict(AXON_BLE, address="11:22:33:44:55:02", address_type=0))
-    w.drain()
-    assert w.player.calls == [("siren", "axon")]
+    for i in range(40):
+        clock.advance(drive_watch.TONE_GAP["flock"] * 2 ** drive_watch.BACKOFF_TONES)
+        w.offer_wifi([wifi("B4:1E:52:00:01:%02X" % i, "cam")])
+        w.drain()
+    assert w.player.calls.count(("caw", "flock")) == 40
+
+
+def test_the_kinds_that_alert_have_their_tones_made_ahead(tmp_path):
+    asked = []
+
+    class Ahead(Player):
+        def prepare(self, wanted):
+            asked.append(list(wanted))
+    w = DriveWatch({"drive_alert_types": ["flock", "axon", "ring"], "drive_alert_mute": ["ring"]}, Gps(FIX),
+                   tmp_path, player=Ahead(), threads=False)
+    w.start(0)
+    assert sorted(asked[0]) == [("caw", "medium"), ("siren", "medium")]
+    w.configure({"drive_alert_tones": False})
+    assert w.prepare() is None and len(asked) == 1
+
+
+def test_a_player_makes_tones_ahead_once_and_quietly(tmp_path):
+    player = tones.Player(tmp_path)
+    player.command = "aplay"
+    made = player.prepare([("caw", "medium"), ("caw", "medium"), ("silent", "high"), ("blip", "off")])
+    made.join(10)
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["caw-medium.wav"]
+    player.command = None
+    assert player.prepare([("ping", "high")]) is None
 
 
 def test_tone_volume_starts_at_medium_and_a_saved_one_stays(tmp_path):

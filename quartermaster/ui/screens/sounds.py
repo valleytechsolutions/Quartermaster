@@ -32,7 +32,7 @@ class MySounds(Screen, ListMixin):
         kinds = used_by(app, sounds[self.index])
         if kinds:
             return "Plays for " + ", ".join(drive_watch.NAMES[kind] for kind in kinds) + "."
-        return "Not chosen for any kind yet. Pick it in Alert me about."
+        return "Unused. Pick it in Alert me about."
 
     def hints(self, app):
         if not self.sounds():

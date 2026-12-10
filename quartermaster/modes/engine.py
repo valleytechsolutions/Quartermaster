@@ -480,6 +480,7 @@ class Wardrive:
             watch.stop()
         elif watch is not None:
             watch.configure(self.cfg)
+            watch.prepare()
         elif self.state == "running":
             self._watch_on()
         replan = getattr(self.mesh, "replan", None)
@@ -1006,6 +1007,9 @@ class Wardrive:
         _, now, fix = self._position()
         arrived = self.node_clock()
         min_rssi = self.cfg.get("min_rssi", -100)
+        watch = self.watch
+        if watch is not None:
+            watch.offer_wifi(networks)      # first, so an alert never waits for the sweep to be logged
         for net in () if self.waiting else networks:
             try:
                 when, place = self._placed(net, now, fix)
@@ -1013,9 +1017,6 @@ class Wardrive:
                     self._wifi_seen(net, when, place, min_rssi)
             except Exception:
                 faults.note("Logging a Wi-Fi network")
-        watch = self.watch
-        if watch is not None:
-            watch.offer_wifi(networks)
 
     def _wifi_seen(self, net, now, fix, min_rssi):
         if net["rssi"] < min_rssi or (self._bands and net["band"] not in self._bands):
