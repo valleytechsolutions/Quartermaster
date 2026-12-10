@@ -97,3 +97,32 @@ def test_stock_and_diy_launches_do_not_start_a_session_bus_client(monkeypatch):
     assert app.session is None
     app.update(True)
     app.close()
+
+
+def test_temporary_worker_start_failure_retries_while_the_same_task_remains_active(monkeypatch):
+    session = Session()
+    session.reply.set()
+    awake = nested(monkeypatch, lambda address: session)
+    start = threading.Thread.start
+    attempts = []
+    now = [100.0]
+
+    def busy_once(worker):
+        attempts.append(worker)
+        if len(attempts) == 1:
+            raise RuntimeError("cannot start a thread")
+        return start(worker)
+
+    monkeypatch.setattr(launcher.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(threading.Thread, "start", busy_once)
+    try:
+        awake.update(True)
+        for _ in range(4):
+            awake.update(True)
+        assert len(attempts) == 1 and not session.requested.is_set()
+        now[0] += launcher.SESSION_RETRY
+        awake.update(True)
+        assert session.requested.wait(3) and len(attempts) == 2
+    finally:
+        awake.close()
+    assert session.closed.wait(3)

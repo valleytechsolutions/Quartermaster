@@ -1,13 +1,14 @@
 """Keep Gh0st's foreground app awake while it is busy.
 
-Only the awake message is used. Without hello, Gh0st keeps its normal pause/resume behavior for a stock app.
-The protocol is documented in CardPuterZeroOS/docs/apps.md; its shell accepts awake independently of hello.
+Direct launches use only the awake message and keep the normal stock pause/resume behavior. A nested
+launch uses the child-scoped ScreenSaver inhibitor documented in CardPuterZeroOS/docs/apps.md.
 """
 
 from contextlib import contextmanager
 import os
 import socket
 import threading
+import time
 
 ENV = "GH0ST_SHELL_FD"
 FLAGS = getattr(socket, "MSG_NOSIGNAL", 0) | getattr(socket, "MSG_DONTWAIT", 0)
@@ -36,21 +37,25 @@ class _SessionHold:
         self.active = False
         self.closed = False
         self.worker = None
+        self.retry_at = 0
 
     def update(self, active):
         with self.changed:
             if self.closed or active == self.active:
-                return
-            self.active = active
+                return True
             if self.worker is None:
+                if time.monotonic() < self.retry_at:
+                    return False
                 self.worker = threading.Thread(target=self._run, daemon=True, name="gh0st-idle")
                 try:
                     self.worker.start()
                 except RuntimeError:
                     self.worker = None
-                    self.active = False
-                    return
+                    self.retry_at = time.monotonic() + SESSION_RETRY
+                    return False
+            self.active = active
             self.changed.notify()
+            return True
 
     def close(self):
         with self.changed:
@@ -141,8 +146,7 @@ class Awake:
     def update(self, active):
         active = bool(active)
         if self.session is not None:
-            if self.sent != active:
-                self.session.update(active)
+            if self.sent != active and self.session.update(active):
                 self.sent = active
             return
         if self.sock is None or self.sent == active:
