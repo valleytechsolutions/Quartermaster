@@ -28,6 +28,8 @@ USB_TTY = re.compile(r"tty(ACM|USB)\d+")
 # The ESP32-C5's own USB port, and the USB-serial bridges of ESP32-C5 boards. A bridge can be a GPS as well.
 NODE_NATIVE = "303a:1001"
 NODE_BRIDGES = ("10c4:ea60", "1a86:55d4", "1a86:7523", "1a86:55d3")
+NODE_GPIO = "gpio"
+TOP_PORT_POWER = Path("/sys/class/leds/ext_5v_out/brightness")
 
 # Driver name -> chipset family, for the adapter line in the UI.
 DRIVER_CHIPSETS = {
@@ -359,6 +361,25 @@ def by_id_links(by_id=BY_ID):
     return {_real(os.path.join(str(by_id), name)): os.path.join(str(by_id), name) for name in names}
 
 
+def cardputer_uart(dev=Path("/dev")):
+    """The CardputerZero's first UART (GPIO 14 and 15) as a real path, never the Bluetooth one. None when missing."""
+    bluetooth = _target(Path(dev) / "serial1")
+    for name in ("serial0", "ttyS0"):
+        port = _target(Path(dev) / name)
+        if port is not None and port != bluetooth:
+            return str(port)
+    return None
+
+
+def top_port(dev=Path("/dev"), power=TOP_PORT_POWER):
+    """The UART on the CardputerZero's top port, for a node wired to its TX, RX, 5 V and GND. None elsewhere.
+
+    It is the same UART as the Cap and the Grove port."""
+    if not Path(power).exists():
+        return None
+    return cardputer_uart(dev)
+
+
 def gps_candidates(sys_tty=SYS_TTY, dev=Path("/dev"), extra=(), *, cardputer=True):
     """Serial ports that may carry NMEA, most likely first: USB receivers, then the cap and Grove UART.
 
@@ -380,13 +401,9 @@ def gps_candidates(sys_tty=SYS_TTY, dev=Path("/dev"), extra=(), *, cardputer=Tru
     found.sort(key=lambda item: not item["likely"])
     # The Cardputer's first UART carries its Cap / Grove GPS. On a DIY Pi it may be the console.
     if cardputer:
-        bluetooth = _target(Path(dev) / "serial1")
-        for name in ("serial0", "ttyS0"):
-            port = _target(Path(dev) / name)
-            if port is not None and port != bluetooth:
-                found.append({"path": str(port), "kind": "uart", "usb_id": "",
-                              "label": "Cap / Grove UART", "likely": True})
-                break
+        port = cardputer_uart(dev)
+        if port is not None and "node" not in (port_holder(port), port_mark(port)):
+            found.append({"path": port, "kind": "uart", "usb_id": "", "label": "Cap / Grove UART", "likely": True})
     for path in extra:
         if path and all(c["path"] != path for c in found):
             found.insert(0, {"path": path, "kind": "custom", "usb_id": "", "label": "Custom port", "likely": True})

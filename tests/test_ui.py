@@ -3397,3 +3397,18 @@ def test_a_newer_install_ends_the_run_for_a_restart_only_when_nothing_is_recordi
     assert not app.wardriving and app.drive.log_path.exists()
     app.restart_if_updated()
     assert not app.running and app.restart_for == "9.9.9"
+
+
+def test_the_top_port_set_for_a_stamp_c5_takes_the_uart_from_a_cap_or_grove_gps(tmp_path):
+    app = make_app(tmp_path, gps_source="/dev/ttyS0")
+    app.change("top_port", "node")
+    assert app.cfg["gps_source"] == "auto" and app.gps.mode == "auto" and app.nodes.top_on
+    assert config.load(tmp_path / "config.json")["top_port"] == "node"
+    app.change("gps_source", "/dev/ttyS0")
+    assert app.cfg["top_port"] == "gps" and not app.nodes.top_on
+    assert config.load(tmp_path / "config.json")["top_port"] == "gps"
+
+
+def test_the_top_port_setting_is_only_on_the_cardputer(tmp_path):
+    keys = [item[0] for item in screens.Settings().items]
+    assert "top_port" in keys and "top_port" not in [item[0] for item in screens.Settings(diy=True).items]

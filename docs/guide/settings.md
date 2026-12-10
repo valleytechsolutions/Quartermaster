@@ -73,6 +73,7 @@ Nodes are not in Settings. Since version 1.4.10 they have their own menu: press 
 | GPS source | **Auto**, gpsd, USB (ttyUSB0), USB (ttyACM0), Cap / Grove, Off | Auto finds a USB, Cap LoRa or Grove GPS by itself. Off means nothing can be logged. |
 | GPS accuracy needed | **Any fix**, Fair, Good, Best | Rows wait until the fix is at least this good. Fair, Good and Best mean an HDOP of 10, 5 and 2 or lower. (HDOP is a number for how precise the fix is. Lower is better.) |
 | Cap and Grove power | **When needed**, Leave off | Switches on 5 V power for a GPS on the cap or the Grove port. |
+| Top port TX/RX | **GPS**, Stamp C5 node | Stamp C5 node: a Stamp-C5 wired to 5V, GND, TX and RX of the top port joins **My nodes**, and can be the hub of wireless nodes. A Cap or Grove GPS is then not used. See [Nodes](nodes.md#a-stamp-c5-on-the-top-port). |
 
 ## Uploads
 
@@ -174,7 +175,7 @@ The Settings screen is a list. Each row shows a setting and its value, under sma
 
 What is different on a Pi:
 
-- **LoRa mesh** and **Cap and Grove power** are not there, and **GPS source** has no **Cap / Grove** choice. They are for the Cap LoRa-1262 and the Grove port of the CardputerZero.
+- **LoRa mesh**, **Cap and Grove power** and **Top port TX/RX** are not there, and **GPS source** has no **Cap / Grove** choice. They are for the Cap LoRa-1262 and the Grove port of the CardputerZero.
 - **Alert me about** has no **LoRaWAN networks**, because LoRaWAN needs the cap. It lists 20 kinds, and 4 of them are on by default.
 - **Country** sets the Wi-Fi channels that nodes use and that [Deep scan](deep-scan.md) listens on. There is no LoRa band to set. It does not change the Pi's own Wi-Fi country. See [First start](first-start.md#on-a-diy-raspberry-pi).
 - **Home Wi-Fi** joins a network with the Pi's own Wi-Fi. A ready SD card image allows it. On a Pi set up by hand, Quartermaster may not be allowed to change Wi-Fi; the screen then says to run `sudo nmtui`.

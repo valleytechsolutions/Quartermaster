@@ -648,6 +648,16 @@ Set **Settings > Country** to where you are: the nodes only use the Wi-Fi channe
 
 If gpsd is installed, plug a node in by its own USB port, not a UART port. gpsd may take a UART port for a GPS.
 
+### A Stamp-C5 on the top port
+
+A Stamp-C5 can also be wired to the top port of the CardputerZero instead of USB, the way Evil-M5 wires its C5 slave: Stamp-C5 **G6** to the Cardputer's **TX** (G14), **G7** to its **RX** (G15), **5V** to **5V** and **GND** to **GND**. It needs node firmware 1.3.0 or newer. Flash it first over its USB-C port, then wire it.
+
+1. Set **Settings > Top port TX/RX** to **Stamp C5 node**. Quartermaster switches on the 5 V of the top port and talks to the Stamp-C5 at 115200 baud.
+2. It shows up as **New node found**, like a node on USB. Press **OK** to add it. Its screen says **on the top port**.
+3. To use it as the bridge to a cluster of wireless ESP32 nodes over ESP-NOW, open it in **Node > My nodes** and turn on **Hub for wireless nodes**, then add the wireless nodes as below.
+
+The top port shares its UART with the Cap and the Grove port, so while it is set to **Stamp C5 node** a GPS on the cap or the Grove port is not used. A USB GPS works as before. Its firmware is updated over its USB-C port, not over the top port. The top port is slower than USB, so a big cluster sends its sightings a little later; nothing is lost while they wait.
+
 ### Wireless nodes
 
 Nodes do not have to be plugged in. One node stays plugged into the CardputerZero or the Pi as the **hub**, and up to 17 more run on a battery or a USB charger and send what they hear to the hub by radio. Each wireless node scans its own share of the channels where it is, within radio range of the hub or of another wireless node.
@@ -880,7 +890,7 @@ The line at the bottom of each DIY screen shows its controls too. [Where the Car
 
 ## Settings
 
-A DIY Pi has the same settings, except **LoRa mesh** and **Cap and Grove power**, which are for the Cap LoRa-1262 and the Grove port of the CardputerZero. On a Pi, **GPS source** has no **Cap / Grove** choice, **Alert me about** has no **LoRaWAN networks**, and **Check for updates** asks GitHub for a newer Pi release. [Settings on a Pi](docs/guide/settings.md#on-a-diy-raspberry-pi) shows how the settings screen of a Pi works.
+A DIY Pi has the same settings, except **LoRa mesh**, **Cap and Grove power** and **Top port TX/RX**, which are for the Cap LoRa-1262 and the Grove port of the CardputerZero. On a Pi, **GPS source** has no **Cap / Grove** choice, **Alert me about** has no **LoRaWAN networks**, and **Check for updates** asks GitHub for a newer Pi release. [Settings on a Pi](docs/guide/settings.md#on-a-diy-raspberry-pi) shows how the settings screen of a Pi works.
 
 Your nodes, flashing a node and the two node modes are not in Settings. They are on the **Node** tile of the menu. See [Nodes](#nodes).
 
@@ -913,6 +923,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | GPS | GPS source | Auto, gpsd, USB, Cap / Grove (CardputerZero only), Off | Auto |
 | | GPS accuracy needed | Any fix, Fair, Good, Best | Any fix |
 | | Cap and Grove power | When needed, Leave off. CardputerZero only | When needed |
+| | Top port TX/RX | GPS, Stamp C5 node. CardputerZero only | GPS |
 | Uploads | Home Wi-Fi | Join a network with the built-in Wi-Fi so logs can upload | |
 | | Send logs | Automatic, Only when asked | Automatic |
 | Drive alerts | Alerts while wardriving | On, Off | On |

@@ -86,6 +86,8 @@ SECTIONS = [
          "Rows wait until the fix is at least this good."),
         ("gps_power", "Cap and Grove power", [(True, "When needed"), (False, "Leave off")],
          "Switches on 5 V for a GPS on the Cap or the Grove port."),
+        ("top_port", "Top port TX/RX", [("gps", "GPS"), ("node", "Stamp C5 node")],
+         "Stamp C5 node: a Stamp C5 on 5V, GND, TX and RX of the top port joins My nodes. No Cap or Grove GPS then."),
     ]),
     ("UPLOADS", [
         ("home_wifi", "Home Wi-Fi", None, "Joins a network with the built-in Wi-Fi so logs can upload."),

@@ -1547,3 +1547,93 @@ def test_deep_scan_learns_which_bands_the_nodes_in_use_have(tmp_path):
     rig.manager.scan()
     rig.settle()
     assert rig.manager.in_use() == [ONE] and rig.manager.wifi_bands() == ("wifi24",)
+
+
+class Rails:
+    def __init__(self):
+        self.calls = []
+
+    def on(self, user="gps", paths=None):
+        self.calls.append(("on", user, tuple(str(path) for path in paths or ())))
+        return True
+
+    def restore(self, user="gps"):
+        self.calls.append(("restore", user))
+
+
+def top_rig(tmp_path, cfg, node=None):
+    rig = Rig(tmp_path, {"ttyACM0": ("303a:1001", NATIVE, FakeNode(ONE))}, cfg)
+    (rig.dev / "ttyS0").write_text("")
+    (rig.dev / "serial0").symlink_to(rig.dev / "ttyS0")
+    stamp = node or FakeNode(TWO, board="stamp-c5", caps="wifi24+wifi5+ble+espnow", flash_mb=4, psram_mb=0)
+    stamp.clock = rig.clock
+    stamp.last_host = stamp.last_status = stamp.last_hello = rig.clock()
+    rig.bus.add(rig.dev / "ttyS0", stamp)
+    rig.rails = Rails()
+    rig.manager = NodeManager(cfg, rig.bus.factory, rig.sys_tty, rig.dev, rig.by_id, clock=rig.clock, threads=False,
+                              bridge_wait=0, rails=rig.rails, top_port=lambda: hardware.cardputer_uart(rig.dev))
+    return rig, stamp
+
+
+def test_the_top_port_is_left_to_the_gps_until_it_is_set_for_a_stamp_c5(tmp_path):
+    rig, stamp = top_rig(tmp_path, {})
+    rig.manager.scan()
+    assert {node["id"] for node in rig.manager.found()} == {ONE} and stamp.commands == []
+    assert rig.rails.calls == []
+    uart = str(rig.dev / "ttyS0")
+    assert uart in [c["path"] for c in hardware.gps_candidates(rig.sys_tty, rig.dev)]
+
+
+def test_a_stamp_c5_on_the_top_port_is_found_at_115200_without_touching_modem_lines(tmp_path):
+    rig, stamp = top_rig(tmp_path, {"top_port": "node"})
+    rig.manager.scan()
+    found = {node["id"]: node for node in rig.manager.found()}
+    assert set(found) == {ONE, TWO}
+    assert found[TWO]["top_port"] and not found[ONE]["top_port"] and found[TWO]["board"] == "stamp-c5"
+    uart = str(rig.dev / "ttyS0")
+    port = next(port for port in rig.bus.ports if port.port == str(rig.dev / "ttyS0"))
+    assert port.baudrate == esp32.TOP_BAUD == 115200 and port.events == [("open", 115200), (True, True)]
+    assert stamp.resets == 0 and "HELLO" in stamp.commands
+    assert rig.rails.calls == [("on", "node", (str(hardware.TOP_PORT_POWER),))]
+    assert hardware.port_mark(uart) == "node" and hardware.port_holder(uart) == "node"
+    assert uart not in [c["path"] for c in hardware.gps_candidates(rig.sys_tty, rig.dev)]
+
+
+def test_a_top_port_stamp_c5_can_be_the_hub(tmp_path):
+    hub = FakeHub(TWO, board="stamp-c5", flash_mb=4, psram_mb=0)
+    rig, stamp = top_rig(tmp_path, {"top_port": "node", "nodes": [{"id": TWO, "name": "Stamp", "ble": False}]}, hub)
+    rig.manager.scan()
+    rig.manager.set_hub(TWO, True)
+    rig.settle(2)
+    assert rig.manager.node(TWO)["hub"] and rig.manager.node(TWO)["top_port"]
+    assert stamp.role == "hub"
+
+
+def test_setting_the_top_port_back_to_gps_closes_the_stamp_and_switches_its_power_back(tmp_path):
+    rig, stamp = top_rig(tmp_path, {"top_port": "node"})
+    rig.manager.scan()
+    uart = str(rig.dev / "ttyS0")
+    assert rig.manager.node(TWO)["connected"]
+    rig.manager.set_top_port(False)
+    rig.manager.scan()
+    assert TWO not in rig.manager.links and not stamp.taken
+    assert rig.rails.calls[-1] == ("restore", "node")
+    assert hardware.port_holder(uart) is None and hardware.port_mark(uart) is None
+    assert uart in [c["path"] for c in hardware.gps_candidates(rig.sys_tty, rig.dev)]
+    rig.clock.advance(60)
+    rig.manager.scan()
+    assert TWO not in rig.manager.links
+    rig.manager.set_top_port(True)
+    rig.manager.scan()
+    assert rig.manager.node(TWO)["connected"] and rig.manager.node(TWO)["top_port"]
+
+
+def test_a_quiet_top_port_is_asked_again_every_ten_seconds(tmp_path):
+    rig, stamp = top_rig(tmp_path, {"top_port": "node"}, Talker())
+    rig.manager.scan()
+    asked = len(rig.bus.ports)
+    for _ in range(6):
+        rig.clock.advance(esp32.NODE_RETRY_SECONDS + 1)
+        rig.manager.scan()
+    assert len(rig.bus.ports) - asked == 6 and rig.manager.found()[0]["id"] == ONE
+    assert len(rig.manager.found()) == 1
