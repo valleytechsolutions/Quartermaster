@@ -142,6 +142,8 @@ class Recon:
     def start(self):
         if self.state == "running":
             return
+        if any(thread.is_alive() for thread in self._threads):
+            raise RuntimeError("Recon is still stopping. Try again.")
         ownership.claim("recon")
         try:
             directory = self.root / "recon"
@@ -291,10 +293,22 @@ class Recon:
             faults.note("Recon, a %s device" % transport)
 
     def _ble_loop(self):
+        scanner = self.ble
+        try:
+            self._ble_scan_loop(scanner)
+        finally:
+            try:
+                scanner.close()
+            except Exception:
+                faults.note("Closing Bluetooth scan in Recon")
+
+    def _ble_scan_loop(self, scanner):
         last_seen = {}
         while not self._stop.is_set():
             try:
-                seen = self.ble.scan()
+                seen = scanner.scan()
+                if self._stop.is_set():
+                    return
                 self.errors.pop("ble", None)
                 for item in seen:
                     current = observation(item)
@@ -312,7 +326,10 @@ class Recon:
                 self._stop.wait(5)
                 continue
             if len(last_seen) > 20000:
-                last_seen.clear()
+                # Retain still-present snapshots under pressure; clearing them invents repeated sightings.
+                last_seen = {item["address"]: last_seen[item["address"]] for item in seen
+                             if isinstance(item, dict) and isinstance(item.get("address"), str)
+                             and item["address"] in last_seen}
             self._stop.wait(BLE_INTERVAL)
 
     def classify(self, transport, item):

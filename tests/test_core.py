@@ -998,7 +998,7 @@ def test_bluetooth_discovery_that_blue_z_dropped_is_started_again_without_spinni
             state["discovering"] = False
 
     fake = types.ModuleType("dbus")
-    fake.SystemBus = lambda: types.SimpleNamespace(get_object=lambda *args: object())
+    fake.SystemBus = lambda **kwargs: types.SimpleNamespace(get_object=lambda *args: object(), close=lambda: None)
     fake.Interface, fake.Boolean, fake.String = Iface, bool, str
     fake.exceptions = types.SimpleNamespace(DBusException=DBusException)
     monkeypatch.setitem(sys.modules, "dbus", fake)

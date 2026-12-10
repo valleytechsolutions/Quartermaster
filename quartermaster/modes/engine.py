@@ -1038,11 +1038,23 @@ class Wardrive:
                 self.skipped_no_fix += 1
 
     def _ble_loop(self):
+        scanner = self.ble
+        try:
+            self._ble_scan_loop(scanner)
+        finally:
+            try:
+                scanner.close()
+            except Exception:
+                faults.note("Closing Bluetooth scan")
+
+    def _ble_scan_loop(self, scanner):
         interval = self.cfg.get("ble_interval", 1.0)
         last_seen, waited = {}, True
         while not self._stop.is_set():
             try:
-                seen = self.ble.scan()
+                seen = scanner.scan()
+                if self._stop.is_set():
+                    return
                 self.ble_error = ""
                 self._listening(True)
                 if waited and not self.waiting:
@@ -1061,7 +1073,11 @@ class Wardrive:
                 self._stop.wait(5)
                 continue
             if len(last_seen) > 20000:
-                last_seen.clear()
+                # Keep cached signals that BlueZ still lists; forgetting them would turn the next unchanged
+                # snapshot into fresh sightings at the receiver's new position.
+                last_seen = {item["address"]: last_seen[item["address"]] for item in seen
+                             if isinstance(item, dict) and isinstance(item.get("address"), str)
+                             and item["address"] in last_seen}
             self._stop.wait(interval)
 
     def _listening(self, on):

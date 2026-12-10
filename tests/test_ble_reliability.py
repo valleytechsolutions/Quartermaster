@@ -3,6 +3,7 @@
 from functools import partial
 import json
 import sys
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -88,7 +89,7 @@ def test_recon_detects_new_evidence_at_the_same_rssi_but_not_identical_cached_sn
     changed = dict(BASE, **evidence)
     snapshots = iter([[dict(BASE)], [changed], [dict(changed)], [dict(changed)]])
     recon._stop = Steps(4)
-    recon.ble = SimpleNamespace(scan=lambda: next(snapshots))
+    recon.ble = SimpleNamespace(scan=lambda: next(snapshots), close=lambda: None)
     recon._ble_loop()
     assert recon.counters["observations"] == 2
     assert recon.totals["ble"] == 1
@@ -111,7 +112,7 @@ def test_recon_metadata_changes_do_not_move_the_signal_or_manufacture_a_followin
             return super().wait(timeout)
 
     recon._stop = Moving(4)
-    recon.ble = SimpleNamespace(scan=lambda: next(snapshots))
+    recon.ble = SimpleNamespace(scan=lambda: next(snapshots), close=lambda: None)
     recon._ble_loop()
     device = recon.device("ble", BASE["address"])
     assert device["category"] == "axon" and recon.counters["observations"] == 3
@@ -208,10 +209,10 @@ def test_normal_ble_discovery_stays_open_between_reads_and_every_call_has_a_time
         assert [name for name, _ in bluez.calls].count("start") == 1
     finally:
         scanner.close()
-    assert [args for name, args in bluez.calls if name == "bus"] == [{}]
-    assert not any(name == "close" for name, _ in bluez.calls)
+    assert [args for name, args in bluez.calls if name == "bus"] == [{"private": True}]
+    assert [name for name, _ in bluez.calls].count("close") == 1
     assert all(args.get("timeout") == (3 if name == "stop" else 4)
-               for name, args in bluez.calls if name != "bus")
+               for name, args in bluez.calls if name not in ("bus", "close"))
 
 
 def test_a_bluetooth_service_error_can_be_retried_on_the_next_scan(bluez):
@@ -245,3 +246,301 @@ def test_a_controller_name_prefix_does_not_include_a_different_controllers_cache
     scanner = BleScanner()
     assert [item["address"] for item in scanner.scan()] == [BASE["address"]]
     scanner.close()
+
+
+def crowded(number):
+    return [dict(BASE, address="C0:11:00:00:%02X:%02X" % (i >> 8, i & 255)) for i in range(number)]
+
+
+def replay_snapshots(tmp_path, mode, snapshots):
+    counts, total = [], [0]
+
+    def observed(*args, **kwargs):
+        total[0] += 1
+
+    class Reading(Steps):
+        def wait(self, timeout):
+            counts.append(total[0] - sum(counts))
+            return super().wait(timeout)
+
+    steps = iter(snapshots)
+
+    def scan():
+        value = next(steps)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    if mode == "wardrive":
+        owner = Wardrive({}, FakeGPS({"valid": False}), root=tmp_path, clock=lambda: NOW)
+        owner.waiting = True
+        owner.watch = SimpleNamespace(offer_ble=observed, listening=lambda *args: None)
+    else:
+        owner = make(tmp_path)
+        owner._observe = observed
+    owner._stop = Reading(len(snapshots))
+    owner.ble = SimpleNamespace(scan=scan, close=lambda: None)
+    owner._ble_loop()
+    return counts
+
+
+@pytest.mark.parametrize("mode", ["wardrive", "recon"])
+def test_large_bluetooth_snapshots_do_not_become_new_sightings_when_cache_pressure_prunes(tmp_path, mode):
+    first = crowded(20001)
+    # One vanished device, one changed signal, and one genuinely new device.
+    changed = [dict(first[1], rssi=-55), *first[2:], dict(BASE, address="C0:11:00:01:00:00")]
+    returned = [*changed, first[0]]
+    assert replay_snapshots(tmp_path, mode, [first, first, changed, changed, returned]) == [20001, 0, 2, 0, 1]
+
+
+@pytest.mark.parametrize("mode", ["wardrive", "recon"])
+def test_scan_errors_do_not_forget_a_large_bluetooth_snapshot(tmp_path, mode):
+    first = crowded(20001)
+    assert replay_snapshots(tmp_path, mode, [first, ScanUnavailable("service restart"), first]) == [20001, 0, 0]
+
+
+@pytest.fixture
+def owned_bluez(monkeypatch):
+    """Independent BlueZ sessions with replies that can arrive after their connection closes."""
+    state = SimpleNamespace(buses=[], on_start=None, on_read=None)
+    path = "/org/bluez/hci0"
+
+    class DBusException(Exception):
+        def __init__(self, text, name="org.freedesktop.DBus.Error.NoReply"):
+            super().__init__(text)
+            self.name = name
+
+        def get_dbus_name(self):
+            return self.name
+
+    class Bus:
+        def __init__(self, *, private):
+            assert private
+            self.closed = self.discovering = False
+            self.stops = 0
+            self.index = len(state.buses)
+            state.buses.append(self)
+
+        def get_object(self, *args):
+            return self
+
+        def GetManagedObjects(self, **kwargs):
+            objects = {path: {"org.bluez.Adapter1": {"Powered": True, "Discovering": self.discovering}},
+                       path + "/dev_C0_11_22_33_44_55": {
+                           "org.bluez.Device1": {"Address": BASE["address"], "RSSI": -60}}}
+            if state.on_read:
+                state.on_read(self)
+            return objects
+
+        def Get(self, *args, **kwargs):
+            return True
+
+        def SetDiscoveryFilter(self, *args, **kwargs):
+            pass
+
+        def StartDiscovery(self, **kwargs):
+            self.discovering = True
+            if state.on_start:
+                state.on_start(self)
+
+        def StopDiscovery(self, **kwargs):
+            self.stops += 1
+            self.discovering = False
+
+        def close(self):
+            self.closed = True
+            self.discovering = False
+
+    fake = SimpleNamespace(SystemBus=Bus, Interface=lambda obj, name: obj, Boolean=bool, String=str,
+                           exceptions=SimpleNamespace(DBusException=DBusException))
+    monkeypatch.setitem(sys.modules, "dbus", fake)
+    state.error = DBusException
+    return state
+
+
+@pytest.mark.parametrize("successor", ["later", "same", "different", "concurrent-open"])
+def test_a_cancelled_late_start_cannot_publish_or_stop_a_successors_discovery(owned_bluez, successor):
+    entered, finish = Event(), Event()
+    errors = []
+    scanner = BleScanner()
+    following = BleScanner() if successor == "different" else scanner
+
+    def delayed(bus):
+        if bus.index == 0:
+            entered.set()
+            assert finish.wait(5)
+
+    def start():
+        try:
+            scanner.open()
+        except Exception as exc:
+            errors.append(exc)
+
+    owned_bluez.on_start = delayed
+    worker = Thread(target=start, daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(2)
+        if successor != "concurrent-open":
+            scanner.close()
+            assert not scanner.started and owned_bluez.buses[0].closed
+        if successor != "later":
+            following.open()
+            assert following.started and following.bus is owned_bluez.buses[1]
+        finish.set()
+        worker.join(2)
+        assert not worker.is_alive()
+        assert len(errors) == 1 and isinstance(errors[0], ScanUnavailable)
+        assert owned_bluez.buses[0].closed and owned_bluez.buses[0].stops == 0
+        if successor == "later":
+            assert not scanner.started
+            following.open()
+        assert following.started and following.bus is owned_bluez.buses[1]
+        assert following.bus.discovering and not following.bus.closed and following.bus.stops == 0
+        assert following.scan()[0]["address"] == BASE["address"]
+    finally:
+        finish.set()
+        worker.join(2)
+        following.close()
+        if following is not scanner:
+            scanner.close()
+
+
+@pytest.mark.parametrize("failure", [False, True], ids=["late-stopped-snapshot", "late-error"])
+def test_a_cancelled_read_cannot_restart_or_close_a_reopened_scanner(owned_bluez, failure):
+    entered, finish = Event(), Event()
+    scanner, errors = BleScanner(), []
+    scanner.open()
+    owned_bluez.buses[0].discovering = False
+
+    def delayed(bus):
+        if bus.index == 0:
+            entered.set()
+            assert finish.wait(5)
+            if failure:
+                raise owned_bluez.error("late response")
+
+    def scan():
+        try:
+            scanner.scan()
+        except Exception as exc:
+            errors.append(exc)
+
+    owned_bluez.on_read = delayed
+    worker = Thread(target=scan, daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(2)
+        scanner.close()
+        scanner.open()
+        current = scanner.bus
+        finish.set()
+        worker.join(2)
+        assert not worker.is_alive()
+        assert len(errors) == 1 and isinstance(errors[0], ScanUnavailable)
+        assert scanner.started and scanner.bus is current
+        assert current.discovering and not current.closed and current.stops == 0
+        assert scanner.scan()[0]["address"] == BASE["address"]
+    finally:
+        finish.set()
+        worker.join(2)
+        scanner.close()
+
+
+def test_close_between_scan_entry_and_open_does_not_adopt_a_successors_session(owned_bluez):
+    entered, finish = Event(), Event()
+    scanner, errors = BleScanner(), []
+    original = scanner.open
+
+    def delayed(**kwargs):
+        entered.set()
+        assert finish.wait(5)
+        return original(**kwargs)
+
+    def scan():
+        try:
+            scanner.scan()
+        except Exception as exc:
+            errors.append(exc)
+
+    scanner.open = delayed
+    worker = Thread(target=scan, daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(2)
+        scanner.close()
+        original()
+        current = scanner.bus
+        finish.set()
+        worker.join(2)
+        assert not worker.is_alive()
+        assert len(errors) == 1 and isinstance(errors[0], ScanUnavailable)
+        assert scanner.started and scanner.bus is current
+        assert current.discovering and not current.closed and current.stops == 0
+    finally:
+        finish.set()
+        worker.join(2)
+        scanner.close()
+
+
+def test_in_progress_does_not_claim_discovery_on_a_new_private_connection(owned_bluez):
+    def refused(bus):
+        raise owned_bluez.error("already scanning", "org.bluez.Error.InProgress")
+
+    owned_bluez.on_start = refused
+    scanner = BleScanner()
+    with pytest.raises(ScanUnavailable, match="InProgress"):
+        scanner.open()
+    assert not scanner.started and scanner.bus is None
+    assert owned_bluez.buses[0].closed and owned_bluez.buses[0].stops == 0
+
+
+@pytest.mark.parametrize("mode", ["wardrive", "recon"])
+def test_a_worker_delayed_before_scan_closes_only_its_own_scanner_when_it_exits(tmp_path, owned_bluez, mode):
+    entered, finish = Event(), Event()
+    scanner, successor, errors, observations = BleScanner(), BleScanner(), [], []
+    original = scanner.scan
+
+    def delayed():
+        entered.set()
+        assert finish.wait(5)
+        return original()
+
+    scanner.scan = delayed
+    if mode == "wardrive":
+        owner = Wardrive({}, FakeGPS({"valid": False}), root=tmp_path, clock=lambda: NOW)
+        owner.waiting = True
+        owner._ble_sink = lambda *args: observations.append(args)
+    else:
+        owner = make(tmp_path)
+        owner._observe = lambda *args, **kwargs: observations.append(args)
+    owner.ble = scanner
+
+    def run():
+        try:
+            owner._ble_loop()
+        except Exception as exc:
+            errors.append(exc)
+
+    worker = Thread(target=run, daemon=True)
+    worker.start()
+    try:
+        assert entered.wait(2)
+        # Model a stop whose join timed out before this worker entered the scanner API.
+        owner._stop.set()
+        scanner.close()
+        successor.open()
+        owner.ble = successor
+        finish.set()
+        worker.join(2)
+        assert not worker.is_alive() and not errors
+        assert not observations
+        assert not scanner.started
+        assert successor.started and successor.bus.discovering and not successor.bus.closed
+        assert successor.bus.stops == 0
+        assert all(bus.closed for bus in owned_bluez.buses if bus is not successor.bus)
+    finally:
+        finish.set()
+        worker.join(2)
+        successor.close()
+        scanner.close()

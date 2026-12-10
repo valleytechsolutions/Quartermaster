@@ -543,6 +543,9 @@ class Player:
             with self._lock:
                 if self._stopping or generation != self._generation:
                     return None
+                if self.clock() - at > self.queue.lifetime(kind):
+                    self._request = None
+                    return None
                 child = self.popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
                 self._child, self._child_priority, self._child_boosted = child, priority, bool(route)
                 self._child_at = self.clock()

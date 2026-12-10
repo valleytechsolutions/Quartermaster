@@ -330,6 +330,7 @@ class DriveWatch:
         self._log = None
         self._synced = 0.0
         self._lock = threading.Lock()
+        self._log_lock = threading.Lock()
         self._ready = threading.Event()
         self._stop = threading.Event()
         self._busy = False
@@ -413,7 +414,7 @@ class DriveWatch:
                 self._thread = thread
         if self._thread is None:
             self.drain()
-        with self._lock:
+        with self._log_lock:
             if self._log is not None:
                 try:
                     self._log.close()
@@ -707,7 +708,8 @@ class DriveWatch:
             fresh = device is None
             if fresh:
                 while len(self.devices) >= MAX_DEVICES:
-                    self.devices.popitem(last=False)
+                    _, forgotten = self.devices.popitem(last=False)
+                    self._unlink_handoff(forgotten)
                 device = self.devices[key] = {"first": now, "last": now, "run": now, "hits": 0, "notified": False,
                                               "category": category, "confidence": confidence, "result": result,
                                               "logged_at": None, "best_rssi": rssi, "repeats": 0, "alert": None,
@@ -816,6 +818,18 @@ class DriveWatch:
             return False
         device["notified"] = True
         return True
+
+    @staticmethod
+    def _unlink_handoff(device):
+        """An evicted address must not stay alive through a chain of Bluetooth address handoffs. Its retained
+        neighbors keep their alert/dedup state; only replay links to history we already discarded are removed."""
+        parent = device.pop("handed", None)
+        if parent is not None:
+            parent["handed_to"] = [child for child in parent.get("handed_to", ()) if child is not device]
+        for child in device.pop("handed_to", ()):
+            if child.get("handed") is device:
+                child["handed"] = None
+                child.pop("replay", None)
 
     def _join_twin(self, key, device, now):
         """A new device that is one already alerted about: the same camera on Wi-Fi and Bluetooth, a Bluetooth
@@ -1048,6 +1062,15 @@ class DriveWatch:
                 return False
             if category != "mine" and (address in s["ignore"][0] or name and name in s["ignore"][1]):
                 return False
+            # Settings may have changed while this already-classified alert was being written to disk. Ordinary
+            # devices obey the current evidence/signal filters; incidents retain their own policy, and a Dragon
+            # watch-list hit belongs to that detector's list rather than Quartermaster's My alerts patterns.
+            if category != "mine" and not shown.get("incident"):
+                rssi = shown.get("rssi")
+                if shown.get("confidence", recon.NONE) < s["min"] or isinstance(rssi, (int, float)) and rssi < s["floor"]:
+                    return False
+            elif category == "mine" and shown.get("source") != "dragon" and not s["watch"].match(address, name):
+                return False
         priority = TONE_PRIORITY.get(category, min(PRIORITY.get(category, 50), 90))
         if not s["calm"]:
             self._tone_serial += 1
@@ -1105,7 +1128,9 @@ class DriveWatch:
         return True
 
     def _write(self, record):
-        with self._lock:
+        # Flush and fsync can wait on a slow card. Keep their serialization separate from the radio/list/UI state;
+        # stop still takes this lock before closing, so an in-flight record is never closed underneath its write.
+        with self._log_lock:
             try:
                 if self._log is None:
                     if self.log_path is None:

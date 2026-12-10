@@ -141,6 +141,9 @@ class Wardrive(Screen):
     @staticmethod
     def notices(app, s):
         """Say once what the power guard did, and that alerts have no speaker to play on."""
+        # The pan view renders this screen but hides toasts. Leave both notices pending until they can be seen.
+        if app.square and app.square.mode:
+            return
         drive, watch = app.drive, s.get("watch")
         guard, notice = drive.guard, (s.get("power") or {}).get("notice")
         if notice and guard is not None and guard.said != notice["id"]:

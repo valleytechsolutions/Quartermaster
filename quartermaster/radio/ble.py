@@ -1,6 +1,7 @@
 """Bluetooth scanning through BlueZ over D-Bus. It never connects to or pairs with a device."""
 
 from contextlib import suppress
+from threading import Lock
 import time
 
 from quartermaster.radio.wifi import ScanUnavailable
@@ -47,14 +48,25 @@ class BleScanner:
         self.started = False
         self._restarted = None
         self.recovery = recovery
+        self._lifecycle = Lock()
+        self._generation = 0
+        self._opening = None
 
-    def open(self):
+    def open(self, *, _expected=None):
         """Connect to BlueZ and start LE discovery. Safe to call again after a refusal."""
-        if self.started:
-            return self
+        with self._lifecycle:
+            if _expected is not None and _expected != self._generation:
+                raise ScanUnavailable("Bluetooth discovery stopped")
+            if self.started:
+                return self
+            self._generation += 1
+            generation = self._generation
+            previous, self._opening = self._opening, None
+        if previous is not None:
+            with suppress(Exception):
+                previous.close()
         calls = {"timeout": CALL_TIMEOUT}
-        private = self.recovery is not None
-        if private:
+        if self.recovery is not None:
             if self.recovery.in_progress():
                 raise ScanUnavailable(RECONNECTING)
             if not self.recovery.begin():
@@ -67,90 +79,137 @@ class BleScanner:
         bus = None
         try:
             try:
-                bus = dbus.SystemBus(private=True) if private else dbus.SystemBus()
+                # Each attempt owns its connection. Cancelling a late start must never stop a successor's
+                # discovery session, as it could on dbus-python's shared default connection.
+                bus = dbus.SystemBus(private=True)
+                with self._lifecycle:
+                    self._check_locked(generation)
+                    self._opening = bus
                 manager = dbus.Interface(bus.get_object("org.bluez", "/"), "org.freedesktop.DBus.ObjectManager")
                 objects = manager.GetManagedObjects(**calls)
             except dbus.exceptions.DBusException as exc:
+                self._check(generation)
                 if "AccessDenied" in str(exc.get_dbus_name()):
                     raise ScanUnavailable(ble_refusal(exc.get_dbus_name())) from exc
                 raise ScanUnavailable("Bluetooth service (bluetoothd) is not running") from exc
-            self._start_discovery(bus, manager, objects, calls)
+            self._start_discovery(bus, manager, objects, calls, generation)
             return self
         finally:
-            if private and bus is not None and bus is not self.bus:
+            with self._lifecycle:
+                retained = bus is self.bus
+                if bus is self._opening:
+                    self._opening = None
+            if bus is not None and not retained:
                 with suppress(Exception):
                     bus.close()
 
-    def _start_discovery(self, bus, manager, objects, calls):
+    def _check_locked(self, generation):
+        if generation != self._generation:
+            raise ScanUnavailable("Bluetooth discovery stopped")
+
+    def _check(self, generation):
+        with self._lifecycle:
+            self._check_locked(generation)
+
+    def _start_discovery(self, bus, manager, objects, calls, generation):
+        self._check(generation)
         dbus = self.dbus
         path = next((p for p, ifaces in objects.items() if "org.bluez.Adapter1" in ifaces), None)
         if path is None:
-            self._recover_if_stalled(self.adapter_path, objects)
+            self._recover_if_stalled(self.adapter_path, objects, generation)
             raise ScanUnavailable("No Bluetooth adapter found")
-        self.adapter_path = path
+        with self._lifecycle:
+            self._check_locked(generation)
+            self.adapter_path = path
         adapter = dbus.Interface(bus.get_object("org.bluez", path), "org.bluez.Adapter1")
         props = dbus.Interface(bus.get_object("org.bluez", path), "org.freedesktop.DBus.Properties")
         try:
             if not props.Get("org.bluez.Adapter1", "Powered", **calls):
+                self._check(generation)
                 props.Set("org.bluez.Adapter1", "Powered", dbus.Boolean(True), **calls)
+            self._check(generation)
             adapter.SetDiscoveryFilter({"Transport": dbus.String("le"), "DuplicateData": dbus.Boolean(True)}, **calls)
+            self._check(generation)
             adapter.StartDiscovery(**calls)
         except dbus.exceptions.DBusException as exc:
-            if self.recovery is not None or "InProgress" not in str(exc.get_dbus_name()):
-                if self.recovery is not None:
-                    try:
-                        self._recover_if_stalled(path, manager.GetManagedObjects(timeout=3))
-                    except dbus.exceptions.DBusException:
-                        pass
-                raise ScanUnavailable(ble_refusal(exc.get_dbus_name(), str(exc))) from exc
+            self._check(generation)
+            if self.recovery is not None:
+                try:
+                    self._recover_if_stalled(path, manager.GetManagedObjects(timeout=3), generation)
+                except dbus.exceptions.DBusException:
+                    pass
+            raise ScanUnavailable(ble_refusal(exc.get_dbus_name(), str(exc))) from exc
         if self.recovery is not None and not self.recovery.begin():
             raise ScanUnavailable("Bluetooth discovery stopped")
         # Only a fully started scanner is kept, so a refusal (Bluetooth blocked, adapter
         # still powering up) is retried on the next scan instead of silently finding nothing.
-        self.bus, self.manager, self.adapter_path, self.adapter = bus, manager, path, adapter
-        self.started = True
+        with self._lifecycle:
+            self._check_locked(generation)
+            self.bus, self.manager, self.adapter_path, self.adapter = bus, manager, path, adapter
+            self._opening = None
+            self.started = True
 
     def scan(self):
-        if not self.started:
-            self.open()
+        with self._lifecycle:
+            generation, started = self._generation, self.started
+        if not started:
+            self.open(_expected=generation)
+        with self._lifecycle:
+            # open() either kept a concurrently completed attempt or created exactly one newer attempt.
+            if self._generation not in (generation, generation + int(not started)):
+                raise ScanUnavailable("Bluetooth discovery stopped")
+            generation, manager, adapter_path = self._generation, self.manager, self.adapter_path
+            if not self.started:
+                raise ScanUnavailable("Bluetooth discovery stopped")
         try:
-            objects = self.manager.GetManagedObjects(byte_arrays=True, timeout=CALL_TIMEOUT)
+            objects = manager.GetManagedObjects(byte_arrays=True, timeout=CALL_TIMEOUT)
         except self.dbus.exceptions.DBusException as exc:
-            self._close_discovery()
+            self._close_discovery(generation=generation)
             raise ScanUnavailable("Bluetooth service stopped") from exc
-        self._recover_if_stalled(self.adapter_path, objects)
+        self._check(generation)
+        self._recover_if_stalled(adapter_path, objects, generation)
         if self.recovery is not None and self.recovery.take_quiet_restart():
             self._restarted = time.monotonic()
-            self._close_discovery()
-            self.open()
+            self._restart(generation)
             return []
-        if not self._discovering(objects):
+        if not self._discovering(objects, adapter_path):
             now = time.monotonic()
             if self._restarted is None or now - self._restarted >= RESTART_SECONDS:
                 self._restarted = now
-                self._close_discovery()
-                self.open()
+                generation = self._restart(generation)
+                with self._lifecycle:
+                    self._check_locked(generation)
+                    adapter_path = self.adapter_path
         seen = []
         for path, interfaces in objects.items():
             device = interfaces.get("org.bluez.Device1")
-            if not device or not str(path).startswith(str(self.adapter_path) + "/") or "RSSI" not in device:
+            if not device or not str(path).startswith(str(adapter_path) + "/") or "RSSI" not in device:
                 continue
             try:
                 seen.append(self._record(device))
             except Exception:
                 faults.note("Reading a Bluetooth device")
+        self._check(generation)
         return seen
 
-    def _recover_if_stalled(self, path, objects):
+    def _restart(self, generation):
+        next_generation = self._close_discovery(generation=generation)
+        if next_generation is None:
+            raise ScanUnavailable("Bluetooth discovery stopped")
+        self.open(_expected=next_generation)
+        return next_generation + 1
+
+    def _recover_if_stalled(self, path, objects, generation):
+        self._check(generation)
         if self.recovery is not None and path and self.recovery.check(path, objects):
             # The USB reset removes the old discovery session. Don't wait on
             # the timed-out controller again before reopening the scan.
-            self._close_discovery(stop=False)
+            self._close_discovery(stop=False, generation=generation)
             raise ScanUnavailable(RECONNECTING)
 
-    def _discovering(self, objects):
+    def _discovering(self, objects, path):
         """False once BlueZ dropped the scan: the adapter was removed, powered off or stopped discovery."""
-        adapter = objects.get(self.adapter_path, {}).get("org.bluez.Adapter1")
+        adapter = objects.get(path, {}).get("org.bluez.Adapter1")
         return adapter is not None and bool(adapter.get("Powered", True)) and bool(adapter.get("Discovering", True))
 
     @staticmethod
@@ -173,13 +232,22 @@ class BleScanner:
         if self.recovery is not None:
             self.recovery.close()
 
-    def _close_discovery(self, *, stop=True):
-        bus, adapter, started = self.bus, self.adapter, self.started
-        self.started = False
-        self.bus = self.adapter = self.manager = None
+    def _close_discovery(self, *, stop=True, generation=None):
+        with self._lifecycle:
+            if generation is not None and generation != self._generation:
+                return None
+            self._generation += 1
+            next_generation = self._generation
+            bus, adapter, started, opening = self.bus, self.adapter, self.started, self._opening
+            self.started = False
+            self.bus = self.adapter = self.manager = self._opening = None
+        if opening is not None:
+            with suppress(Exception):
+                opening.close()
         if stop and started and adapter is not None:
             with suppress(Exception):
                 adapter.StopDiscovery(timeout=STOP_TIMEOUT)
-        if self.recovery is not None and bus is not None:
+        if bus is not None:
             with suppress(Exception):
                 bus.close()
+        return next_generation
