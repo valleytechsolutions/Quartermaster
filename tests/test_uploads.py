@@ -229,6 +229,17 @@ def test_only_sites_with_keys_are_used(site, tmp_path):
     assert up.marks(log.name) == {"wigle": "", "wdgwars": "done", "wardrift": ""}
 
 
+def test_account_change_stamp_recognizes_an_atomic_replace_with_the_same_mtime(tmp_path):
+    path = tmp_path / "accounts.json"
+    accounts.save(KEYS, path)
+    before = path.stat()
+    stamp = accounts.stamp(path)
+    accounts.save(dict(KEYS, wigle_token="x" * len(KEYS["wigle_token"])), path)
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert path.stat().st_mtime_ns == before.st_mtime_ns
+    assert accounts.stamp(path) != stamp
+
+
 def test_accounts_file_is_private_and_takes_the_encoded_wigle_string(tmp_path):
     path = tmp_path / "keys" / "accounts.json"
     encoded = base64.b64encode(b"AIDabcdef0123456789:0123456789abcdef").decode()

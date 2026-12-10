@@ -2,6 +2,8 @@
 
 ## 1.5.2
 
+- Stats and uploads recognize newly saved account settings even when the filesystem gives both saves the same modification time.
+
 - After Bluetooth discovery restarts, Wardrive and Recon read a fresh controller snapshot before reporting observations. Cached results from inactive discovery no longer count during the retry delay.
 
 - Sound previews and alerts recover when space returns to a full tone cache. Restarting playback during shutdown keeps one sound worker.
