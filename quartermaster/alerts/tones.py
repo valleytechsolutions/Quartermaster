@@ -30,7 +30,11 @@ CARDPUTER_VOLUMES = VOLUMES
 PLAIN_VOLUMES = {"high": 0.7, "kinda": 0.55, "medium": 0.4, "low": 0.2, "off": 0.0}
 # A boosted player that ends this soon after it started could not play: aplay plays from then on.
 EARLY_SECONDS = 2.0
+PIPEWIRE_AGAIN_SECONDS = 120.0     # after pw-play failed, aplay plays the tones this long, then pw-play again
 REPEAT_SECONDS, EXPIRE_SECONDS = 4.0, 10.0
+# Every new device sounds: its tone plays once more after the one playing, up to EACH_MAX waiting per kind
+# (so a flood of fake adverts never rings on for minutes), and waits up to EACH_EXPIRE_SECONDS for its turn.
+EACH_MAX, EACH_EXPIRE_SECONDS = 3, 30.0
 PREEMPT, PREVIEW = 95, 1000
 RETRY_SECONDS = (2.0, 10.0, 60.0)
 # A speaker slider under 10 % keeps part of its cut: PipeWire takes stream volumes up to 10.
@@ -461,21 +465,29 @@ def speaker_gain(run=subprocess.run):
 
 
 class ToneQueue:
-    """One waiting request per kind. A kind that played under four seconds ago is not asked again, a request
-    left waiting ten seconds lapses, and the most important waiting kind plays first."""
+    """One waiting request per kind, and the most important waiting kind plays first. A kind that played under four
+    seconds ago is not asked again, and a request left waiting ten seconds lapses, except for a new device (each):
+    every new device is one more play of its kind's tone, up to EACH_MAX waiting, and waits as long as it must."""
 
     def __init__(self):
         self.pending, self.last = {}, {}
 
-    def request(self, kind, sound, priority, now, force=False):
+    def request(self, kind, sound, priority, now, force=False, each=False):
+        held = self.pending.get(kind)
+        if each:
+            count = min(EACH_MAX, (held[3] if held and held[4] else 0) + 1)
+            self.pending[kind] = (max(priority, held[0]) if held else priority, now, sound, count, True)
+            return True
         if not force and now - self.last.get(kind, -REPEAT_SECONDS) < REPEAT_SECONDS:
             return False
-        held = self.pending.get(kind)
-        self.pending[kind] = (priority, held[1] if held else now, sound)
+        if held is not None and held[4]:
+            return True                     # a new device's tone already waits: it plays
+        self.pending[kind] = (priority, held[1] if held else now, sound, 1, False)
         return True
 
     def best(self, now):
-        for kind in [k for k, (_, at, _) in self.pending.items() if now - at > EXPIRE_SECONDS]:
+        for kind in [k for k, item in self.pending.items()
+                     if now - item[1] > (EACH_EXPIRE_SECONDS if item[4] else EXPIRE_SECONDS)]:
             del self.pending[kind]
         return max((item[0] for item in self.pending.values()), default=None)
 
@@ -483,7 +495,9 @@ class ToneQueue:
         if self.best(now) is None:
             return None
         kind = max(self.pending, key=lambda k: self.pending[k][0])
-        priority, _, sound = self.pending.pop(kind)
+        priority, _, sound, count, each = self.pending.pop(kind)
+        if count > 1:
+            self.pending[kind] = (priority, now, sound, count - 1, each)
         self.last[kind] = now
         return kind, priority, sound
 
@@ -507,7 +521,8 @@ class Player:
         self._thread = None
         self._stopping = False
         self.gain = gain
-        self._route, self._route_at, self._pipewire = None, None, True
+        self._route, self._route_at, self._pipewire, self._pipewire_off = None, None, True, None
+        self._child_job = None
 
     def available(self):
         return bool(self.command) and not self.failed
@@ -517,14 +532,16 @@ class Player:
         """Every try of the last tones failed: aplay is there, but the sound device is missing or busy."""
         return self.failures >= len(RETRY_SECONDS)
 
-    def play(self, tone, volume="high", kind=None, priority=50, preview=False):
+    def play(self, tone, volume="high", kind=None, priority=50, preview=False, each=False):
+        """Ask for a tone. each: a new device, whose tone always plays, after the one playing if need be."""
         if not known(tone) or tone == "silent" or volume == "off" or not self.available():
             return False
         with self._lock:
             if preview:
                 self.queue.pending.pop("preview", None)
             accepted = self.queue.request("preview" if preview else (kind or tone), (tone, volume),
-                                          PREVIEW if preview else priority, self.clock(), force=preview)
+                                          PREVIEW if preview else priority, self.clock(), force=preview,
+                                          each=each and not preview)
             if accepted and self._thread is None:
                 self._stopping = False
                 self._thread = threading.Thread(target=self._run, daemon=True, name="tones")
@@ -604,8 +621,15 @@ class Player:
                 self._child = None
                 if child.poll():
                     if self._child_boosted and now - self._child_at < EARLY_SECONDS:
-                        self._pipewire = False      # pw-play could not play: aplay plays the next tones
-                    self._backoff(now)
+                        # pw-play could not play: the same tone plays again at once with aplay, and so do the next
+                        # ones until PipeWire is tried again. A tone is never lost to it.
+                        self._pipewire, self._pipewire_off = False, now
+                        kind, priority, sound = self._child_job
+                        held = self.queue.pending.get(kind)
+                        self.queue.pending[kind] = (max(priority, held[0]) if held else priority, now, sound,
+                                                    min(EACH_MAX, (held[3] if held else 0) + 1), True)
+                    else:
+                        self._backoff(now)
                 else:
                     self.failures = 0
             best = self.queue.best(now)
@@ -633,13 +657,16 @@ class Player:
             return None
         with self._lock:
             self._child, self._child_priority, self._child_boosted = child, priority, bool(route)
-            self._child_at = self.clock()
+            self._child_at, self._child_job = self.clock(), (kind, priority, (tone, volume))
             self.played += 1
         return kind
 
     def route(self):
         """pw-play and its stream volume, read again every GAIN_SECONDS at most, or None to play with aplay.
         Runs on the tone thread only, so the speaker check never holds up a scan or the screen."""
+        if not self._pipewire and self._pipewire_off is not None and \
+                self.clock() - self._pipewire_off >= PIPEWIRE_AGAIN_SECONDS:
+            self._pipewire, self._route_at = True, None
         if not self._pipewire or not self.cardputer:
             # Only the CardputerZero's speaker volume is in software. Elsewhere the slider may be the sound card's
             # own, and a louder stream would clip: aplay plays at the slider there, as it always did.

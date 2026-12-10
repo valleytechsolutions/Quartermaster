@@ -120,8 +120,8 @@ After **N**, the device's address is kept in **Settings > No alerts for** (up to
 
 - A device alerts once while it is around. Flock and other fixed cameras alert once per drive. Moving devices, such as body cameras, may alert again after they have been gone for 15 minutes (**Settings > Alert again (moving devices)**).
 - Weak hints are saved but do not alert (**Settings > Alert from**). Weak signals below **Settings > Only when signal is above** are saved but do not alert.
-- A new device sounds its tone at once, from the start of the wardrive. The tones of the kinds you picked are made ready when the wardrive starts.
-- A Flock tone plays at most every 15 seconds, a My alert every 15 seconds, Meta glasses every 30 seconds, body cameras every 5 minutes and other kinds every minute. In a busy town a kind sounds less often. Flock cameras, body cameras, Meta glasses and My alerts never wait for the tone of another kind.
+- Every new device sounds its tone at once, from the start of the wardrive, however many there are: three body cameras give three sirens. Only the same device waits, as above. The tones of the kinds you picked are made ready when the wardrive starts.
+- One tone plays at a time. A device heard while a tone plays sounds right after it, the most important kind first. Up to 3 tones of one kind wait their turn.
 - A flood of new devices of one kind mutes that kind for 5 minutes. Flock cameras, body cameras, Meta glasses and My alerts are never muted.
 
 ### My alerts

@@ -128,10 +128,16 @@ def test_a_boosted_tone_plays_with_pw_play_and_falls_back_to_aplay_when_that_fai
     clock.advance(tones.GAIN_SECONDS)
     assert player.play("beep", kind="recon") and player.step() == "recon" and len(checks) == 2
     started[2].code = 1                              # pw-play could not play
-    assert player.play("ping", kind="glasses") and player.step() is None
-    clock.advance(tones.RETRY_SECONDS[0])
-    assert player.step() == "glasses" and started[3].argv[:2] == ["/usr/bin/aplay", "-q"] and len(checks) == 2
+    assert player.play("ping", kind="glasses") and player.step() == "glasses"      # at once, no waiting
+    assert started[3].argv[:2] == ["/usr/bin/aplay", "-q"] and len(checks) == 2
     assert started[3].argv[-1].replace("\\", "/").endswith("/cardputer-v2/ping-high-plain.wav")
+    started[3].code = 0
+    assert player.step() == "recon" and started[4].argv[:2] == ["/usr/bin/aplay", "-q"]   # the lost beep again
+    assert started[4].argv[-1].replace("\\", "/").endswith("/cardputer-v2/beep-high-plain.wav")
+    started[4].code = 0
+    clock.advance(tones.PIPEWIRE_AGAIN_SECONDS)
+    assert player.play("beep", kind="recon") and player.step() == "recon"
+    assert started[5].argv[0] == "/usr/bin/pw-play" and len(checks) == 3
 
 
 def plain_peak(path):
