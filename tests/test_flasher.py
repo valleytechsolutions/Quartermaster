@@ -74,6 +74,20 @@ def test_a_first_install_writes_the_whole_image_compressed_and_starts_it(tmp_pat
     assert rom.booted and not rom.is_open
 
 
+def test_a_failed_reset_after_a_verified_write_calls_for_a_manual_reset(tmp_path, monkeypatch):
+    image, rom = firmware(), Rom()
+    board = connected(rom)
+
+    def reset_lines(_):
+        raise FlashError(flasher.LOST)
+
+    monkeypatch.setattr(board, "_lines", reset_lines)
+    with pytest.raises(flasher.RestartNeeded, match="Firmware verified"):
+        board.install(manifest(tmp_path, image), "first")
+    assert bytes(rom.flash[:len(image)]) == image
+    assert 0x13 in rom.commands and not rom.is_open
+
+
 def test_an_update_writes_only_the_app_selects_ota_0_and_keeps_the_settings(tmp_path):
     merged, rom = firmware(), Rom()
     rom.flash[:len(merged)] = merged

@@ -317,7 +317,11 @@ class Wardrive:
         self._threads = [threading.Thread(target=self._housekeeping, daemon=True, name="wardrive-housekeeping")]
         if self.cfg.get("ble", True):
             if self.ble is None:
-                self.ble = BleScanner()
+                if self.display_profile == "r36max":
+                    from quartermaster.radio.broadcom_recovery import BroadcomRecovery
+                    self.ble = BleScanner(recovery=BroadcomRecovery(active=lambda: not self._stop.is_set()))
+                else:
+                    self.ble = BleScanner()
             self._threads.append(threading.Thread(target=self._ble_loop, daemon=True, name="ble"))
         for thread in self._threads:
             thread.start()

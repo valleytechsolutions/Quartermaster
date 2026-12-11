@@ -45,7 +45,7 @@ def test_the_boot_file_knows_exactly_the_hat_profiles_the_app_accepts():
     source = (ROOT / "quartermaster" / "__main__.py").read_text()
     listed = re.search(r'"--display", choices=\(([^)]*)\)', source).group(1)
     profiles = tuple(name.strip().strip('"') for name in listed.split(","))
-    assert ("cardputer",) + boot_config.PROFILES == profiles
+    assert tuple(profile for profile in profiles if profile not in ("cardputer", "r36max")) == boot_config.PROFILES
     assert set(boot_config.ALIASES.values()) == set(boot_config.PROFILES)
 
 

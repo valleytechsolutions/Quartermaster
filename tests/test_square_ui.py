@@ -40,6 +40,102 @@ def words(found):
     return " ".join(text for text, *_ in found)
 
 
+def test_r36max_menu_uses_gamepad_labels_and_quits_to_launcher(monkeypatch, tmp_path):
+    monkeypatch.setattr(Display, "profile", "r36max", raising=False)
+    monkeypatch.setattr(Display, "width", 240, raising=False)
+    monkeypatch.setattr(Display, "height", 240, raising=False)
+    app = make_app(tmp_path, updates=None)
+
+    assert app.compose().size == (240, 240)
+    assert "A select · B quit · X actions" in words(on_hat(app, monkeypatch))
+    app.push(screens.About())
+    assert "dag nazty" in {text for text, *_ in on_hat(app, monkeypatch)}
+    app.open("Settings")
+    assert "check_updates" not in {key for key, *_ in app.screen.items}
+    press(app, "ESC", "ESC")
+    assert app.screen.title == "Quit Quartermaster?"
+    press(app, "RIGHT", "ENTER")
+    assert not app.running
+
+
+@pytest.fixture
+def handheld(monkeypatch, tmp_path):
+    monkeypatch.setattr(Display, "profile", "r36max", raising=False)
+    monkeypatch.setattr(Display, "width", 240, raising=False)
+    monkeypatch.setattr(Display, "height", 240, raising=False)
+    return make_app(tmp_path, updates=None)
+
+
+def test_r36max_settings_list_uses_handheld_help_and_controls(handheld, monkeypatch):
+    handheld.open("Settings")
+    screen = handheld.screen
+    screen.index = next(index for index, (key, *_rest) in enumerate(screen.items) if key == "auto_upload")
+    text = words(on_hat(handheld, monkeypatch))
+    assert "Automatic sends finished logs whenever the R36MAX is online." in text
+    assert "↕ setting · A change" in text
+
+
+def test_r36max_recon_fits_and_uses_gamepad_actions(handheld, monkeypatch):
+    app = handheld
+    app.open("Recon")
+    text = words(on_hat(app, monkeypatch))
+    assert "A  Start Recon" in text and "B back · X watch list" in text
+    assert "Flagged devices" in text and "quartermaster/recon" in text
+
+    press(app, "TAB")
+    assert isinstance(app.screen, recon_screens.Categories)
+    text = words(on_hat(app, monkeypatch))
+    assert "On" in text and "A toggle · B back · X actions" in text
+    before = app.cfg["recon_categories"]
+    press(app, "ENTER")
+    assert len(app.cfg["recon_categories"]) == len(before) - 1
+    assert "Off" in words(on_hat(app, monkeypatch))
+    press(app, "TAB", "ENTER", "ESC", "ENTER")
+    assert app.recon_running
+    assert "Nothing flagged nearby" in words(on_hat(app, monkeypatch))
+
+    render_screens.flagged(app)
+    drawn = {text for text, *_ in on_hat(app, monkeypatch)}
+    assert {"Flagged", "Strong", "Wi-Fi", "Bluetooth", "34", "19", "-52 dBm", "2s"} <= drawn
+    assert "Flagged only · Threat" in drawn and "A details · B back · X actions" in drawn
+    press(app, "TAB")
+    assert app.square.actions == [("Stop Recon", "SPACE"), ("Show all devices", "A"), ("Sort by signal", "S")]
+    press(app, "DOWN", "ENTER")
+    assert "All devices · Threat" in words(on_hat(app, monkeypatch))
+    press(app, "TAB", "DOWN", "DOWN", "ENTER")
+    assert "All devices · Signal" in words(on_hat(app, monkeypatch))
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.ReconDetail)
+    assert "↕ scroll · A find · B back" in words(on_hat(app, monkeypatch))
+    press(app, "ENTER")
+    assert isinstance(app.screen, recon_screens.Finder)
+    assert "Last 30 s" in words(on_hat(app, monkeypatch))
+    press(app, "TAB")
+    assert app.square.actions == [("Reset peak", "R")]
+    press(app, "ESC", "ESC", "ESC", "TAB", "ENTER")
+    assert not app.recon_running
+
+
+def test_r36max_recon_explains_stale_and_missing_devices(handheld, monkeypatch):
+    app = handheld
+    finder = heard_closer(app, monkeypatch)
+    device = app.recon.device(*finder.key)
+    device["last_seen"] -= 20
+    monkeypatch.setattr(app.recon, "device", lambda *_: device)
+    app.push(finder)
+    text = words(on_hat(app, monkeypatch))
+    assert "Signal stale" in text and "WARMER" not in text
+
+    detail = recon_screens.ReconDetail(*finder.key)
+    app.push(detail)
+    monkeypatch.setattr(app.recon, "device", lambda *_: None)
+    text = words(on_hat(app, monkeypatch))
+    assert "no longer in the live list." in text and "A find" not in text
+    press(app, "ENTER")
+    assert app.screen is detail
+    app.stop_recon()
+
+
 def test_hat_menu_and_native_frames(app):
     for index, (_, label, _) in enumerate(screens.Home.TILES):
         assert app.screen.index == index

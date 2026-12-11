@@ -29,6 +29,7 @@
 <p align="center">
   <a href="#which-quartermaster-do-i-need">Which one do I need?</a> ·
   <a href="#install">Install</a> ·
+  <a href="#on-an-r36max-with-rocknix">R36MAX port</a> ·
   <a href="docs/guide/README.md">User guide</a> ·
   <a href="docs/diy.md">DIY guide</a> ·
   <a href="https://github.com/valleytechsolutions/Quartermaster/wiki">Wiki</a> ·
@@ -44,7 +45,7 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 ## Which Quartermaster do I need?
 
-Quartermaster comes in two versions, made from the same code. The CardputerZero version runs on the M5Stack CardputerZero. The DIY version runs on a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. The two versions are installed in different ways, so find the column for your device and follow only that one.
+Quartermaster has packaged releases for the M5Stack CardputerZero and for a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix).
 
 The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.5.2. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
@@ -141,7 +142,7 @@ The user guide is written for the CardputerZero. Where the DIY version works dif
 
 ## Install
 
-The two versions are installed in different ways. Use only the part for your device. If you are not sure which one you have, see [Which Quartermaster do I need?](#which-quartermaster-do-i-need)
+Use the installation instructions for your device. See [Which Quartermaster do I need?](#which-quartermaster-do-i-need) for the available builds.
 
 ### On a CardputerZero
 
@@ -214,6 +215,19 @@ If you wrote the image for the other HAT, you do not need to write the card agai
 **Before you flash a card again,** copy four folders to your computer, because flashing erases the card. They are `~/quartermaster/logs` with your saved drives, `~/quartermaster/recon` with your Recon and Drive Alert logs, `~/quartermaster/aircraft` with your aircraft captures and `~/quartermaster/listen` with your Listen recordings. **Flashing the newest image** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows how to copy them, also from a card made with an image older than 1.2.9. Your settings and upload keys are erased too, so set them again after flashing.
 
 To remove the DIY version: `sudo apt remove quartermaster-pi`. Your logs and settings stay where they are.
+
+### On an R36MAX with ROCKNIX
+
+The experimental port was tested on the **RK3326 aarch64 EE-clone build** `ROCKNIX-RK3326.aarch64-20261201-b.img.gz` from ROCKNIX release **20261202**, with **Linux 7.1.2** and **Python 3.14**. Start with a ROCKNIX microSD card that already boots on your R36MAX. Our test unit needed board-specific boot and display configuration. [ROCKNIX 20261202 release](https://releases.rocknix.org/?release_id=465731174) · [ROCKNIX R36MAX setup](https://rocknix.org/devices/unbranded/EE-clones/#installation)
+
+1. Get `quartermaster-r36max.zip` from the **quartermaster-r36max** artifact after a successful [Tests workflow run](https://github.com/valleytechsolutions/Quartermaster/actions/workflows/ci.yml). For a local build, supply wheels for Pillow, pyserial, and PySDL2 that match your handheld's Python and architecture. Include a matching `dbus-python` wheel if you use Bluetooth scanning and your ROCKNIX install lacks the binding. The launcher uses ROCKNIX's SDL2 library.
+
+   ```sh
+   python3 tools/build_r36max.py --wheels /path/to/rocknix-wheels
+   ```
+
+2. Extract `quartermaster-r36max.zip`. A local build writes it under `build/`. Copy `Quartermaster.sh` and the `quartermaster-r36max` folder side by side into the ROCKNIX Ports directory, usually `/storage/roms/ports/`.
+3. Open **Ports → Quartermaster**. If it is missing, refresh the game lists in EmulationStation.
 
 ## What it does
 
@@ -1152,6 +1166,7 @@ Recon and Drive Alerts build on this work and research:
 - Vileer from [Hacker Gadgets](https://hackergadgets.com)
 - LocoSp
 - Awok ([AWOK Dynamics](https://awokdynamics.com))
+- [dag nazty](https://github.com/dagnazty)
 - Talking Sasquach, creator of SquachWatch
 
 ## Made by Valleytech Solutions

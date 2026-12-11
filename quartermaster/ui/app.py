@@ -154,6 +154,7 @@ class FlashJob:
         self.nodes, self.target, self.mode = nodes, target, mode
         self.flasher_class, self.manifest = flasher_class, manifest
         self.state, self.error, self.waiting = "starting", "", False
+        self.restart_needed = False
         self.done = self.total = 0
         self.path = target["path"]
         self._thread = None
@@ -226,6 +227,8 @@ class FlashJob:
                 board.connect(self.native(path))
                 self.state = "writing"
                 board.install(self.manifest, self.mode, progress=self.progress)
+        except flasher.RestartNeeded:
+            self.restart_needed = True
         except flasher.FlashError as exc:
             error = str(exc) or flasher.FAILED
         except Exception:
@@ -249,9 +252,10 @@ class App:
         self._restored = cfg.pop("config_restored", None)
         set_theme(cfg.get("theme"))
         self.square = None
-        if getattr(display, "profile", None) in ("st7735-128", "st7789-240"):
+        profile = getattr(display, "profile", "cardputer")
+        if profile in ("st7735-128", "st7789-240", "r36max"):
             from quartermaster.ui.square import SquareUI
-            self.square = SquareUI(display.width)
+            self.square = SquareUI(display.width, handheld=profile == "r36max")
         self.root = root
         self.logs_dir = root / "logs"
         self.accounts_path = accounts_path
@@ -262,11 +266,11 @@ class App:
         self.nodes.on_key = lambda key: self.call_soon(lambda: self.change("cluster_key", key))
         self.cap = cap if cap is not None else sx1262.Cap(getattr(gps, "rails", None))
         self.country_asked = False
-        self.player = tones.Player(cardputer=getattr(display, "profile", "cardputer") == "cardputer")
+        self.player = tones.Player(cardputer=profile == "cardputer")
         tones.use_folder(Path(root) / tones.SOUNDS)
         self.wardrive_factory = wardrive or (
             lambda c, g, **extra: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap, player=self.player,
-                                           display_profile=getattr(display, "profile", "cardputer"), **extra))
+                                          display_profile=profile, **extra))
         self.recon = recon or Recon(cfg, gps, root=root, nodes=self.nodes, sound=AlertSound(self.player))
         self.fox_factory = fox or (lambda c, device: FoxHunt(c, device, self.gps))
         self.fox = None
@@ -409,7 +413,8 @@ class App:
         if name == "Wardrive":
             return self.start_wardrive()
         factory = {"Recon": recon_screens.Recon, "Logs": screens.Logs, "Radio": RadioMenu,
-                   "Hardware": screens.Hardware, "Settings": lambda: screens.Settings(diy=bool(self.square)),
+                   "Hardware": screens.Hardware,
+                   "Settings": lambda: screens.Settings(diy=bool(self.square), updates=self.updates is not None),
                    "Keys": screens.Keys, "Node": NodeMenu, "Stats": StatsPages}
         self.home()
         self.push(factory[name]())
@@ -1525,6 +1530,10 @@ class App:
             self.watch_plugs()
         self._listen()
         for key in self.keyboard.poll(timeout):
+            if key == "QUIT":
+                self.ask_quit()
+                self.dirty = True
+                break
             if not self.screen.text_mode:
                 key = navigation(key)
             if not key.repeat:
@@ -1563,7 +1572,7 @@ class App:
         self.nodes.start()
         self._finisher = threading.Thread(target=self.finish_last, daemon=True, name="finish-last")
         self._finisher.start()
-        if self._intro is not None:
+        if self._intro is not None or isinstance(self.screen, screens.Splash):
             getattr(self.keyboard, "flush", lambda: None)()
         drawn = 0.0
         try:

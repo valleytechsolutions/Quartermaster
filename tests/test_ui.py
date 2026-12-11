@@ -1366,7 +1366,7 @@ def test_a_node_with_old_firmware_is_let_go_for_its_update_and_taken_back(tmp_pa
     assert log == [("open", path), ("connect", False, (False, "flash")), ("install", "update"), ("close",)]
     assert rig.manager.away == {} and hardware.port_holder(str(rig.by_id / BRIDGE)) is None
     text = screen_text(app, drawn)
-    assert "Done. It starts again as a node by itself." in text and "100 %" in text and "Then add it" not in text
+    assert "Firmware verified." in text and "100 %" in text and "Then add it" not in text
     press(app, "ENTER")
     assert isinstance(app.screen, screens.NodeDetail)
     rig.manager.scan()
@@ -1408,7 +1408,7 @@ def test_a_board_without_node_firmware_is_flashed_with_progress_plain_errors_and
     gate.set()
     finish(app)
     text = screen_text(app, drawn)
-    assert ("install", "first") in log and "Done. It starts again as a node…" in text and "100 %" in text
+    assert ("install", "first") in log and "Firmware verified." in text and "100 %" in text
     fake.error, fake.at, fake.gate = flasher.MISMATCH, "install", None
     press(app, "ESC", "ENTER", "ENTER")
     finish(app)
@@ -1447,17 +1447,35 @@ def test_a_flashed_board_that_does_not_come_back_leads_to_my_nodes(tmp_path, dra
     finish(app)
     app.watch_nodes()
     text = screen_text(app, drawn)
-    assert "Done. It starts again as a node…" in text and "This takes a few seconds." in text
+    assert "Firmware verified." in text and "Waiting for the node to start…" in text
     assert "My nodes" in text and "New node found" not in (app.toast_text or "")
     monkeypatch.setattr(screens.Flashing, "COMEBACK", 0.0)
     text = screen_text(app, drawn)
-    assert "Done, but it has not come back as a node yet." in text and "It shows up in My nodes." in text
+    assert "Firmware verified. Node has not started." in text and "Press RESET with BOOT released" in text
     press(app, "ENTER")
     assert isinstance(app.screen, screens.Nodes) and isinstance(app.stack[-2], node_screen.NodeMenu)
     text = screen_text(app, drawn)
     assert "No nodes yet" in text and "press OK" in text and "Flash a node" in text
     press(app, "ENTER")
     assert isinstance(app.screen, screens.FlashTargets)
+
+
+def test_a_failed_reset_shows_verified_firmware_and_offers_my_nodes(tmp_path, drawn, ports_let_go):
+    class RestartFails(FakeFlasher):
+        def install(self, manifest_path, mode="first", progress=None):
+            super().install(manifest_path, mode, progress)
+            raise flasher.RestartNeeded()
+
+    log = []
+    app, _ = node_app(tmp_path, ports={"ttyACM0": ("303a:1001", NATIVE, Talker(b""))})
+    app.flasher_class = RestartFails(log)
+    open_entry(app, "flash")
+    press(app, "ENTER", "ENTER")
+    finish(app)
+    text = screen_text(app, drawn)
+    assert "Firmware verified. Node has not started." in text and "Press RESET with BOOT released" in text
+    press(app, "ENTER")
+    assert isinstance(app.screen, screens.Nodes) and log.count(("install", "first")) == 1
 
 
 def test_another_node_found_while_a_board_is_flashed_is_never_offered_as_that_board(
@@ -1476,7 +1494,7 @@ def test_another_node_found_while_a_board_is_flashed_is_never_offered_as_that_bo
     gate.set()
     finish(app)
     text = screen_text(app, drawn)
-    assert "Done. It starts again as a node…" in text and "Add it" not in text
+    assert "Waiting for the node to start…" in text and "Add it" not in text
     later(2)
     app.step(0)
     assert app.toast_text == "New node found. Node > My nodes to add it."
@@ -1501,14 +1519,14 @@ def test_a_node_in_my_nodes_flashed_from_its_bare_port_is_said_to_be_back(tmp_pa
     assert screens.flash_targets(app)[0]["node"] is None
     press(app, "ENTER", "ENTER")
     finish(app)
-    assert "Done. It starts again as a node…" in screen_text(app, drawn)
+    assert "Waiting for the node to start…" in screen_text(app, drawn)
     rig.bus.add(rig.dev / "ttyACM0", FakeNode(ONE, clock=rig.clock))
     rig.clock.advance(60)
     rig.manager.scan()
     rig.settle()
     monkeypatch.setattr(screens.Flashing, "COMEBACK", 0.0)
     text = screen_text(app, drawn)
-    assert rig.manager.node(ONE)["connected"] and "Done. It starts again as a node by itself." in text
+    assert rig.manager.node(ONE)["connected"] and "Done. The node is back." in text
     assert "has not come back" not in text and "My nodes" not in text
     press(app, "ENTER")
     assert isinstance(app.screen, screens.FlashTargets)
@@ -1660,8 +1678,10 @@ def test_an_added_node_that_is_updated_says_done_and_goes_back(tmp_path, drawn, 
     open_entry(app, "flash")
     app.flash(target, "update")
     finish(app)
+    rig.manager.scan()
+    rig.settle()
     text = screen_text(app, drawn)
-    assert "Done. It starts again as a node by itself." in text and "Add it" not in text and "Done" in text
+    assert "Done. The node is back." in text and "Add it" not in text
     press(app, "ENTER")
     assert isinstance(app.screen, screens.FlashTargets)
 

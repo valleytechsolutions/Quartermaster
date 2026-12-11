@@ -12,6 +12,7 @@ dependencies = ["Pillow>=9.4", "pyserial>=3.5"]
 dynamic = ["version"]
 
 [project.optional-dependencies]
+r36max = ["PySDL2>=0.9.17"]
 tones = ["numpy>=1.24"]
 test = ["pytest", "pyflakes", "pyyaml", "numpy>=1.24"]
 
