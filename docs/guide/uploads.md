@@ -45,7 +45,8 @@ The page only exists while that screen is open. It closes when you leave the scr
 The page also lets you:
 
 - download your Wi-Fi and Bluetooth logs (tap a log),
-- paste a list of networks to leave out of your logs (the same list as **Settings > Ignored networks**).
+- paste a list of networks to leave out of your logs (the same list as **Settings > Ignored networks**),
+- add your own MP3 or WAV alert sounds, or delete them (see [Your own sounds](alerts.md#your-own-sounds)).
 
 The page uses plain HTTP on your local network, protected by the PIN. Only open it on a network you trust.
 

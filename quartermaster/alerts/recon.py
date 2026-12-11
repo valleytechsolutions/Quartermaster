@@ -39,22 +39,23 @@ CATEGORY_LABELS = {
     "hacker": "Hacker hardware",
     "listener": "Smart speaker",
     "adult": "ADULT DEVICE",
+    "karr": "KARR car alarm",
 }
 CATEGORY_SHORT = {
     "flock": "FLOCK", "axon": "AXON", "glasses": "GLASSES", "skimmer": "SKIMMER", "raven": "RAVEN",
     "airtag": "AIRTAG", "drone": "DRONE", "alpr": "ALPR", "camera": "CAMERA", "samsung_tag": "SMARTTAG",
     "google_tag": "FIND HUB", "tile": "TILE", "ring": "RING", "ibeacon": "IBEACON", "hacker": "HACKER",
-    "listener": "SPEAKER", "adult": "ADULT",
+    "listener": "SPEAKER", "adult": "ADULT", "karr": "KARR",
 }
 CATEGORIES = tuple(CATEGORY_LABELS)
 OFF_BY_DEFAULT = ("ibeacon", "listener", "adult")
 # Higher sorts first on the Recon list.
 PRIORITY = {"flock": 100, "alpr": 100, "axon": 95, "ring": 90, "camera": 90, "glasses": 90, "drone": 85,
             "hacker": 50, "raven": 50, "skimmer": 50, "airtag": 10, "samsung_tag": 10, "google_tag": 10, "tile": 10,
-            "ibeacon": 10, "listener": 10, "adult": 10}
+            "ibeacon": 10, "listener": 10, "adult": 10, "karr": 10}
 
 _FAMILY_PRIORITY = {"Flock": 100, "Alpr": 100, "Axon": 95, "Ring": 90, "Camera": 90, "Meta": 90, "Drone": 85,
-                    "Flipper": 75, "Listener": 10, "Fox": 10, "Adult": 10, "Wifi": 20, "Ble": 20}
+                    "Flipper": 75, "Listener": 10, "Fox": 10, "Adult": 10, "Karr": 10, "Wifi": 20, "Ble": 20}
 _TRACKER_FAMILIES = {"Tracker", "SmartTag", "GoogleTag", "Tile", "IBeacon"}
 
 
@@ -187,6 +188,15 @@ _KIIROO_NAMES = frozenset(("Cliona", "Pearl3", "Pearl 3", "Pulse Interactive", "
 
 def adult_name(name):
     return name in _ADULT_NAMES or name.startswith(_ADULT_PREFIXES) or _ADULT_HANDY.match(name) is not None
+
+
+# The remote module of a KARR Security car alarm, which car dealers fit: "QT " (Bluetooth) or "DR " (Bluetooth and
+# cellular) and eight characters of its serial number. From the wardriving survey in "BLE Theft Auto" (UC San Diego).
+_KARR_NAME = re.compile(r"(?:QT|DR) (?=[0-9A-Za-z]*[0-9])[0-9A-Za-z]{8}", re.ASCII)
+
+
+def karr_name(name):
+    return _KARR_NAME.fullmatch(name) is not None
 
 
 def adult_hint(name):
@@ -852,6 +862,8 @@ def parse_ble(p, adv_length=0):
         match = ("Adult", MEDIUM, "Kiiroo name + its service; spoofable")
     elif s["realtek"] and name.startswith("SF "):
         match = ("Adult", MEDIUM, "Satisfyer name + its chip maker ID; spoofable")
+    elif karr_name(name):
+        match = ("Karr", MEDIUM, "KARR Security module name; a dealer-fitted car alarm, spoofable")
     elif s["smarttag"]:
         match = ("SmartTag", STRONG, "Samsung FD5A service; owner and model unknown")
     elif s["google"]:
@@ -995,7 +1007,7 @@ _FAMILY_CATEGORY = {"Flock": "flock", "Alpr": "alpr", "Axon": "axon", "IBeacon":
                     "Tile": "tile", "Meta": "glasses", "Raven": "raven", "Skimmer": "skimmer",
                     "Pineapple": "hacker", "Pwnagotchi": "hacker", "Nyanbox": "hacker", "Halehound": "hacker",
                     "Flipper": "hacker", "Biscuit": "hacker", "Listener": "listener", "Fox": "hacker",
-                    "Adult": "adult"}
+                    "Adult": "adult", "Karr": "karr"}
 
 
 def _result(match, drone=None, beacon=None):

@@ -52,7 +52,7 @@ class Settings(Screen, ListMixin):
                 self.items.extend(entries)
                 continue
             for key, label, choices, help_line in entries:
-                if key in ("lora", "gps_power") or (key == "check_updates" and not updates):
+                if key in ("lora", "gps_power", "top_port", "top_usb") or (key == "check_updates" and not updates):
                     continue
                 if key == "gps_source":
                     choices = [(value, name) for value, name in choices if value != "/dev/ttyS0"]
@@ -86,6 +86,9 @@ class Settings(Screen, ListMixin):
             return "%d of 3 set" % len(accounts.ready(app.accounts()))
         if key == "about":
             return ""
+        if key == "my_sounds":
+            from quartermaster.alerts import tones
+            return plural(len(tones.my_tones()), "sound") if tones.my_tones() else "None"
         if key == "home_wifi":
             service = app.home_wifi()
             service.refresh()
@@ -175,6 +178,9 @@ class Settings(Screen, ListMixin):
         elif name == "home_wifi":
             from quartermaster.ui.screens.homewifi import HomeWifi
             app.push(HomeWifi())
+        elif name == "my_sounds":
+            from quartermaster.ui.screens.sounds import MySounds
+            app.push(MySounds())
         elif name == "about":
             app.push(About())
         elif name == "deep_scan_adapter" and not self.locked(app, name):

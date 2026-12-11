@@ -16,7 +16,7 @@ CATEGORY_COLOR = {
     "flock": RED, "axon": RED, "glasses": AMBER, "skimmer": AMBER, "raven": AMBER, "airtag": PINK, "drone": CYAN,
     "alpr": RED, "camera": AMBER, "samsung_tag": PINK, "google_tag": PINK, "tile": PINK, "ring": AMBER,
     "deauth": AMBER, "eviltwin": AMBER, "ibeacon": MUTED, "hacker": HACKER, "lorawan": GREEN, "mine": GOLD,
-    "listener": MUTED, "adult": ROSE,
+    "listener": MUTED, "adult": ROSE, "karr": AMBER,
 }
 BANNER_FILL = {"flock": (ALARM_FILL, RED), "alpr": (ALARM_FILL, RED), "axon": (ALARM_FILL, RED),
                "mine": (WATCH_FILL, GOLD), "glasses": (GLASS_FILL, VIOLET)}
@@ -691,7 +691,7 @@ class AlertTypes(Screen, ListMixin):
         elif key.name in ("LEFT", "RIGHT"):
             if key.repeat:
                 return True
-            order = tones.ORDER
+            order = tones.choices()
             current = tone_of(app, chosen)
             step = -1 if key.name == "LEFT" else 1
             tone = order[(order.index(current) + step) % len(order)] if current in order else order[0]

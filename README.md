@@ -45,9 +45,9 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 ## Which Quartermaster do I need?
 
-Quartermaster has packaged releases for the M5Stack CardputerZero and for a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix).
+Quartermaster runs on the M5Stack CardputerZero and on a Raspberry Pi with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix) for ROCKNIX.
 
-The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.5.1. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
+Each platform has its own release, so version numbers can differ. This page is for Quartermaster 1.5.2. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
 <table>
   <tr>
@@ -84,13 +84,13 @@ The two versions have their own releases, so their version numbers can differ. T
   <tr><th colspan="3">What to download</th></tr>
   <tr>
     <td>Nothing with the AppStore. The one command fetches <code>quartermaster.deb</code> by itself.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.5.1-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.5.1-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.5.2-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.5.2-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
   </tr>
   <tr><th colspan="3">Where it comes from</th></tr>
   <tr>
     <td>The AppStore, or <a href="https://github.com/valleytechsolutions/Quartermaster/releases/latest">the GitHub release with the <b>Latest</b> badge</a>. Its tag starts with <code>v</code>. The package is <code>quartermaster</code>.</td>
-    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.1">Raspberry Pi release pi-v1.5.1</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
+    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.2">Raspberry Pi release pi-v1.5.2</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
   </tr>
   <tr><th colspan="3">How to update</th></tr>
   <tr>
@@ -178,17 +178,17 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. It only asks the AppStore and GitHub, and never downloads anything.
 
-The AppStore and the one command can give you an older version than 1.5.1. Then some things on this page are not on your Cardputer yet, such as the **Stats** tile, the themes, the **Node** tile, **Power guard**, **Stop, don't save**, the aircraft viewer and the **Radio** tile. The **About** screen shows which version you have.
+The AppStore and the one command can give you an older version than 1.5.2. Then some things on this page are not on your Cardputer yet, such as the **Stats** tile, the themes, the **Node** tile, **Power guard**, **Stop, don't save**, the aircraft viewer and the **Radio** tile. The **About** screen shows which version you have.
 
 ### On a DIY Raspberry Pi
 
-The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.5.1 for the Pi is in the release called [Quartermaster 1.5.1 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.1). A new Pi release is marked **Pre-release** until it has been tested.
+The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.5.2 for the Pi is in the release called [Quartermaster 1.5.2 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.2). A new Pi release is marked **Pre-release** until it has been tested.
 
 It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. The easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
 
 1. Install the newest [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer.
-2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.5.1/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
-3. Choose your Pi model, then **Quartermaster 1.5.1**, then the image for your HAT: **Quartermaster 1.5.1 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.5.1 for the Waveshare 1.3inch LCD HAT (240×240)**.
+2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.5.2/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
+3. Choose your Pi model, then **Quartermaster 1.5.2**, then the image for your HAT: **Quartermaster 1.5.2 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.5.2 for the Waveshare 1.3inch LCD HAT (240×240)**.
 4. Choose your microSD card, 8 GB or more. Go through Imager's set-up pages. Give it your Wi-Fi network, and choose your capital city on **Localisation**. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network. Then write the card.
 5. With the Pi off, put the HAT on the 40-pin header and plug in the GPS. On a Zero, plug the GPS into the port marked **USB** and the power into **PWR IN**.
 6. Put the card in the Pi and switch it on. The first start takes a few minutes, and the Pi may restart once. Then the Quartermaster menu shows on the HAT.
@@ -201,8 +201,8 @@ The [DIY guide](docs/diy.md#easiest-way-flash-a-ready-image) has every step in m
 
 | Your HAT | Its image file |
 | --- | --- |
-| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.5.1-waveshare-1.44inch-lcd-hat.img.xz` |
-| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.5.1-waveshare-1.3inch-lcd-hat.img.xz` |
+| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.5.2-waveshare-1.44inch-lcd-hat.img.xz` |
+| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.5.2-waveshare-1.3inch-lcd-hat.img.xz` |
 
 A card written from one of these files has no Wi-Fi network and no Wi-Fi country, because Imager shows no set-up pages for a file you choose yourself. **Flashing an image file yourself** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows how to add them.
 
@@ -220,14 +220,17 @@ To remove the DIY version: `sudo apt remove quartermaster-pi`. Your logs and set
 
 The experimental port was tested on the **RK3326 aarch64 EE-clone build** `ROCKNIX-RK3326.aarch64-20261201-b.img.gz` from ROCKNIX release **20261202**, with **Linux 7.1.2** and **Python 3.14**. Start with a ROCKNIX microSD card that already boots on your R36MAX. Our test unit needed board-specific boot and display configuration. [ROCKNIX 20261202 release](https://releases.rocknix.org/?release_id=465731174) · [ROCKNIX R36MAX setup](https://rocknix.org/devices/unbranded/EE-clones/#installation)
 
-1. Get `quartermaster-r36max.zip` from the **quartermaster-r36max** artifact after a successful [Tests workflow run](https://github.com/valleytechsolutions/Quartermaster/actions/workflows/ci.yml). For a local build, supply wheels for Pillow, pyserial, and PySDL2 that match your handheld's Python and architecture. Include a matching `dbus-python` wheel if you use Bluetooth scanning and your ROCKNIX install lacks the binding. The launcher uses ROCKNIX's SDL2 library.
-
-   ```sh
-   python3 tools/build_r36max.py --wheels /path/to/rocknix-wheels
-   ```
-
-2. Extract `quartermaster-r36max.zip`. A local build writes it under `build/`. Copy `Quartermaster.sh` and the `quartermaster-r36max` folder side by side into the ROCKNIX Ports directory, usually `/storage/roms/ports/`.
+1. Download `quartermaster-r36max.zip` under **Assets** on the [R36MAX 1.5.2 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/r36max-v1.5.2). The release includes `SHA256SUMS` for verifying the ZIP.
+2. Extract `quartermaster-r36max.zip`. Copy `Quartermaster.sh` and the `quartermaster-r36max` folder side by side into the ROCKNIX Ports directory, usually `/storage/roms/ports/`.
 3. Open **Ports → Quartermaster**. If it is missing, refresh the game lists in EmulationStation.
+
+For a development build, download the **quartermaster-r36max** artifact from a successful [Tests workflow run](https://github.com/valleytechsolutions/Quartermaster/actions/workflows/ci.yml). To build locally, supply Pillow, pyserial, and PySDL2 wheels that match your handheld's Python and architecture. Include PyUSB for direct USB GPS access and `dbus-python` for Bluetooth scanning if your ROCKNIX install lacks the binding. The launcher uses ROCKNIX's SDL2 library.
+
+```sh
+python3 tools/build_r36max.py --wheels /path/to/rocknix-wheels
+```
+
+The local build writes `quartermaster-r36max.zip` under `build/`.
 
 ## What it does
 
@@ -662,6 +665,16 @@ Set **Settings > Country** to where you are: the nodes only use the Wi-Fi channe
 
 If gpsd is installed, plug a node in by its own USB port, not a UART port. gpsd may take a UART port for a GPS.
 
+### A Stamp-C5 on the top port
+
+A Stamp-C5 can also be wired to the top port of the CardputerZero instead of USB, the way Evil-M5 wires its C5 slave: Stamp-C5 **G6** to the Cardputer's **TX** (G14), **G7** to its **RX** (G15), **5V** to **5V** and **GND** to **GND**. It needs node firmware 1.3.0 or newer. Flash it first over its USB-C port, then wire it.
+
+1. Set **Settings > Top port TX/RX** to **Stamp C5 node**. Quartermaster switches on the 5 V of the top port and talks to the Stamp-C5 at 115200 baud.
+2. It shows up as **New node found**, like a node on USB. Press **OK** to add it. Its screen says **on the top port**.
+3. To use it as the bridge to a cluster of wireless ESP32 nodes over ESP-NOW, open it in **Node > My nodes** and turn on **Hub for wireless nodes**, then add the wireless nodes as below.
+
+The top port shares its UART with the Cap and the Grove port, so while it is set to **Stamp C5 node** a GPS on the cap or the Grove port is not used. A USB GPS works as before. Its firmware is updated over its USB-C port, not over the top port. The top port is slower than USB, so a big cluster sends its sightings a little later; nothing is lost while they wait.
+
 ### Wireless nodes
 
 Nodes do not have to be plugged in. One node stays plugged into the CardputerZero or the Pi as the **hub**, and up to 17 more run on a battery or a USB charger and send what they hear to the hub by radio. Each wireless node scans its own share of the channels where it is, within radio range of the hub or of another wireless node.
@@ -894,7 +907,7 @@ The line at the bottom of each DIY screen shows its controls too. [Where the Car
 
 ## Settings
 
-A DIY Pi has the same settings, except **LoRa mesh** and **Cap and Grove power**, which are for the Cap LoRa-1262 and the Grove port of the CardputerZero. On a Pi, **GPS source** has no **Cap / Grove** choice, **Alert me about** has no **LoRaWAN networks**, and **Check for updates** asks GitHub for a newer Pi release. [Settings on a Pi](docs/guide/settings.md#on-a-diy-raspberry-pi) shows how the settings screen of a Pi works.
+A DIY Pi has the same settings, except **LoRa mesh**, **Cap and Grove power**, **Top port TX/RX** and **Top port USB**, which are for the Cap LoRa-1262 and the Grove port of the CardputerZero. On a Pi, **GPS source** has no **Cap / Grove** choice, **Alert me about** has no **LoRaWAN networks**, and **Check for updates** asks GitHub for a newer Pi release. [Settings on a Pi](docs/guide/settings.md#on-a-diy-raspberry-pi) shows how the settings screen of a Pi works.
 
 Your nodes, flashing a node and the two node modes are not in Settings. They are on the **Node** tile of the menu. See [Nodes](#nodes).
 
@@ -927,10 +940,13 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | GPS | GPS source | Auto, gpsd, USB, Cap / Grove (CardputerZero only), Off | Auto |
 | | GPS accuracy needed | Any fix, Fair, Good, Best | Any fix |
 | | Cap and Grove power | When needed, Leave off. CardputerZero only | When needed |
+| | Top port TX/RX | GPS, Stamp C5 node. CardputerZero only | GPS |
+| | Top port USB | Off, On: D+ and D- of the top port are a USB port ([USB board on the top port](docs/guide/power.md#a-usb-port-on-the-top-port)). CardputerZero only | Off |
 | Uploads | Home Wi-Fi | Join a network with the built-in Wi-Fi so logs can upload | |
 | | Send logs | Automatic, Only when asked | Automatic |
 | Drive alerts | Alerts while wardriving | On, Off | On |
-| | Alert me about | Each kind of device: alert on or off, tone on or off, and its tone | Flock cameras, Axon body cams, Meta glasses, My alerts |
+| | Alert me about | Each kind of device: alert on or off, tone on or off, and its tone | Flock cameras, Axon body cams, Meta glasses, My alerts, KARR car alarms |
+| | My alert sounds | Your own MP3 or WAV sounds, from the tones folder or the phone setup page, to pick as tones | None |
 | | Alert tones | On, Off | On |
 | | Tone volume | Loud, Kinda loud (70 %), Medium (45 %), Quiet (20 %), Silent. Applies to Drive Alerts and Recon, whatever the speaker volume is | Medium |
 | | Alert position | Bottom, Top. Also Recon alerts | Bottom |
@@ -1000,7 +1016,7 @@ On a very long drive, Quartermaster keeps at most 25,000 devices in memory, or 3
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.5.1,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.5.2,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
@@ -1025,7 +1041,7 @@ A match is broadcast evidence. It is not proof that a device is recording, who o
 
 Recon also knows dashcams and fleet cameras, smart speakers with microphones, AirTags with or without their owner and AirTags not set up yet, and the Dragon Detector fox test beacon.
 
-The first 20 kinds of device are SquachWatch's detection types, with its names and in its order, in Recon and in Drive Alerts alike. **Adult devices** is Quartermaster's own:
+The first 20 kinds of device are SquachWatch's detection types, with its names and in its order, in Recon and in Drive Alerts alike. **Adult devices** and **KARR car alarms** are Quartermaster's own:
 
 | SquachWatch type | Shown as | What it covers |
 | --- | --- | --- |
@@ -1050,6 +1066,7 @@ The first 20 kinds of device are SquachWatch's detection types, with its names a
 | MINE | My alerts | Your own names and addresses |
 | LISTENER | Smart speakers | Sonos, HomePod, and Echo or Google speakers in setup. Off in Recon until you turn it on |
 | Quartermaster's own | Adult devices | Connected adult toys and the remotes of LoveSpouse toys, such as Lovense, We-Vibe, Kiiroo, The Handy and Satisfyer. Off until you turn it on. Its alert says ADULT DEVICE. See [Adult devices](docs/guide/alerts.md#adult-devices) |
+| Quartermaster's own | KARR car alarms | The remote module of a KARR Security car alarm, which car dealers fit to the cars they sell, by its Bluetooth name. On from the start. See [KARR car alarms](docs/guide/alerts.md#karr-car-alarms) |
 
 Recon hears Wi-Fi and Bluetooth only, so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 
@@ -1064,13 +1081,13 @@ While you wardrive, Quartermaster can warn you about the devices you pick, from 
   <img src="docs/screens/alert-types.png" width="320" alt="Alert me about: each kind with its tone and switch">
 </p>
 
-- **What alerts.** Out of the box: Flock cameras, Axon body cams, Meta glasses and My alerts. **Settings > Alert me about** turns every other kind on or off, from ALPR and Ring cameras to AirTags, Samsung, Google and Tile trackers, evil twin APs, hacker hardware, LoRaWAN networks and adult devices.
-- **Tones.** Fresh settings use Crow caw for Flock cameras, Siren for Axon body cams, Ping for Meta glasses, Oo la la for adult devices and Blip for the other kinds. There are 22 tones and Silent. The choices include Power up, Arcade alarm, Pixel sprint, Bit boost, Beacon fanfare, Wrist call and a spoken “Yes! Oh my God!” alert. [Choosing kinds and tones](docs/guide/alerts.md#choosing-kinds-and-tones) says what each one sounds like. An upgrade keeps your saved choices. The one exception: if adult devices still have Wolf whistle, their old tone, 1.4.19 gives them Oo la la. To change just one, open **Alert me about**, highlight the kind and use **Z** or **C** to pick and preview its tone. **P** plays it again, **T** mutes that kind and **D** restores all defaults. **Alert tones** turns off Drive Alerts audio.
+- **What alerts.** Out of the box: Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms. **Settings > Alert me about** turns every other kind on or off, from ALPR and Ring cameras to AirTags, Samsung, Google and Tile trackers, evil twin APs, hacker hardware, LoRaWAN networks and adult devices.
+- **Tones.** Fresh settings use Crow caw for Flock cameras, Siren for Axon body cams, Ping for Meta glasses, Oo la la for adult devices and Blip for the other kinds. There are 22 tones and Silent. The choices include Power up, Arcade alarm, Pixel sprint, Bit boost, Beacon fanfare, Wrist call and a spoken “Yes! Oh my God!” alert. [Choosing kinds and tones](docs/guide/alerts.md#choosing-kinds-and-tones) says what each one sounds like. An upgrade keeps your saved choices. The one exception: if adult devices still have Wolf whistle, their old tone, 1.4.19 gives them Oo la la. To change just one, open **Alert me about**, highlight the kind and use **Z** or **C** to pick and preview its tone. **P** plays it again, **T** mutes that kind and **D** restores all defaults. **Alert tones** turns off Drive Alerts audio. Your own MP3 or WAV files work as tones too: copy them into `~/quartermaster/tones`, or add one from the phone setup page. [Your own sounds](docs/guide/alerts.md#your-own-sounds).
 - **Recon audio.** The separate Recon screen uses these same Flock, body-camera and adult device sound choices and mutes. Other Recon categories use its usual beep. **Settings > Alert sound** controls audio in Recon.
 - **The banner.** A card at the bottom, just above the key hints, for 6 seconds, 10 for a body camera. **Alert position** can put it at the top instead; on the wardrive screen it then sits just under the counters. It never covers the counters, and **OK** still stops the wardrive. **Del** hides it at once; the alert stays in the list and the next new alert still shows. The icon pulses once a second for the first 3 seconds, then stays still. More of the same kind add to the card (×3) instead of replacing it. A more urgent kind takes its place at once; others wait their turn, and several waiting together show as one card, such as "3 new alerts". The wardrive screen counts the alerts, and **A** lists them.
 - **Not too many.** A device alerts once while it is around. Flock and other fixed cameras alert once per drive, however often you pass them; body cameras and other moving devices alert again after they have been gone for 15 minutes (**Alert again (moving devices)**). The log still notes every pass. One camera heard on Wi-Fi and Bluetooth, a Bluetooth device that changes its address, and a Dragon Detector line about a camera the scan just heard are each one alert. Weak hints are saved but do not alert. Most kinds need two sightings first; cameras, Meta glasses, drones, hacker hardware, LoRaWAN networks and My alerts alert at once. A LoRaWAN network alerts once per drive.
 - **Quiet for 10 minutes.** **Q** on the wardrive screen, on the alert list or while a banner shows: no tones and no banners for 10 minutes. Alerts are still listed and logged, and the wardrive screen shows how long is left, such as Q 9m, in place of the alert count. **Q** again ends it.
-- **Calm tones.** No tones in the first minute of a wardrive; those alerts still show and are not sounded later. A Flock camera tone plays at most once a minute, a My alert every 30 seconds, Meta glasses every 2 minutes, and body cameras and other kinds every 5 minutes. More body cameras in between add to the banner without a sound. In a busy town a kind sounds less often: after 5 tones in 10 minutes its gap doubles, up to 4 minutes. Tones are spaced 8 seconds apart, at most 30 an hour. A body camera or My alert sounds even then, up to 6 times an hour each. A flood of new devices of one kind, such as a Flipper sending fake adverts, mutes that kind for 5 minutes; Flock cameras, body cameras, Meta glasses and My alerts are never muted, and a flood of them shows one card such as "30 flock cameras in 1 min". **Tone volume** sets the volume in Drive Alerts and Recon.
+- **Tones at once.** Every new device sounds its tone as soon as it is heard, from the start of the wardrive, however many there are: three body cameras give three sirens. Only the same device waits, for **Alert again (moving devices)**, and a fixed camera alerts once per drive. The tones of the kinds you picked are made ready when the wardrive starts. One tone plays at a time: a device heard while a tone plays sounds right after it, the most important kind first, and up to 3 tones of one kind wait their turn. A flood of new devices of one kind, such as a Flipper sending fake adverts, mutes that kind for 5 minutes; Flock cameras, body cameras, Meta glasses and My alerts are never muted, and a flood of them shows one card such as "30 flock cameras in 1 min". **Tone volume** sets the volume in Drive Alerts and Recon.
 - **No alerts for this.** Open an alert from the list and press **N**: that device does not alert again, but it is still logged and uploaded, unlike an ignored network. Its address is kept, or its name when its Bluetooth address keeps changing; then anything with that name stops alerting. A device whose Bluetooth address keeps changing and that has no name, such as most Meta glasses, is silenced for this drive only. **Settings > No alerts for** lists the kept ones.
 - **My alerts.** Up to 8 Wi-Fi or Bluetooth names, patterns or addresses that always alert, whatever kind of device: `veh` catches every name that starts with veh, `*` and `?` match any text, and capitals do not matter.
 - **Dragon Detector.** Plug a [Dragon Detector](https://github.com/valleytechsolutions/dragon-detector) into USB and its alerts join in, graded the same way. Its radar hears what scanning cannot, such as Flock cameras that only send probe requests.
@@ -1136,6 +1153,7 @@ Recon and Drive Alerts build on this work and research:
 - [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) by justcallmekoko, MIT: Pwnagotchi and DULT details, the maker ID check of its Flock Sniff for the batteries of Flock cameras, and the Remote ID element that Parrot drones send.
 - The device list of [buttplug.io](https://github.com/buttplugio/buttplug), Copyright (c) 2016-2023 Nonpolynomial Labs, LLC, BSD-3-Clause, at commit `179b0d9306f519912c10bdddd111686622b7f63a`: the Bluetooth names, services and maker data of adult devices.
 - The Adult Toys app of [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) for the HackRF PortaPack, GPL-2.0-or-later, and the BLE Spam app of [Momentum](https://github.com/Next-Flip/Momentum-Apps) for the Flipper Zero that it came from: the command advert of LoveSpouse toys.
+- "BLE Theft Auto: Evaluating the Security of Aftermarket BLE-based Automotive Remote Control Systems" by researchers at UC San Diego ([paper](https://cseweb.ucsd.edu/~schulman/docs/sec26-bletheftauto.pdf)): the Bluetooth name pattern of KARR Security modules.
 - The [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) for the Hak5 Pager by GSHD and [CodeHedge](https://github.com/CodeHedge): what a Pager node says to a Biscuit, which Biscuit node mode follows. The Biscuit Shop logo on the Node tile belongs to [BiscuitShop](https://biscuitshop.us).
 - The [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver) by [justcallmekoko](https://github.com/justcallmekoko), MIT, and the Pager node in his [Hak5 Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads): what an external 6 GHz node says to a Dual Band Wardriver core, which JCMK node mode follows, and how a core shares channels out between its nodes, which Quartermaster's own nodes do too. The JCMK logo on the Node tile belongs to justcallmekoko.
 - The Wardrift logo on the Stats pages belongs to [Wardrift](https://wardrift.net). The WiGLE and WDGWars logos, which the Stats pages read from the two sites, belong to [WiGLE](https://wigle.net) and [WDGWars](https://wdgwars.pl).

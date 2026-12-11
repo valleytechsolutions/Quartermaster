@@ -86,6 +86,10 @@ SECTIONS = [
          "Rows wait until the fix is at least this good."),
         ("gps_power", "Cap and Grove power", [(True, "When needed"), (False, "Leave off")],
          "Switches on 5 V for a GPS on the Cap or the Grove port."),
+        ("top_port", "Top port TX/RX", [("gps", "GPS"), ("node", "Stamp C5 node")],
+         "Stamp C5 node: a Stamp C5 on 5V, GND, TX and RX of the top port joins My nodes. No Cap or Grove GPS then."),
+        ("top_usb", "Top port USB", [(False, "Off"), (True, "On")],
+         "On: D+ and D- of the top port are a USB port, for a USB board there. A LoRa cap uses them first."),
     ]),
     ("UPLOADS", [
         ("home_wifi", "Home Wi-Fi", None, "Joins a network with the built-in Wi-Fi so logs can upload."),
@@ -96,6 +100,7 @@ SECTIONS = [
         ("drive_alerts", "Alerts while wardriving", ON_OFF,
          "Warns you about the devices you pick while you wardrive, from what the scan already hears."),
         ("drive_alert_types", "Alert me about", None, "Which kinds of device alert, and the tone of each."),
+        ("my_sounds", "My alert sounds", None, "Your own MP3 or WAV sounds, to pick as tones in Alert me about."),
         ("drive_alert_tones", "Alert tones", ON_OFF, "Off shows alerts on screen without a sound."),
         ("drive_alert_volume", "Tone volume", [("high", "Loud"), ("kinda", "Kinda loud"), ("medium", "Medium"),
                                                ("low", "Quiet"), ("off", "Silent")],
@@ -165,6 +170,9 @@ LISTS = ("ignore", "recon_categories", "nodes", "drive_alert_types", "drive_aler
 MAX_IGNORED = 64
 # 2 from 1.4.19, when Oo la la took over from Wolf whistle as the adult device tone.
 SOUNDS_VERSION = 2
+# Kinds added since a settings file was saved are switched on in it once: 1 is the KARR car alarm.
+TYPES_VERSION = 1
+NEW_TYPES = {1: ("karr",)}
 MAX_WATCH, WATCH_LENGTH = 8, 32
 MAX_SKIP, SKIP_LENGTH = 32, 64
 MAX_NODES = 8
@@ -322,7 +330,13 @@ def load(path=PATH):
         cfg["ignore"] = [str(item)[:64] for item in ignore if isinstance(item, str) and item.strip()][:MAX_IGNORED]
     from quartermaster.alerts.drive_watch import TYPES
     from quartermaster.alerts.recon import CATEGORIES
-    from quartermaster.alerts.tones import ORDER
+    from quartermaster.alerts.tones import MY, MY_NAME, ORDER
+
+    def a_tone(tone):
+        # One of your own sounds is kept by name, even while its file is missing: it plays again once it is back.
+        return tone in ORDER or (isinstance(tone, str) and tone.startswith(MY) and
+                                 bool(MY_NAME.fullmatch(tone[len(MY):])))
+
     categories = data.get("recon_categories")
     if isinstance(categories, list):
         categories = renamed(categories)
@@ -331,6 +345,13 @@ def load(path=PATH):
         if isinstance(data.get(key), list):
             chosen = renamed(data[key], fold=key == "drive_alert_types")
             cfg[key] = [t for t in TYPES if t in chosen]
+    seen = data.get("types_version")
+    seen = seen if isinstance(seen, int) and not isinstance(seen, bool) else 0
+    for version, kinds in NEW_TYPES.items():
+        if seen < version:
+            for key, order in (("drive_alert_types", TYPES), ("recon_categories", CATEGORIES)):
+                if isinstance(data.get(key), list):
+                    cfg[key] = [k for k in order if k in cfg[key] or k in kinds]
     watch = data.get("drive_watch")
     if isinstance(watch, list):
         cfg["drive_watch"] = list(dict.fromkeys(item.strip()[:WATCH_LENGTH] for item in watch
@@ -343,10 +364,10 @@ def load(path=PATH):
     if isinstance(sounds, dict):
         from quartermaster.alerts.drive_watch import RENAMED
         for old, new in RENAMED.items():
-            if sounds.get(old) in ORDER:
+            if a_tone(sounds.get(old)):
                 for key in new:
                     sounds.setdefault(key, sounds[old])
-        cfg["drive_alert_sounds"].update((k, v) for k, v in sounds.items() if k in TYPES and v in ORDER)
+        cfg["drive_alert_sounds"].update((k, v) for k, v in sounds.items() if k in TYPES and a_tone(v))
         version = data.get("sounds_version")
         if (not isinstance(version, int) or version < 2) and sounds.get("adult") == "whistle":
             cfg["drive_alert_sounds"]["adult"] = default_sounds()["adult"]
@@ -389,7 +410,8 @@ def save(cfg, path=PATH):
         _write(_backup(path), json.dumps(old, indent=1) + "\n")
     elif old is False:
         os.replace(path, path.with_name(path.name + ".bad"))
-    saved = dict({k: cfg[k] for k in keys if k in cfg}, sounds_version=SOUNDS_VERSION)
+    saved = dict({k: cfg[k] for k in keys if k in cfg}, sounds_version=SOUNDS_VERSION,
+                 types_version=TYPES_VERSION)
     _write(path, json.dumps(saved, indent=1) + "\n")
 
 

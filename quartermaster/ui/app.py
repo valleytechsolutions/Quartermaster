@@ -10,7 +10,7 @@ from PIL import Image
 
 from quartermaster.aircraft import adsb, skyview
 from quartermaster.alerts import drive_watch, tones
-from quartermaster.lora import mesh, radios, session as lora_session, sx1262
+from quartermaster.lora import mesh, radios, session as lora_session, sx1262, topusb
 from quartermaster.modes import engine
 from quartermaster.modes.engine import DEFAULT_ROOT, Wardrive
 from quartermaster.modes.foxhunt import FoxHunt
@@ -260,13 +260,14 @@ class App:
         self.logs_dir = root / "logs"
         self.accounts_path = accounts_path
         self.config_path = config_path
-        self.nodes = nodes if nodes is not None else NodeManager(cfg)
+        self.nodes = nodes if nodes is not None else NodeManager(cfg, rails=getattr(gps, "rails", None))
         self._thread = threading.current_thread()
         self.nodes.on_change = lambda entries: self.on_screen_thread(lambda: self.change("nodes", self.nodes.entries()))
         self.nodes.on_key = lambda key: self.call_soon(lambda: self.change("cluster_key", key))
         self.cap = cap if cap is not None else sx1262.Cap(getattr(gps, "rails", None))
         self.country_asked = False
         self.player = tones.Player(cardputer=profile == "cardputer")
+        tones.use_folder(Path(root) / tones.SOUNDS)
         self.wardrive_factory = wardrive or (
             lambda c, g, **extra: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap, player=self.player,
                                           display_profile=profile, **extra))
@@ -500,6 +501,19 @@ class App:
         if key == "adsb":
             self.cfg["adsb_set"] = True
         self.save()
+        if key == "top_port" and value == "node" and self.cfg.get("gps_source") == "/dev/ttyS0":
+            self.cfg["gps_source"] = "auto"
+            self.gps.mode = "auto"
+            self.save()
+        if key == "gps_source" and value == "/dev/ttyS0" and self.cfg.get("top_port") == "node":
+            self.cfg["top_port"] = "gps"
+            self.save()
+        if key == "top_usb":
+            self.top_usb.set(value)
+            if self.top_usb.held:
+                self.toast("A LoRa cap is fitted. It uses these pins.", AMBER, 5)
+        if key in ("top_port", "gps_source"):
+            self.nodes.set_top_port(self.cfg.get("top_port") == "node")
         if key == "gps_source":
             self.gps.mode = value
         if key == "gps_power":
@@ -625,6 +639,7 @@ class App:
         if state == sx1262.FOUND and self._cap_state == sx1262.ABSENT and not self.wardriving:
             self.toast("%s found. Mesh nodes are logged on a wardrive." % cap.label, GREEN, 5)
         self._cap_state = state
+        self.top_usb.sync()
         if cap.wants_look() and self.cfg.get("lora", "auto") == "auto" and not self.wardriving and \
                 self.lora is None:
             cap.look_again()
@@ -830,7 +845,9 @@ class App:
             return outcome
         return self.setup_class(self.logs_dir, self.cfg, self.accounts_path, on_keys=changed, on_ignore=ignored,
                                 on_upload=lambda: self.call_soon(self.upload_now), tester=tested,
-                                marks=self.uploader.marks, diy=bool(self.square))
+                                marks=self.uploader.marks, diy=bool(self.square), sounds_dir=self.root / tones.SOUNDS,
+                                on_sound=lambda name: self.call_soon(
+                                    lambda: self.toast("Sound %s saved from the setup page" % name, GREEN)))
 
     def stick_tool(self):
         """What starts the tools that open the RTL-SDR stick outside a wardrive, one at a time."""
@@ -957,6 +974,8 @@ class App:
     @cap.setter
     def cap(self, cap):
         self._cap = cap if isinstance(cap, radios.Lora) else radios.Lora(cap)
+        self.top_usb = topusb.TopUsb(self._cap.cap)
+        self.top_usb.want = bool(self.cfg.get("top_usb"))
 
     def node_mode(self):
         """The name of the node mode that runs, or None."""
@@ -1548,6 +1567,7 @@ class App:
 
     def run(self):
         self.cap.start(self.cfg.get("lora", "auto") is not False)
+        self.top_usb.sync()
         self.hw.start()
         self.nodes.start()
         self._finisher = threading.Thread(target=self.finish_last, daemon=True, name="finish-last")

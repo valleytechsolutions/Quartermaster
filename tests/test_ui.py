@@ -3417,3 +3417,88 @@ def test_a_newer_install_ends_the_run_for_a_restart_only_when_nothing_is_recordi
     assert not app.wardriving and app.drive.log_path.exists()
     app.restart_if_updated()
     assert not app.running and app.restart_for == "9.9.9"
+
+
+def test_the_top_port_set_for_a_stamp_c5_takes_the_uart_from_a_cap_or_grove_gps(tmp_path):
+    app = make_app(tmp_path, gps_source="/dev/ttyS0")
+    app.change("top_port", "node")
+    assert app.cfg["gps_source"] == "auto" and app.gps.mode == "auto" and app.nodes.top_on
+    assert config.load(tmp_path / "config.json")["top_port"] == "node"
+    app.change("gps_source", "/dev/ttyS0")
+    assert app.cfg["top_port"] == "gps" and not app.nodes.top_on
+    assert config.load(tmp_path / "config.json")["top_port"] == "gps"
+
+
+def test_the_top_port_setting_is_only_on_the_cardputer(tmp_path):
+    keys = [item[0] for item in screens.Settings().items]
+    assert "top_port" in keys and "top_usb" in keys
+    assert "top_port" in keys and "top_port" not in [item[0] for item in screens.Settings(diy=True).items]
+    assert "top_usb" not in [item[0] for item in screens.Settings(diy=True).items]
+
+
+def test_top_port_usb_turns_the_pins_into_a_usb_port_with_5v_and_back(tmp_path, monkeypatch):
+    from quartermaster.lora import sx1262
+    switch, power = tmp_path / "usb", tmp_path / "5v"
+    switch.write_text("0\n")
+    power.write_text("0\n")
+    assert hardware.set_top_usb(True, switch, power)
+    assert switch.read_text() == "255" and power.read_text() == "255"
+    assert hardware.set_top_usb(False, switch, power) and switch.read_text() == "0" and power.read_text() == "255"
+    assert not hardware.set_top_usb(True, tmp_path / "missing", power)
+    asked = []
+    monkeypatch.setattr(hardware, "set_top_usb", lambda on: asked.append(on) or True)
+    app = make_app(tmp_path / "a")
+    app.cap.cap.state = sx1262.ABSENT
+    app.watch_cap()
+    assert asked == []                                   # left alone unless it is on
+    app.change("top_usb", True)
+    app.change("top_usb", False)
+    assert asked == [True, False]
+    late = make_app(tmp_path / "b", top_usb=True)
+    late.cap.cap.state = sx1262.CHECKING
+    late.top_usb.sync()
+    assert asked == [True, False]                        # not before the look for a LoRa cap is over
+    late.cap.cap.state = sx1262.ABSENT
+    late.watch_cap()
+    assert asked == [True, False, True]
+
+
+def test_a_lora_cap_keeps_the_pins_of_the_top_port(tmp_path, monkeypatch):
+    from quartermaster.lora import sx1262
+    from quartermaster.lora import topusb
+    asked = []
+    monkeypatch.setattr(hardware, "set_top_usb", lambda on: asked.append(on) or True)
+    app = make_app(tmp_path, top_usb=True)
+    app.cap.cap.state = sx1262.FOUND
+    app.watch_cap()
+    assert asked == [] and app.top_usb.held              # the cap uses D+ and D- as GPIO lines
+    app.cap.cap.state = sx1262.ABSENT
+    app.watch_cap()
+    assert asked == [True] and not app.top_usb.held
+    app.cap.cap.state = sx1262.FOUND                         # a cap fitted later takes the pins back
+    app.watch_cap()
+    assert asked == [True, False]
+
+    class Cap:
+        state, cardputer = sx1262.OFF, True
+
+        def __init__(self, answers):
+            self.answers, self.closed = answers, 0
+
+        def radio(self):
+            cap = self
+
+            class Radio:
+                def open(self):
+                    if not cap.answers:
+                        raise sx1262.RadioError(sx1262.ABSENT)
+
+                def close(self):
+                    cap.closed += 1
+            return Radio()
+    for answers, expected in ((True, []), (False, [True])):          # LoRa off: one look of its own for the cap
+        switched, cap = [], Cap(answers)
+        top = topusb.TopUsb(cap, switch=switched.append)
+        top.set(True)
+        top.wait(5)
+        assert switched == expected and cap.closed == 1 and top.held == answers

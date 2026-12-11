@@ -352,7 +352,7 @@ class NodeDetail(Screen, ListMixin):
         air = node["wireless"] and not node["port"]
         if node["firmware"]:
             kind = ("wireless via %s" % node["via"][-4:].upper() if node.get("via") else "wireless") if air else \
-                "hub" if node["hub"] else \
+                "hub" if node["hub"] else "on the top port" if node.get("top_port") else \
                 "chip %s  %d MB flash" % (node["chip"], node["flash_mb"] or 0)
             facts = "%s  firmware %s  %s" % (board_name(node), node["firmware"], kind)
         else:
@@ -449,7 +449,9 @@ class NodeDetail(Screen, ListMixin):
                 app.toast("It is not plugged in", AMBER)
         elif action == "update":
             target = next((t for t in flash_targets(app) if t["node"] == node_id), None)
-            if target is None:
+            if target is None and node.get("top_port"):
+                app.toast("Plug its USB-C in to update it", AMBER)
+            elif target is None:
                 app.toast("Plug it in first", AMBER)
             else:
                 app.ask_flash(target)
@@ -641,7 +643,7 @@ def flash_targets(app):
     ports = {port["real"]: port for port in app.hw.serial_ports}
     targets = []
     for node in app.nodes.known() + app.nodes.found():
-        if not node["connected"] or not node["port"]:
+        if not node["connected"] or not node["port"] or node.get("top_port"):
             continue
         port = ports.pop(os.path.realpath(node["port"]), None)
         targets.append({"node": node["id"], "path": node["port"], "native": port["native"] if port else True,

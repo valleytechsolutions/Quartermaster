@@ -15,7 +15,7 @@ from tests.test_drive_watch import watch, wifi
 
 SQUACHWATCH = ("flock", "axon", "glasses", "skimmer", "raven", "airtag", "drone", "alpr", "camera", "samsung_tag",
                "google_tag", "tile", "ring", "deauth", "eviltwin", "ibeacon", "hacker", "lorawan", "mine", "listener")
-OWN = ("adult",)
+OWN = ("adult", "karr")
 
 
 def ble(manufacturer=None, uuids=(), service_data=None, name=None):
@@ -42,7 +42,9 @@ def test_the_kinds_are_squachwatchs_twenty_then_adult_devices_with_flock_axon_gl
     assert drive_watch.NAMES["glasses"] == drive_watch.LABELS["glasses"] == "Meta glasses"
     assert drive_watch.LABELS["hacker"] == "Hacker hardware" and drive_watch.LABELS["lorawan"] == "LoRaWAN network"
     assert drive_watch.SHORT["samsung_tag"] == "SMARTTAG" and drive_watch.SHORT["google_tag"] == "FIND HUB"
-    assert drive_watch.DEFAULT_TYPES == ["flock", "axon", "glasses", "mine"]
+    assert drive_watch.DEFAULT_TYPES == ["flock", "axon", "glasses", "mine", "karr"]
+    assert (drive_watch.NAMES["karr"], drive_watch.SHORT["karr"], drive_watch.LABELS["karr"]) == (
+        "KARR car alarms", "KARR", "KARR car alarm")
     assert {k for k, v in drive_watch.DEFAULT_TONES.items() if v != "blip"} == {"axon", "flock", "glasses", "adult"}
     assert (drive_watch.DEFAULT_TONES["axon"], drive_watch.DEFAULT_TONES["flock"],
             drive_watch.DEFAULT_TONES["glasses"], drive_watch.DEFAULT_TONES["adult"]) == (
@@ -153,9 +155,9 @@ def test_settings_saved_by_earlier_versions_take_the_new_kinds(tmp_path):
         "drive_alert_sounds": {"axon": "dd_axon", "flock": "yelp", "tracker": "ping", "fleet": "siren",
                                "burst": "dd_burst", "glasses": "dd_glasses", "fox": 3}}))
     cfg = config.load(path)
-    assert cfg["drive_alert_types"] == ["flock", "samsung_tag", "google_tag", "tile", "hacker"]
+    assert cfg["drive_alert_types"] == ["flock", "samsung_tag", "google_tag", "tile", "hacker", "karr"]
     assert cfg["drive_alert_mute"] == ["samsung_tag", "google_tag", "tile"]
-    assert cfg["recon_categories"] == ["axon", "samsung_tag", "google_tag", "tile", "hacker"]
+    assert cfg["recon_categories"] == ["axon", "samsung_tag", "google_tag", "tile", "hacker", "karr"]
     sounds = cfg["drive_alert_sounds"]
     assert (sounds["axon"], sounds["flock"], sounds["glasses"], sounds["hacker"]) == ("siren", "yelp", "ping", "blip")
     assert sounds["samsung_tag"] == sounds["google_tag"] == sounds["tile"] == "ping"
@@ -351,7 +353,7 @@ def test_recon_lists_every_kind_with_four_wardrive_only(tmp_path, drawn):
     from tests.test_ui import make_app, press, screen_text
     app = make_app(tmp_path)
     press(app, "R")
-    assert "14 of 17 kinds, 4 Wardrive only" in screen_text(app, drawn)
+    assert "15 of 18 kinds, 4 Wardrive only" in screen_text(app, drawn)
     press(app, "T")
     screen = app.screen
     assert isinstance(screen, recon_screens.Categories)
@@ -366,7 +368,7 @@ def test_recon_lists_every_kind_with_four_wardrive_only(tmp_path, drawn):
         press(app, "DOWN")
     assert seen == list(SQUACHWATCH + OWN)
     assert "adult" not in app.cfg["recon_categories"]
-    press(app, "UP")
+    press(app, "UP", "UP")
     press(app, "ENTER")
     assert "adult" in app.cfg["recon_categories"]
 
@@ -547,3 +549,40 @@ def test_an_upgrade_moves_the_old_default_wolf_whistle_of_adult_devices_to_oo_la
     assert config.load(path)["drive_alert_sounds"]["adult"] == "oolala"
     path.write_text(json.dumps({"drive_alert_sounds": {"adult": "whistle"}, "sounds_version": 3}))
     assert config.load(path)["drive_alert_sounds"]["adult"] == "whistle"
+
+
+def test_a_karr_car_alarm_is_known_by_the_name_of_its_module():
+    for name in ("QT 12345678", "DR 12345678", "QT A1B2C3D4", "DR 0000000a"):
+        got = ble(name=name)
+        assert (got["category"], got["confidence"], got["label"]) == ("karr", recon.MEDIUM, "KARR car alarm"), name
+        assert drive_watch.ble_hint({"name": name}) is not None, name
+    for name in ("QT Keyboard", "QT 1234567", "QT 123456789", "QT12345678", "DRX 1234567", "qt 12345678",
+                 "My QT 12345678", "DR 1234-678", ""):
+        assert ble(name=name)["category"] != "karr", name
+    assert recon.classify_wifi("C1:22:33:44:55:66", "QT 12345678")["category"] != "karr"      # Bluetooth only
+
+
+def test_karr_car_alarms_alert_from_the_start_and_are_switched_on_once_in_saved_settings(tmp_path):
+    fresh = config.load(tmp_path / "none.json")
+    assert "karr" in fresh["drive_alert_types"] and "karr" in fresh["recon_categories"]
+    assert fresh["drive_alert_sounds"]["karr"] == "blip"
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"drive_alert_types": ["flock", "axon"], "recon_categories": ["flock"]}))
+    cfg = config.load(path)
+    assert cfg["drive_alert_types"] == ["flock", "axon", "karr"] and cfg["recon_categories"] == ["flock", "karr"]
+    cfg["drive_alert_types"] = ["flock"]                 # switched off by hand: it stays off
+    cfg["recon_categories"] = ["flock"]
+    config.save(cfg, path)
+    again = config.load(path)
+    assert again["drive_alert_types"] == ["flock"] and again["recon_categories"] == ["flock"]
+    w = watch(tmp_path / "w")
+    alarm = {"address": "C1:22:33:44:55:66", "address_type": 1, "name": "QT 12345678", "rssi": -60, "uuids": [],
+             "manufacturer": {}, "service_data": {}}
+    w.offer_ble(alarm)
+    w.drain()
+    w.monotonic.advance(2)
+    w.offer_ble(alarm)
+    w.drain()
+    assert [(a["category"], a["label"]) for a in w.alert_list()] == [("karr", "KARR car alarm")]
+    assert w.player.calls == [("blip", "karr")]
+    w.stop()

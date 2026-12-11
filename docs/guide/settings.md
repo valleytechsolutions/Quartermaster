@@ -73,6 +73,8 @@ Nodes are not in Settings. Since version 1.4.10 they have their own menu: press 
 | GPS source | **Auto**, gpsd, USB (ttyUSB0), USB (ttyACM0), Cap / Grove, Off | Auto finds a USB, Cap LoRa or Grove GPS by itself. Off means nothing can be logged. |
 | GPS accuracy needed | **Any fix**, Fair, Good, Best | Rows wait until the fix is at least this good. Fair, Good and Best mean an HDOP of 10, 5 and 2 or lower. (HDOP is a number for how precise the fix is. Lower is better.) |
 | Cap and Grove power | **When needed**, Leave off | Switches on 5 V power for a GPS on the cap or the Grove port. |
+| Top port TX/RX | **GPS**, Stamp C5 node | Stamp C5 node: a Stamp-C5 wired to 5V, GND, TX and RX of the top port joins **My nodes**, and can be the hub of wireless nodes. A Cap or Grove GPS is then not used. See [Nodes](nodes.md#a-stamp-c5-on-the-top-port). |
+| Top port USB | **Off**, On | On: the D+ and D- pins of the top port become a USB port, with 5 V on the port, for a board that gives the top port a USB socket. What you plug into it shows up like any USB device. A Cap LoRa-1262 uses the same pins and comes first: with a cap fitted the pins stay as they are, so the setting can stay On. See [A USB port on the top port](power.md#a-usb-port-on-the-top-port). |
 
 ## Uploads
 
@@ -88,7 +90,8 @@ See [Drive Alerts and Recon](alerts.md).
 | Setting | Choices | What it does |
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
-| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 21). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms** (5 of 22). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| My alert sounds | A list | Your own MP3 or WAV sounds, to pick as tones in **Alert me about**. **OK** plays one, **D** deletes it. See [Your own sounds](alerts.md#your-own-sounds). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
 | Tone volume | Loud, Kinda loud, **Medium**, Quiet, Silent | How loud alert tones play, in wardrive alerts and in Recon, whatever the speaker volume is: Loud is the most the speaker gives, Kinda loud 70 %, Medium 45 %, Quiet 20 % and Silent none. |
 | Alert position | **Bottom**, Top | Where alert banners show, in wardrive alerts and in Recon. |
@@ -105,7 +108,7 @@ See [Drive Alerts and Recon](alerts.md).
 | Show devices from | **Weak hints**, Medium evidence, Strong only | The weakest evidence listed in Recon. |
 | Alert from | **Medium evidence**, Strong only, Weak hints | Evidence needed before Recon alerts you. |
 | Alert sound | **On**, Off | Enable Recon sounds. Each kind uses its tone and mute from **Alert me about**. A kind with no tone there uses the Recon beep. |
-| Watch list | A list | Kinds of device Recon looks for. By default 14 of 17: all but Proximity beacons, Smart speakers and Adult devices. |
+| Watch list | A list | Kinds of device Recon looks for. By default 15 of 18: all but Proximity beacons, Smart speakers and Adult devices. |
 | Fox hunt sound | **Medium**, Loud, Quiet, Off | How loud a [fox hunt](alerts.md#fox-hunt) beeps. **V** changes it during a hunt. |
 
 ## Screen
@@ -173,7 +176,7 @@ The Settings screen is a list. Each row shows a setting and its value, under sma
 
 What is different on a Pi:
 
-- **LoRa mesh** and **Cap and Grove power** are not there, and **GPS source** has no **Cap / Grove** choice. They are for the Cap LoRa-1262 and the Grove port of the CardputerZero.
+- **LoRa mesh**, **Cap and Grove power**, **Top port TX/RX** and **Top port USB** are not there, and **GPS source** has no **Cap / Grove** choice. They are for the Cap LoRa-1262 and the Grove port of the CardputerZero.
 - **Alert me about** has no **LoRaWAN networks**, because LoRaWAN needs the cap. It lists 20 kinds, and 4 of them are on by default.
 - **Country** sets the Wi-Fi channels that nodes use and that [Deep scan](deep-scan.md) listens on. There is no LoRa band to set. It does not change the Pi's own Wi-Fi country. See [First start](first-start.md#on-a-diy-raspberry-pi).
 - **Home Wi-Fi** joins a network with the Pi's own Wi-Fi. A ready SD card image allows it. On a Pi set up by hand, Quartermaster may not be allowed to change Wi-Fi; the screen then says to run `sudo nmtui`.

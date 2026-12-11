@@ -4,6 +4,10 @@
 
 - **MeshCore in Brazil.** A wardrive in Brazil now also listens on the MeshCore public channel at 923.125 MHz, alongside Meshtastic LongFast. The cap reaches it, so it no longer falls just outside the listened band. See [LoRa mesh: Meshtastic and MeshCore](docs/guide/aircraft-and-lora.md#lora-mesh-meshtastic-and-meshcore).
 
+## 1.5.2
+
+- Optimized detection.
+
 ## 1.5.1
 
 - Optimized detection.

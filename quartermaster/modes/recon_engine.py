@@ -68,6 +68,17 @@ class AlertSound:
     def play(self, volume="medium", tone="beep", kind="recon"):
         return self.player.play(tone, volume, kind=kind)
 
+    def prepare(self, cfg):
+        """Make the Recon tones ahead, as Drive Alerts does, so the first alert of each kind sounds at once: a tone
+        made when its first alert comes takes up to two seconds on a CardputerZero."""
+        volume = cfg.get("drive_alert_volume", "medium")
+        prepare = getattr(self.player, "prepare", None)
+        if prepare is None or not cfg.get("recon_sound", True) or volume == "off":
+            return None
+        muted = cfg.get("drive_alert_mute", ())
+        return prepare([("beep", volume)] + [(drive_watch.tone_for(cfg, kind), volume)
+                                             for kind in sorted(drive_watch.DEFAULT_TONES) if kind not in muted])
+
 
 class Recon:
     def __init__(self, cfg, gps, root=DEFAULT_ROOT, adapters=None, ble=None, fleet=WifiFleet, sound=None,
@@ -139,6 +150,8 @@ class Recon:
             self.fleet.start()
             if self.nodes is not None:
                 self.nodes.attach(self, self._wifi_sink, self._node_ble)
+            if hasattr(self.sound, "prepare"):
+                self.sound.prepare(self.cfg)
             self._threads = [threading.Thread(target=self._housekeeping, daemon=True, name="recon-housekeeping")]
             if self.ble is None:
                 self.ble = BleScanner()

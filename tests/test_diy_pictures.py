@@ -37,6 +37,14 @@ def changed(picture, saved, *, zoom=1):
     return any(off[MOST + 1:]) or sum(off[SLIGHTLY + 1:]) > FEW * zoom**2
 
 
+def native(size, *pictures):
+    """The 1.44 inch HAT's pictures are drawn at its own size and saved at twice it, so compare them at its own
+    size: a softer letter edge is then one pixel, as on the 1.3 inch HAT, not four."""
+    if size == 240:
+        return pictures
+    return tuple(picture.convert("RGB").resize((size, size), Image.NEAREST) for picture in pictures)
+
+
 def test_every_diy_picture_is_there_for_both_hats():
     """The 1.44 inch HAT's pictures are at twice its size, the 1.3 inch HAT's at its own size."""
     assert set(PLANNED) <= set(render_screens.DIY)
@@ -58,8 +66,7 @@ def test_the_diy_pictures_are_what_the_screens_show_now(tmp_path, utc):
         for name, picture in shots.items():
             with Image.open(FOLDER / str(size) / (name + ".png")) as saved:
                 assert saved.size == picture.size, AGAIN
-                zoom = picture.width // size
-                assert not changed(picture, saved, zoom=zoom), "%d/%s.png has changed. %s" % (size, name, AGAIN)
+                assert not changed(*native(size, picture, saved)), "%d/%s.png has changed. %s" % (size, name, AGAIN)
 
 
 def test_softer_letter_edges_pass_but_another_color_or_word_does_not():

@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-from quartermaster.alerts import recon
+from quartermaster.alerts import drive_watch, recon
 from quartermaster.modes.engine import Wardrive
 from quartermaster.modes.recon_engine import Recon
 from quartermaster.system import ownership
@@ -135,6 +135,29 @@ def test_recon_alert_sounds_follow_the_saved_choices_from_the_home_screen(tmp_pa
                                              call("oolala", "low", kind="recon-adult")]
     finally:
         app.stop_recon()
+
+
+def test_recon_makes_its_tones_ahead_when_it_starts(tmp_path):
+    from unittest.mock import Mock
+    from quartermaster.modes.recon_engine import AlertSound
+
+    player = Mock()
+    sound = AlertSound(player)
+    sound.prepare({"drive_alert_volume": "low", "drive_alert_sounds": {"drone": "hilo"}, "drive_alert_mute": ["ring"]})
+    wanted = player.prepare.call_args[0][0]
+    assert ("beep", "low") in wanted and ("hilo", "low") in wanted and ("caw", "low") in wanted
+    assert len(wanted) == len(drive_watch.DEFAULT_TONES)            # every kind but the muted one, and the beep
+    player.reset_mock()
+    sound.prepare({"recon_sound": False})
+    sound.prepare({"drive_alert_volume": "off"})
+    assert not player.prepare.called
+    r = Recon({"drive_alert_volume": "low"}, FakeGPS(FIX), root=tmp_path, ble=NoBle(), fleet=QuietFleet, sound=sound,
+              clock=lambda: NOW)
+    r.start()
+    try:
+        assert player.prepare.call_count == 1
+    finally:
+        r.stop()
 
 
 def test_recon_notices_a_device_that_travels_with_you(tmp_path):

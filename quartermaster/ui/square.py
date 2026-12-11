@@ -730,7 +730,7 @@ class SquareUI:
             self.captures(c, app, screen)
             foot = "K2 back · K3 actions"
         elif isinstance(screen, (BiscuitNode, JcmkNode, ListenScreen, NodeMenu, RadioMenu, StatsPages, screens.Nodes,
-                                 screens.HomeWifi, screens.IgnoreList, recon_screens.Categories,
+                                 screens.HomeWifi, screens.IgnoreList, screens.MySounds, recon_screens.Categories,
                                  recon_screens.AlertTypes, recon_screens.MyAlerts, recon_screens.SkipList,
                                  screens.NodeDetail, screens.FlashTargets, screens.Flashing, screens.Pairing)):
             foot = screen.square(self, c, app)

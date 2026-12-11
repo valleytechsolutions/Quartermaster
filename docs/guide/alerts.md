@@ -9,9 +9,9 @@ Quartermaster can warn you about cameras, trackers and other gear it hears. Ther
 
 A match is broadcast evidence. It is not proof that a device is recording, who owns it, or what it is for. Many products share radio parts, so weak hints are common.
 
-## The 21 kinds of device
+## The 22 kinds of device
 
-The first 20 are SquachWatch's detection types, with its names and in its order. **Adult devices** is Quartermaster's own.
+The first 20 are SquachWatch's detection types, with its names and in its order. **Adult devices** and **KARR car alarms** are Quartermaster's own.
 
 | Kind | What it covers | Drive Alerts default | In Recon |
 | --- | --- | --- | --- |
@@ -36,6 +36,7 @@ The first 20 are SquachWatch's detection types, with its names and in its order.
 | My alerts | Your own names and addresses | On | Wardrive only |
 | Smart speakers | Sonos, HomePod, and Echo or Google speakers in setup | Off | Off |
 | Adult devices | Connected adult toys and the remotes of LoveSpouse toys, such as Lovense, We-Vibe, Kiiroo, The Handy and Satisfyer. See [Adult devices](#adult-devices) | Off | Off |
+| KARR car alarms | The remote module of a KARR Security car alarm, which car dealers fit to the cars they sell. See [KARR car alarms](#karr-car-alarms) | On | On |
 
 ## Drive Alerts
 
@@ -85,6 +86,15 @@ There are 22 tones to choose from, and **Silent**:
 
 **Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game. They and the Siren are the loudest tones. Quartermaster synthesizes the musical tones. The spoken alert uses an offline render of the standard American English voice in eSpeak NG 1.52.0, at 162 words per minute, pitch 64 and pitch range 69. The app plays the bundled voice without a speech engine. [eSpeak NG](https://github.com/espeak-ng/espeak-ng/tree/1.52.0)
 
+#### Your own sounds
+
+You can add your own MP3 or WAV files and pick them as tones, up to 20 sounds. Each plays its first 6 seconds, as loud as the other tones.
+
+- **Copy them in.** Put the files in the **tones** folder, inside the **quartermaster** folder in your home folder (`~/quartermaster/tones`), for example with SFTP or WinSCP. On a DIY Pi flashed from a ready image, the folder is `/var/lib/quartermaster/quartermaster/tones`. The file's name, without `.mp3` or `.wav`, is the tone's name. MP3 files need `ffmpeg`. If an MP3 does not show up, install it with `sudo apt install ffmpeg`, or use a WAV file.
+- **Or add one from your phone.** Open **Settings > Keys**, then **Set up from a phone or PC**. Under **Alert sounds**, choose the file, give it a name and press **Add sound**.
+
+In **Alert me about**, your sounds come after the built-in tones, just before **Silent**. **Settings > My alert sounds** lists them and the kinds that play each one. **OK** plays it, **A** opens the setup page and **D** deletes it. Kinds that played a deleted sound go back to their default tone. Only add sounds you have the right to use.
+
 - **Settings > Alert tones** turns off Drive Alerts audio. Alerts still show on screen.
 - **Settings > Tone volume** sets the volume in Drive Alerts and Recon, whatever the speaker volume of the CardputerZero is. Choose Loud (the most the speaker gives), Kinda loud (70 %), Medium (45 %, the default), Quiet (20 %) or Silent. Each step sounds that share as loud as Loud. Silent shows alerts on the screen with no tone.
 - If no speaker is found, a note says "No speaker found: alerts show on screen only".
@@ -111,8 +121,8 @@ After **N**, the device's address is kept in **Settings > No alerts for** (up to
 
 - A device alerts once while it is around. Flock and other fixed cameras alert once per drive. Moving devices, such as body cameras, may alert again after they have been gone for 15 minutes (**Settings > Alert again (moving devices)**).
 - Weak hints are saved but do not alert (**Settings > Alert from**). Weak signals below **Settings > Only when signal is above** are saved but do not alert.
-- No tones in the first minute of a wardrive. Those alerts still show.
-- A Flock tone plays at most once a minute, a My alert every 30 seconds, Meta glasses every 2 minutes, body cameras and other kinds every 5 minutes. In a busy town a kind sounds less often.
+- Every new device sounds its tone at once, from the start of the wardrive, however many there are: three body cameras give three sirens. Only the same device waits, as above. The tones of the kinds you picked are made ready when the wardrive starts.
+- One tone plays at a time. A device heard while a tone plays sounds right after it, the most important kind first. Up to 3 tones of one kind wait their turn.
 - A flood of new devices of one kind mutes that kind for 5 minutes. Flock cameras, body cameras, Meta glasses and My alerts are never muted.
 
 ### My alerts
@@ -146,7 +156,7 @@ Each match is graded as a **Weak indicator**, **Medium evidence** or **Strong si
 
 For **Axon body cams** and **Flock cameras**, read the evidence in the details screen. A vendor match can come from a related device, such as a Flock battery. A name alone is a weak hint. The alert does not establish the camera model, whether it is recording, or who is nearby.
 
-On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the tone and the mute each kind has in **Alert me about**. A kind with no tone there uses the Recon beep. **Settings > Alert sound** turns Recon audio on or off.
+On other screens, a Recon alert shows as a card at the bottom (or top), like Drive Alerts. **Del** hides it. A device that stays nearby alerts once, and again only after it has been gone for 15 minutes, or when it starts to follow you. Recon uses the tone and the mute each kind has in **Alert me about**. A kind with no tone there uses the Recon beep. **Settings > Alert sound** turns Recon audio on or off. Recon makes its tones ready when it starts, so the first alert sounds at once.
 
 Recon hears Wi-Fi and Bluetooth only (plus nodes and Deep scan), so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 
@@ -224,6 +234,16 @@ Medium evidence and strong signatures alert with the settings a new install has.
 - **Medium evidence** includes the name `Flipper`, the networks `Pineapple_` and `pwned`, Chipolo tags, HeyCyan camera glasses and a deauth flood.
 - **Kept lower on purpose.** A Bluetooth name that only says Axon or Flock, an `FS-` name without Flock's battery maker ID, a network named just `Flock`, a single Meta identifier (Meta's IDs are on Quest headsets too), dashcam hotspot names and an AirTag that is with its owner stay weak hints. Most of them were heard on real drives on things that were not cameras.
 - **Not used.** Flipper Devices' maker ID and Wi-Fi prefix only ever came from the BUSY Bar desk sign, so they are no longer called a Flipper. An Apple pairing advert is AirPods unless it carries the AirTag's model.
+
+## KARR car alarms
+
+**KARR car alarms** covers the remote module of a KARR Security car alarm. Car dealers fit these modules to the cars they sell, so there are many of them, above all in the southwestern United States. It is on from the start, in Drive Alerts and in Recon. Its alert says **KARR car alarm** and its tone is **Blip**, which you can change in **Settings > Alert me about**.
+
+- A module is known by its Bluetooth name: `QT ` and eight characters for the Bluetooth model, `DR ` and eight characters for the model with Bluetooth and a cellular modem. The pattern comes from the wardriving survey in the paper "BLE Theft Auto" by researchers at UC San Diego.
+- The match is on the name alone, so it is graded medium: another device could use such a name. Quartermaster only listens. It never connects to a module and never sends it anything.
+- Like the other kinds outside the first four, a module alerts once it has been heard twice, at least two seconds apart.
+- A car lot can have dozens of them. When more than 15 new ones are heard within a minute, the kind goes quiet for five minutes, as for every kind. To switch it off for good, turn it off in **Settings > Alert me about**, and in the **Watch list** for Recon.
+- If you already used Quartermaster, an update switches this kind on once. Switched off after that, it stays off.
 
 ## Adult devices
 

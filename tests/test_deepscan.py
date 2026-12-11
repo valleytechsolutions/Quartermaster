@@ -593,7 +593,7 @@ class Player:
     def __init__(self):
         self.calls = []
 
-    def play(self, tone, volume="high", kind=None, priority=50, preview=False):
+    def play(self, tone, volume="high", kind=None, priority=50, preview=False, each=False):
         self.calls.append(tone)
         return True
 
@@ -608,7 +608,6 @@ def watch(tmp_path, **cfg):
     clock = Clock()
     w = DriveWatch(cfg, Gps(FIX), tmp_path, player=Player(), clock=clock, monotonic=clock, threads=False)
     w.start(NOW)
-    w.started -= drive_watch.START_SILENCE
     return w, clock
 
 
