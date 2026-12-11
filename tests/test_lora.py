@@ -60,7 +60,8 @@ def test_the_country_gives_meshtastic_longfast_and_meshcore_public_where_the_cap
     assert shown["NZ"] == [("meshtastic", 919875000) + longfast[1:], ("meshcore", 917375000, 62500, 7, 5, 0x12, 32)]
     assert shown["NZ"][0] == shown["AU"][0]
     assert shown["KR"] == [("meshtastic", 922875000) + longfast[1:]]
-    assert shown["BR"] == [("meshtastic", 903875000) + longfast[1:]]
+    assert shown["BR"] == [("meshtastic", 903875000) + longfast[1:],
+                           ("meshcore", 923125000, 62500, 8, 8, 0x12, 32)]
     for country in ("JP", "TW", "IN", "CN", "HK", "01", "XX"):
         assert sx1262.plan(country) == [], country
     assert sx1262.region_name("DE") == "EU 868" and sx1262.region_name("01") == ""

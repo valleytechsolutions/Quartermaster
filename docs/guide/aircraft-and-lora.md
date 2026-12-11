@@ -139,7 +139,7 @@ The country picks the band:
 | Australia | 919.875 MHz | 915.800 MHz |
 | New Zealand | 919.875 MHz | 917.375 MHz |
 | South Korea | 922.875 MHz | |
-| Brazil | 903.875 MHz | |
+| Brazil | 903.875 MHz | 923.125 MHz |
 
 The cap cannot reach the bands of other countries (such as Japan, Taiwan or India), and has no band for the Country choice **Anywhere else**. There it does not listen, and the Hardware screen says "No LoRa band for this country". One radio cannot hear Meshtastic and MeshCore at the same time, so where there are both, Quartermaster listens to each in turn, 30 seconds at a time.
 
