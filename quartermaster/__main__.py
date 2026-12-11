@@ -104,8 +104,6 @@ def main(argv=None):
         except OSError:
             pass
         gps_ports = partial(hardware.gps_candidates, cardputer=cardputer)
-        if cardputer and cfg.get("top_usb"):
-            hardware.set_top_usb(True)                                     # before the GPS looks for a USB receiver
         rails = Rails() if cardputer else Rails(())
         cleanup.callback(rails.restore_all)
         gps = GPS(cfg.get("gps_source", "auto"), candidates=gps_ports, rails=rails, power=cfg.get("gps_power", True))

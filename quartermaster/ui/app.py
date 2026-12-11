@@ -23,7 +23,7 @@ from quartermaster.online import accounts, updates_check, uploads
 from quartermaster.online.setup_server import SetupServer
 from quartermaster.online.stats import Stats, path_for
 from quartermaster.sdr import runner as stick_runner
-from quartermaster.system import config, faults, hardware, power, powerguard, selfupdate
+from quartermaster.system import config, faults, hardware, power, powerguard, selfupdate, topusb
 from quartermaster.ui import fox_screen, icons, lora_screens, recon_screens, screens
 from quartermaster.ui.gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE,
                                   TEXT, W, Canvas, clock, dim, font, set_theme)
@@ -257,8 +257,6 @@ class App:
         self.accounts_path = accounts_path
         self.config_path = config_path
         self.nodes = nodes if nodes is not None else NodeManager(cfg, rails=getattr(gps, "rails", None))
-        if cfg.get("top_usb"):
-            hardware.set_top_usb(True)
         self._thread = threading.current_thread()
         self.nodes.on_change = lambda entries: self.on_screen_thread(lambda: self.change("nodes", self.nodes.entries()))
         self.nodes.on_key = lambda key: self.call_soon(lambda: self.change("cluster_key", key))
@@ -506,7 +504,9 @@ class App:
             self.cfg["top_port"] = "gps"
             self.save()
         if key == "top_usb":
-            hardware.set_top_usb(bool(value))
+            self.top_usb.set(value)
+            if self.top_usb.held:
+                self.toast("A LoRa cap is fitted. It uses these pins.", AMBER, 5)
         if key in ("top_port", "gps_source"):
             self.nodes.set_top_port(self.cfg.get("top_port") == "node")
         if key == "gps_source":
@@ -634,6 +634,7 @@ class App:
         if state == sx1262.FOUND and self._cap_state == sx1262.ABSENT and not self.wardriving:
             self.toast("%s found. Mesh nodes are logged on a wardrive." % cap.label, GREEN, 5)
         self._cap_state = state
+        self.top_usb.sync()
         if cap.wants_look() and self.cfg.get("lora", "auto") == "auto" and not self.wardriving and \
                 self.lora is None:
             cap.look_again()
@@ -968,6 +969,8 @@ class App:
     @cap.setter
     def cap(self, cap):
         self._cap = cap if isinstance(cap, radios.Lora) else radios.Lora(cap)
+        self.top_usb = topusb.TopUsb(self._cap.cap)
+        self.top_usb.want = bool(self.cfg.get("top_usb"))
 
     def node_mode(self):
         """The name of the node mode that runs, or None."""
@@ -1555,6 +1558,7 @@ class App:
 
     def run(self):
         self.cap.start(self.cfg.get("lora", "auto") is not False)
+        self.top_usb.sync()
         self.hw.start()
         self.nodes.start()
         self._finisher = threading.Thread(target=self.finish_last, daemon=True, name="finish-last")
