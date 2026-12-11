@@ -90,7 +90,7 @@ See [Drive Alerts and Recon](alerts.md).
 | Setting | Choices | What it does |
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
-| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses and My alerts** (4 of 21). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms** (5 of 22). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
 | My alert sounds | A list | Your own MP3 or WAV sounds, to pick as tones in **Alert me about**. **OK** plays one, **D** deletes it. See [Your own sounds](alerts.md#your-own-sounds). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
 | Tone volume | Loud, Kinda loud, **Medium**, Quiet, Silent | How loud alert tones play, in wardrive alerts and in Recon, whatever the speaker volume is: Loud is the most the speaker gives, Kinda loud 70 %, Medium 45 %, Quiet 20 % and Silent none. |
@@ -108,7 +108,7 @@ See [Drive Alerts and Recon](alerts.md).
 | Show devices from | **Weak hints**, Medium evidence, Strong only | The weakest evidence listed in Recon. |
 | Alert from | **Medium evidence**, Strong only, Weak hints | Evidence needed before Recon alerts you. |
 | Alert sound | **On**, Off | Enable Recon sounds. Each kind uses its tone and mute from **Alert me about**. A kind with no tone there uses the Recon beep. |
-| Watch list | A list | Kinds of device Recon looks for. By default 14 of 17: all but Proximity beacons, Smart speakers and Adult devices. |
+| Watch list | A list | Kinds of device Recon looks for. By default 15 of 18: all but Proximity beacons, Smart speakers and Adult devices. |
 | Fox hunt sound | **Medium**, Loud, Quiet, Off | How loud a [fox hunt](alerts.md#fox-hunt) beeps. **V** changes it during a hunt. |
 
 ## Screen

@@ -16,7 +16,7 @@ CATEGORY_COLOR = {
     "flock": RED, "axon": RED, "glasses": AMBER, "skimmer": AMBER, "raven": AMBER, "airtag": PINK, "drone": CYAN,
     "alpr": RED, "camera": AMBER, "samsung_tag": PINK, "google_tag": PINK, "tile": PINK, "ring": AMBER,
     "deauth": AMBER, "eviltwin": AMBER, "ibeacon": MUTED, "hacker": HACKER, "lorawan": GREEN, "mine": GOLD,
-    "listener": MUTED, "adult": ROSE,
+    "listener": MUTED, "adult": ROSE, "karr": AMBER,
 }
 BANNER_FILL = {"flock": (ALARM_FILL, RED), "alpr": (ALARM_FILL, RED), "axon": (ALARM_FILL, RED),
                "mine": (WATCH_FILL, GOLD), "glasses": (GLASS_FILL, VIOLET)}

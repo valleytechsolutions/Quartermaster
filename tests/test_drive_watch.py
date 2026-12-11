@@ -165,7 +165,7 @@ def test_a_remembered_answer_is_the_one_a_fresh_look_gives():
 def test_types_tones_and_settings_start_as_kal_chose(tmp_path):
     cfg = config.load(tmp_path / "none.json")
     assert cfg["drive_alerts"] is True and cfg["drive_alert_tones"] is True
-    assert set(cfg["drive_alert_types"]) == {"flock", "axon", "glasses", "mine"}
+    assert set(cfg["drive_alert_types"]) == {"flock", "axon", "glasses", "mine", "karr"}
     sounds = cfg["drive_alert_sounds"]
     assert (sounds["axon"], sounds["flock"], sounds["glasses"]) == ("siren", "caw", "ping")
     assert {sounds[k] for k in drive_watch.TYPES if k not in ("axon", "flock", "glasses", "adult")} == {"blip"}
@@ -992,7 +992,7 @@ def test_settings_list_drive_alerts_and_pick_tones_with_a_preview(tmp_path, draw
     assert "DRIVE ALERTS" in drawn and "Alerts while wardriving" in drawn
     app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == "drive_alert_types")
     press(app)
-    assert "4 of %d" % len(drive_watch.TYPES) in drawn
+    assert "5 of %d" % len(drive_watch.TYPES) in drawn
     press(app, "ENTER")
     assert isinstance(app.screen, recon_screens.AlertTypes) and "Crow caw" in drawn and "Siren" in drawn
     press(app, "P", "RIGHT")

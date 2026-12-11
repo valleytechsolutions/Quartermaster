@@ -928,7 +928,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | Uploads | Home Wi-Fi | Join a network with the built-in Wi-Fi so logs can upload | |
 | | Send logs | Automatic, Only when asked | Automatic |
 | Drive alerts | Alerts while wardriving | On, Off | On |
-| | Alert me about | Each kind of device: alert on or off, tone on or off, and its tone | Flock cameras, Axon body cams, Meta glasses, My alerts |
+| | Alert me about | Each kind of device: alert on or off, tone on or off, and its tone | Flock cameras, Axon body cams, Meta glasses, My alerts, KARR car alarms |
 | | My alert sounds | Your own MP3 or WAV sounds, from the tones folder or the phone setup page, to pick as tones | None |
 | | Alert tones | On, Off | On |
 | | Tone volume | Loud, Kinda loud (70 %), Medium (45 %), Quiet (20 %), Silent. Applies to Drive Alerts and Recon, whatever the speaker volume is | Medium |
@@ -1024,7 +1024,7 @@ A match is broadcast evidence. It is not proof that a device is recording, who o
 
 Recon also knows dashcams and fleet cameras, smart speakers with microphones, AirTags with or without their owner and AirTags not set up yet, and the Dragon Detector fox test beacon.
 
-The first 20 kinds of device are SquachWatch's detection types, with its names and in its order, in Recon and in Drive Alerts alike. **Adult devices** is Quartermaster's own:
+The first 20 kinds of device are SquachWatch's detection types, with its names and in its order, in Recon and in Drive Alerts alike. **Adult devices** and **KARR car alarms** are Quartermaster's own:
 
 | SquachWatch type | Shown as | What it covers |
 | --- | --- | --- |
@@ -1049,6 +1049,7 @@ The first 20 kinds of device are SquachWatch's detection types, with its names a
 | MINE | My alerts | Your own names and addresses |
 | LISTENER | Smart speakers | Sonos, HomePod, and Echo or Google speakers in setup. Off in Recon until you turn it on |
 | Quartermaster's own | Adult devices | Connected adult toys and the remotes of LoveSpouse toys, such as Lovense, We-Vibe, Kiiroo, The Handy and Satisfyer. Off until you turn it on. Its alert says ADULT DEVICE. See [Adult devices](docs/guide/alerts.md#adult-devices) |
+| Quartermaster's own | KARR car alarms | The remote module of a KARR Security car alarm, which car dealers fit to the cars they sell, by its Bluetooth name. On from the start. See [KARR car alarms](docs/guide/alerts.md#karr-car-alarms) |
 
 Recon hears Wi-Fi and Bluetooth only, so its watch list leaves out deauth floods, evil twins, LoRaWAN networks and My alerts.
 
@@ -1063,7 +1064,7 @@ While you wardrive, Quartermaster can warn you about the devices you pick, from 
   <img src="docs/screens/alert-types.png" width="320" alt="Alert me about: each kind with its tone and switch">
 </p>
 
-- **What alerts.** Out of the box: Flock cameras, Axon body cams, Meta glasses and My alerts. **Settings > Alert me about** turns every other kind on or off, from ALPR and Ring cameras to AirTags, Samsung, Google and Tile trackers, evil twin APs, hacker hardware, LoRaWAN networks and adult devices.
+- **What alerts.** Out of the box: Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms. **Settings > Alert me about** turns every other kind on or off, from ALPR and Ring cameras to AirTags, Samsung, Google and Tile trackers, evil twin APs, hacker hardware, LoRaWAN networks and adult devices.
 - **Tones.** Fresh settings use Crow caw for Flock cameras, Siren for Axon body cams, Ping for Meta glasses, Oo la la for adult devices and Blip for the other kinds. There are 22 tones and Silent. The choices include Power up, Arcade alarm, Pixel sprint, Bit boost, Beacon fanfare, Wrist call and a spoken “Yes! Oh my God!” alert. [Choosing kinds and tones](docs/guide/alerts.md#choosing-kinds-and-tones) says what each one sounds like. An upgrade keeps your saved choices. The one exception: if adult devices still have Wolf whistle, their old tone, 1.4.19 gives them Oo la la. To change just one, open **Alert me about**, highlight the kind and use **Z** or **C** to pick and preview its tone. **P** plays it again, **T** mutes that kind and **D** restores all defaults. **Alert tones** turns off Drive Alerts audio. Your own MP3 or WAV files work as tones too: copy them into `~/quartermaster/tones`, or add one from the phone setup page. [Your own sounds](docs/guide/alerts.md#your-own-sounds).
 - **Recon audio.** The separate Recon screen uses these same Flock, body-camera and adult device sound choices and mutes. Other Recon categories use its usual beep. **Settings > Alert sound** controls audio in Recon.
 - **The banner.** A card at the bottom, just above the key hints, for 6 seconds, 10 for a body camera. **Alert position** can put it at the top instead; on the wardrive screen it then sits just under the counters. It never covers the counters, and **OK** still stops the wardrive. **Del** hides it at once; the alert stays in the list and the next new alert still shows. The icon pulses once a second for the first 3 seconds, then stays still. More of the same kind add to the card (×3) instead of replacing it. A more urgent kind takes its place at once; others wait their turn, and several waiting together show as one card, such as "3 new alerts". The wardrive screen counts the alerts, and **A** lists them.
@@ -1135,6 +1136,7 @@ Recon and Drive Alerts build on this work and research:
 - [ESP32 Marauder](https://github.com/justcallmekoko/ESP32Marauder) by justcallmekoko, MIT: Pwnagotchi and DULT details, the maker ID check of its Flock Sniff for the batteries of Flock cameras, and the Remote ID element that Parrot drones send.
 - The device list of [buttplug.io](https://github.com/buttplugio/buttplug), Copyright (c) 2016-2023 Nonpolynomial Labs, LLC, BSD-3-Clause, at commit `179b0d9306f519912c10bdddd111686622b7f63a`: the Bluetooth names, services and maker data of adult devices.
 - The Adult Toys app of [Mayhem](https://github.com/portapack-mayhem/mayhem-firmware) for the HackRF PortaPack, GPL-2.0-or-later, and the BLE Spam app of [Momentum](https://github.com/Next-Flip/Momentum-Apps) for the Flipper Zero that it came from: the command advert of LoveSpouse toys.
+- "BLE Theft Auto: Evaluating the Security of Aftermarket BLE-based Automotive Remote Control Systems" by researchers at UC San Diego ([paper](https://cseweb.ucsd.edu/~schulman/docs/sec26-bletheftauto.pdf)): the Bluetooth name pattern of KARR Security modules.
 - The [Pineapple Pager node for Biscuit](https://github.com/hak5/wifipineapplepager-payloads/pull/396) for the Hak5 Pager by GSHD and [CodeHedge](https://github.com/CodeHedge): what a Pager node says to a Biscuit, which Biscuit node mode follows. The Biscuit Shop logo on the Node tile belongs to [BiscuitShop](https://biscuitshop.us).
 - The [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver) by [justcallmekoko](https://github.com/justcallmekoko), MIT, and the Pager node in his [Hak5 Pager payloads](https://github.com/justcallmekoko/wifipineapplepager-payloads): what an external 6 GHz node says to a Dual Band Wardriver core, which JCMK node mode follows, and how a core shares channels out between its nodes, which Quartermaster's own nodes do too. The JCMK logo on the Node tile belongs to justcallmekoko.
 - The Wardrift logo on the Stats pages belongs to [Wardrift](https://wardrift.net). The WiGLE and WDGWars logos, which the Stats pages read from the two sites, belong to [WiGLE](https://wigle.net) and [WDGWars](https://wdgwars.pl).

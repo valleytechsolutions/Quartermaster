@@ -9,9 +9,9 @@ Quartermaster can warn you about cameras, trackers and other gear it hears. Ther
 
 A match is broadcast evidence. It is not proof that a device is recording, who owns it, or what it is for. Many products share radio parts, so weak hints are common.
 
-## The 21 kinds of device
+## The 22 kinds of device
 
-The first 20 are SquachWatch's detection types, with its names and in its order. **Adult devices** is Quartermaster's own.
+The first 20 are SquachWatch's detection types, with its names and in its order. **Adult devices** and **KARR car alarms** are Quartermaster's own.
 
 | Kind | What it covers | Drive Alerts default | In Recon |
 | --- | --- | --- | --- |
@@ -36,6 +36,7 @@ The first 20 are SquachWatch's detection types, with its names and in its order.
 | My alerts | Your own names and addresses | On | Wardrive only |
 | Smart speakers | Sonos, HomePod, and Echo or Google speakers in setup | Off | Off |
 | Adult devices | Connected adult toys and the remotes of LoveSpouse toys, such as Lovense, We-Vibe, Kiiroo, The Handy and Satisfyer. See [Adult devices](#adult-devices) | Off | Off |
+| KARR car alarms | The remote module of a KARR Security car alarm, which car dealers fit to the cars they sell. See [KARR car alarms](#karr-car-alarms) | On | On |
 
 ## Drive Alerts
 
@@ -233,6 +234,16 @@ Medium evidence and strong signatures alert with the settings a new install has.
 - **Medium evidence** includes the name `Flipper`, the networks `Pineapple_` and `pwned`, Chipolo tags, HeyCyan camera glasses and a deauth flood.
 - **Kept lower on purpose.** A Bluetooth name that only says Axon or Flock, an `FS-` name without Flock's battery maker ID, a network named just `Flock`, a single Meta identifier (Meta's IDs are on Quest headsets too), dashcam hotspot names and an AirTag that is with its owner stay weak hints. Most of them were heard on real drives on things that were not cameras.
 - **Not used.** Flipper Devices' maker ID and Wi-Fi prefix only ever came from the BUSY Bar desk sign, so they are no longer called a Flipper. An Apple pairing advert is AirPods unless it carries the AirTag's model.
+
+## KARR car alarms
+
+**KARR car alarms** covers the remote module of a KARR Security car alarm. Car dealers fit these modules to the cars they sell, so there are many of them, above all in the southwestern United States. It is on from the start, in Drive Alerts and in Recon. Its alert says **KARR car alarm** and its tone is **Blip**, which you can change in **Settings > Alert me about**.
+
+- A module is known by its Bluetooth name: `QT ` and eight characters for the Bluetooth model, `DR ` and eight characters for the model with Bluetooth and a cellular modem. The pattern comes from the wardriving survey in the paper "BLE Theft Auto" by researchers at UC San Diego.
+- The match is on the name alone, so it is graded medium: another device could use such a name. Quartermaster only listens. It never connects to a module and never sends it anything.
+- Like the other kinds outside the first four, a module alerts once it has been heard twice, at least two seconds apart.
+- A car lot can have dozens of them. When more than 15 new ones are heard within a minute, the kind goes quiet for five minutes, as for every kind. To switch it off for good, turn it off in **Settings > Alert me about**, and in the **Watch list** for Recon.
+- If you already used Quartermaster, an update switches this kind on once. Switched off after that, it stays off.
 
 ## Adult devices
 

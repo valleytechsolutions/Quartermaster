@@ -38,23 +38,24 @@ NAMES = {"flock": "Flock cameras", "axon": "Axon body cams", "glasses": "Meta gl
          "camera": "Cameras", "samsung_tag": "Samsung tags", "google_tag": "Google tags", "tile": "Tile trackers",
          "ring": "Ring cameras", "deauth": "Deauth floods", "eviltwin": "Evil twin APs",
          "ibeacon": "Proximity beacons", "hacker": "Hacker hardware", "lorawan": "LoRaWAN networks",
-         "mine": "My alerts", "listener": "Smart speakers", "adult": "Adult devices"}
+         "mine": "My alerts", "listener": "Smart speakers", "adult": "Adult devices", "karr": "KARR car alarms"}
 FLOOD_NAMES = {"flock": "Flock cameras", "axon": "Axon body cams", "glasses": "Meta glasses",
                "skimmer": "card skimmers", "raven": "Raven sensors", "airtag": "AirTags", "drone": "drones",
                "alpr": "ALPR cameras", "camera": "cameras", "samsung_tag": "Samsung tags", "google_tag": "Google tags",
                "tile": "Tile trackers", "ring": "Ring cameras", "deauth": "deauth floods", "eviltwin": "evil twin APs",
                "ibeacon": "proximity beacons", "hacker": "hacker devices", "lorawan": "LoRaWAN networks",
-               "mine": "watched devices", "listener": "smart speakers", "adult": "adult devices"}
+               "mine": "watched devices", "listener": "smart speakers", "adult": "adult devices",
+               "karr": "KARR car alarms"}
 FIRST = ("flock", "axon", "glasses", "mine")
 SQUACHWATCH_ORDER = ("flock", "axon", "glasses", "skimmer", "raven", "airtag", "drone", "alpr", "camera",
                      "samsung_tag", "google_tag", "tile", "ring", "deauth", "eviltwin", "ibeacon", "hacker", "lorawan",
                      "mine", "listener")
-OWN = ("adult",)
+OWN = ("adult", "karr")
 KINDS = SQUACHWATCH_ORDER + OWN
 TYPES = FIRST + tuple(k for k in KINDS if k not in FIRST)
 RENAMED = {"tracker": ("samsung_tag", "google_tag", "tile")}
 FOLDED = {"burst": "hacker", "fox": "hacker"}
-DEFAULT_TYPES = ["flock", "axon", "glasses", "mine"]
+DEFAULT_TYPES = ["flock", "axon", "glasses", "mine", "karr"]
 DEFAULT_TONES = dict({key: "blip" for key in TYPES}, axon="siren", flock="caw", glasses="ping", adult="oolala")
 FIRST_HIT = {"flock", "alpr", "axon", "ring", "camera", "glasses", "drone", "hacker", "lorawan", "mine"}
 FIXED = frozenset({"flock", "alpr", "ring", "camera", "raven", "lorawan"})
@@ -140,7 +141,8 @@ def _name_hint(name):
     if not name:
         return None
     if _NAME_HINT.search(name.lower()) or recon._P2P_CAMERA.fullmatch(name) or recon._V380.fullmatch(name) or \
-            name.startswith("SF ") or recon.adult_name(name) or recon.adult_hint(name):
+            name.startswith("SF ") or recon.adult_name(name) or recon.adult_hint(name) or \
+            recon.karr_name(name):
         return "?"
     return None
 

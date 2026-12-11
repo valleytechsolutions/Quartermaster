@@ -170,6 +170,9 @@ LISTS = ("ignore", "recon_categories", "nodes", "drive_alert_types", "drive_aler
 MAX_IGNORED = 64
 # 2 from 1.4.19, when Oo la la took over from Wolf whistle as the adult device tone.
 SOUNDS_VERSION = 2
+# Kinds added since a settings file was saved are switched on in it once: 1 is the KARR car alarm.
+TYPES_VERSION = 1
+NEW_TYPES = {1: ("karr",)}
 MAX_WATCH, WATCH_LENGTH = 8, 32
 MAX_SKIP, SKIP_LENGTH = 32, 64
 MAX_NODES = 8
@@ -342,6 +345,13 @@ def load(path=PATH):
         if isinstance(data.get(key), list):
             chosen = renamed(data[key], fold=key == "drive_alert_types")
             cfg[key] = [t for t in TYPES if t in chosen]
+    seen = data.get("types_version")
+    seen = seen if isinstance(seen, int) and not isinstance(seen, bool) else 0
+    for version, kinds in NEW_TYPES.items():
+        if seen < version:
+            for key, order in (("drive_alert_types", TYPES), ("recon_categories", CATEGORIES)):
+                if isinstance(data.get(key), list):
+                    cfg[key] = [k for k in order if k in cfg[key] or k in kinds]
     watch = data.get("drive_watch")
     if isinstance(watch, list):
         cfg["drive_watch"] = list(dict.fromkeys(item.strip()[:WATCH_LENGTH] for item in watch
@@ -400,7 +410,8 @@ def save(cfg, path=PATH):
         _write(_backup(path), json.dumps(old, indent=1) + "\n")
     elif old is False:
         os.replace(path, path.with_name(path.name + ".bad"))
-    saved = dict({k: cfg[k] for k in keys if k in cfg}, sounds_version=SOUNDS_VERSION)
+    saved = dict({k: cfg[k] for k in keys if k in cfg}, sounds_version=SOUNDS_VERSION,
+                 types_version=TYPES_VERSION)
     _write(path, json.dumps(saved, indent=1) + "\n")
 
 
