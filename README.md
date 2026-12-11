@@ -45,9 +45,9 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 ## Which Quartermaster do I need?
 
-Quartermaster has packaged releases for the M5Stack CardputerZero and for a Raspberry Pi that you build with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix).
+Quartermaster runs on the M5Stack CardputerZero and on a Raspberry Pi with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix) for ROCKNIX.
 
-The two versions have their own releases, so their version numbers can differ. This page is for Quartermaster 1.5.2. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
+Each platform has its own release, so version numbers can differ. This page is for Quartermaster 1.5.2. The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
 <table>
   <tr>
@@ -220,14 +220,17 @@ To remove the DIY version: `sudo apt remove quartermaster-pi`. Your logs and set
 
 The experimental port was tested on the **RK3326 aarch64 EE-clone build** `ROCKNIX-RK3326.aarch64-20261201-b.img.gz` from ROCKNIX release **20261202**, with **Linux 7.1.2** and **Python 3.14**. Start with a ROCKNIX microSD card that already boots on your R36MAX. Our test unit needed board-specific boot and display configuration. [ROCKNIX 20261202 release](https://releases.rocknix.org/?release_id=465731174) · [ROCKNIX R36MAX setup](https://rocknix.org/devices/unbranded/EE-clones/#installation)
 
-1. Get `quartermaster-r36max.zip` from the **quartermaster-r36max** artifact after a successful [Tests workflow run](https://github.com/valleytechsolutions/Quartermaster/actions/workflows/ci.yml). For a local build, supply wheels for Pillow, pyserial, and PySDL2 that match your handheld's Python and architecture. Include a matching `dbus-python` wheel if you use Bluetooth scanning and your ROCKNIX install lacks the binding. The launcher uses ROCKNIX's SDL2 library.
-
-   ```sh
-   python3 tools/build_r36max.py --wheels /path/to/rocknix-wheels
-   ```
-
-2. Extract `quartermaster-r36max.zip`. A local build writes it under `build/`. Copy `Quartermaster.sh` and the `quartermaster-r36max` folder side by side into the ROCKNIX Ports directory, usually `/storage/roms/ports/`.
+1. Download `quartermaster-r36max.zip` under **Assets** on the [R36MAX 1.5.2 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/r36max-v1.5.2). The release includes `SHA256SUMS` for verifying the ZIP.
+2. Extract `quartermaster-r36max.zip`. Copy `Quartermaster.sh` and the `quartermaster-r36max` folder side by side into the ROCKNIX Ports directory, usually `/storage/roms/ports/`.
 3. Open **Ports → Quartermaster**. If it is missing, refresh the game lists in EmulationStation.
+
+For a development build, download the **quartermaster-r36max** artifact from a successful [Tests workflow run](https://github.com/valleytechsolutions/Quartermaster/actions/workflows/ci.yml). To build locally, supply Pillow, pyserial, and PySDL2 wheels that match your handheld's Python and architecture. Include PyUSB for direct USB GPS access and `dbus-python` for Bluetooth scanning if your ROCKNIX install lacks the binding. The launcher uses ROCKNIX's SDL2 library.
+
+```sh
+python3 tools/build_r36max.py --wheels /path/to/rocknix-wheels
+```
+
+The local build writes `quartermaster-r36max.zip` under `build/`.
 
 ## What it does
 

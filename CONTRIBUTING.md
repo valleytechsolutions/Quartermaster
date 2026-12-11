@@ -72,9 +72,14 @@ copied into `quartermaster/assets/node`.
 A version lives in three places that change together: `quartermaster/__init__.py`, `app-builder.json` and the
 heading of its section in `CHANGELOG.md`. The README and the guides name it too, and a test fails until they agree.
 
-`release.yml` builds and publishes the CardputerZero package for a `v<version>` tag, and `release-pi.yml` the DIY
-package and images for `pi-v<version>`. The AppStore listing is updated from the CardputerZero release with
-`czdev publish`.
+`release.yml` builds and publishes the CardputerZero package for a `v<version>` tag. For `pi-v<version>`,
+`release-pi.yml` publishes the DIY package and `pi-images.yml` publishes the images. The AppStore listing is
+updated from the CardputerZero release with `czdev publish`.
+
+Push an `r36max-v<version>` tag to start `release-r36max.yml`, or run **R36MAX ROCKNIX release** from the branch
+containing the intended version and enter `r36max-v<version>` in the `tag` input. The tag must match the app version
+in `app-builder.json`. The workflow builds and smoke-tests the ARM64 port, then publishes `quartermaster-r36max.zip`
+and `SHA256SUMS` on the R36MAX release. GitHub's **Latest** release identifies the CardputerZero build.
 
 ## Code conventions
 
