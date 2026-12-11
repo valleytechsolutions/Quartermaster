@@ -993,10 +993,24 @@ def test_the_imager_manifest_names_the_pi_models_and_fetches_the_image_list():
 
 
 def test_every_workflow_action_is_pinned_by_commit():
-    for workflow in WORKFLOWS.glob("*.yml"):
-        for line in workflow.read_text().splitlines():
-            if line.strip().startswith(("uses:", "- uses:")):
-                assert re.search(r"uses: [\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d", line), (workflow.name, line)
+    actions = ROOT / ".github" / "actions"
+    manifests = [*actions.rglob("action.yml"), *actions.rglob("action.yaml")]
+    local_actions = set()
+    for manifest in manifests:
+        assert manifest.is_file() and manifest.resolve().is_relative_to(actions), manifest
+        local_actions.add("./" + manifest.parent.relative_to(ROOT).as_posix())
+
+    definitions = [*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml"), *manifests]
+    for definition in sorted(definitions):
+        for line in definition.read_text().splitlines():
+            if not line.strip().startswith(("uses:", "- uses:")):
+                continue
+            reference = line.partition("uses:")[2].strip()
+            location = (definition.relative_to(ROOT), line)
+            if reference.startswith("./"):
+                assert reference.partition(" #")[0].rstrip() in local_actions, location
+            else:
+                assert re.match(r"[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d", reference), location
 
 
 def test_the_image_workflow_builds_both_hats_on_tags_monthly_and_on_request():
