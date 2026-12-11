@@ -10,7 +10,7 @@ from PIL import Image
 
 from quartermaster.aircraft import adsb, skyview
 from quartermaster.alerts import drive_watch, tones
-from quartermaster.lora import mesh, radios, session as lora_session, sx1262
+from quartermaster.lora import mesh, radios, session as lora_session, sx1262, topusb
 from quartermaster.modes import engine
 from quartermaster.modes.engine import DEFAULT_ROOT, Wardrive
 from quartermaster.modes.foxhunt import FoxHunt
@@ -23,7 +23,7 @@ from quartermaster.online import accounts, updates_check, uploads
 from quartermaster.online.setup_server import SetupServer
 from quartermaster.online.stats import Stats, path_for
 from quartermaster.sdr import runner as stick_runner
-from quartermaster.system import config, faults, hardware, power, powerguard, selfupdate, topusb
+from quartermaster.system import config, faults, hardware, power, powerguard, selfupdate
 from quartermaster.ui import fox_screen, icons, lora_screens, recon_screens, screens
 from quartermaster.ui.gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE,
                                   TEXT, W, Canvas, clock, dim, font, set_theme)

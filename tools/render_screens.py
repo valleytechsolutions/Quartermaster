@@ -28,7 +28,7 @@ from quartermaster.nodes import biscuit, jcmk
 from quartermaster.nodes.esp32 import NodeManager
 from quartermaster.online import accounts, homewifi, stats, uploads
 from quartermaster.radio import deepscan
-from quartermaster.system import config
+from quartermaster.system import config, powerguard
 from quartermaster.ui import gfx, screens, splash
 from quartermaster.ui.app import App, FlashJob
 from quartermaster.ui.keys import ScriptedInput
@@ -165,6 +165,17 @@ class Listening(deepscan.DeepScan):
 
     def stop(self):
         self.listeners = {}
+
+
+def _guard(cfg):
+    """Power guard with one USB adapter and a USB GPS plugged in, whatever is plugged into the machine that draws the
+    pictures."""
+    usb = Path(tempfile.mkdtemp(prefix="quartermaster-shots-usb-"))
+    for port, vendor, product, kind in (("1-1.2", "0e8d", "7961", "ef"), ("1-1.3", "10c4", "ea60", "00")):
+        (usb / port).mkdir()
+        for name, text in (("idVendor", vendor), ("idProduct", product), ("bDeviceClass", kind)):
+            (usb / port / name).write_text(text + "\n")
+    return powerguard.PowerGuard(cfg, sys_usb=usb, sys_net=usb / "net")
 
 
 def sample_stats(saved, signed_in=True):
@@ -313,7 +324,7 @@ def build(root, display=None, theme="dark"):
     nodes = NodeManager(cfg, bus.factory, sys_tty, dev, by_id, clock=clock, threads=False)
     app = App(display or Display(), ScriptedInput(), gps, cfg, root=root, splash=False, nodes=nodes,
               wardrive=lambda c, g: Wardrive(c, g, root=root, adapters=ADAPTERS, ble=Ble(BLUETOOTH), fleet=Fleet,
-                                             clock=lambda: next(ticks)),
+                                             guard=_guard, clock=lambda: next(ticks)),
               recon=recon, uploader=uploader, hw=Hardware(), accounts_path=root / "accounts.json",
               config_path=root / "config.json", setup=Site, cap=FakeCap(sx1262.ABSENT),
               tester=lambda service, saved: uploads.Outcome(uploads.DONE, "Signed in to %s as blackbeard"
@@ -743,7 +754,7 @@ def wait(app, root, shot):
     """A wardrive started before the GPS has a fix, and stopped before it gets one."""
     factory = app.wardrive_factory
     app.wardrive_factory = lambda c, g: Wardrive(c, g, root=root, adapters=ADAPTERS, ble=Ble(BLUETOOTH), fleet=Fleet,
-                                                 clock=lambda: NOW)
+                                                 guard=_guard, clock=lambda: NOW)
     app.gps.fix = {"valid": False, "source": "CP210x USB GPS (/dev/ttyUSB0)", "satellites": 3, "status": "no_fix",
                    "age_seconds": 0.4}
     press(app, "W")
@@ -763,7 +774,7 @@ def fly(app, root, shot):
     app.cfg["adsb"] = True
     plug_in_stick(app)
     app.wardrive_factory = lambda c, g: Wardrive(c, g, root=root, adapters=ADAPTERS, ble=Ble(BLUETOOTH), fleet=Fleet,
-                                                 clock=lambda: next(ticks), receiver=Aircraft)
+                                                 guard=_guard, clock=lambda: next(ticks), receiver=Aircraft)
     app.home()
     press(app, "W")
     app.drive.tracker.counts["BLE"] = 187
@@ -836,7 +847,7 @@ def deep_scan(app, root, shot):
                 dict(ADAPTERS[2])]
     app.cfg.update(deep_scan=True, radio_tuning=True)
     app.wardrive_factory = lambda c, g: Wardrive(c, g, root=root, adapters=adapters, ble=Ble(BLUETOOTH), fleet=Fleet,
-                                                 clock=lambda: next(ticks), deep=Listening)
+                                                 guard=_guard, clock=lambda: next(ticks), deep=Listening)
     shown = app.hw.adapters
     app.hw.adapters = [adapters[0], dict(adapters[1], interface="qmmon0"), adapters[2]]
     app.home()
@@ -857,8 +868,8 @@ def listen(app, root, shot):
     ticks = iter(range(NOW + 14400, NOW + 10 ** 7, 3))
     app.cap = FakeCap()
     app.wardrive_factory = lambda c, g: Wardrive(c, g, root=root, adapters=ADAPTERS, ble=Ble(BLUETOOTH), fleet=Fleet,
-                                                 clock=lambda: next(ticks), receiver=Aircraft, cap=app.cap,
-                                                 listener=MeshNodes)
+                                                 guard=_guard, clock=lambda: next(ticks), receiver=Aircraft,
+                                                 cap=app.cap, listener=MeshNodes)
     app.home()
     press(app, "W")
     app.drive.tracker.counts["BLE"] = 187

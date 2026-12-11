@@ -3445,7 +3445,7 @@ def test_top_port_usb_turns_the_pins_into_a_usb_port_with_5v_and_back(tmp_path, 
 
 def test_a_lora_cap_keeps_the_pins_of_the_top_port(tmp_path, monkeypatch):
     from quartermaster.lora import sx1262
-    from quartermaster.system import topusb
+    from quartermaster.lora import topusb
     asked = []
     monkeypatch.setattr(hardware, "set_top_usb", lambda on: asked.append(on) or True)
     app = make_app(tmp_path, top_usb=True)
