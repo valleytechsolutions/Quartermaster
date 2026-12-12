@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **MeshCore in Brazil.** A wardrive in Brazil now also listens on the MeshCore public channel at 923.125 MHz, alongside Meshtastic LongFast. The cap reaches it, so it no longer falls just outside the listened band. See [LoRa mesh: Meshtastic and MeshCore](docs/guide/aircraft-and-lora.md#lora-mesh-meshtastic-and-meshcore).
+- **MeshCore in Brazil.** A wardrive can receive the 923.125 MHz public channel, as verified on one Cap LoRa-1262. The cap's published range ends at 923 MHz, so this channel remains receive-only and reception may vary by unit. See [LoRa mesh: Meshtastic and MeshCore](docs/guide/aircraft-and-lora.md#lora-mesh-meshtastic-and-meshcore).
 
 ## 1.5.2
 

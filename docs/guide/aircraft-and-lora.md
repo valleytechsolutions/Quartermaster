@@ -141,6 +141,8 @@ The country picks the band:
 | South Korea | 922.875 MHz | |
 | Brazil | 903.875 MHz | 923.125 MHz |
 
+Brazil's MeshCore channel is receive-only. It is above the cap's [published 923 MHz range](https://docs.m5stack.com/en/cap/Cap_LoRa-1262); reception was verified on one cap and may vary by unit.
+
 The cap cannot reach the bands of other countries (such as Japan, Taiwan or India), and has no band for the Country choice **Anywhere else**. There it does not listen, and the Hardware screen says "No LoRa band for this country". One radio cannot hear Meshtastic and MeshCore at the same time, so where there are both, Quartermaster listens to each in turn, 30 seconds at a time.
 
 What is kept:
