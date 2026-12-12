@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On Gh0stOS, an active wardrive or radio screen keeps the foreground app awake so screen sleep does not pause collection. The hold ends when the activity ends or Quartermaster exits.
+
 ## 1.5.2
 
 - Optimized detection.
