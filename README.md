@@ -815,7 +815,9 @@ With the M5Stack Cap LoRa-1262 fitted, Quartermaster also logs the Meshtastic an
 | Australia | 919.875 MHz | 915.800 MHz |
 | New Zealand | 919.875 MHz | 917.375 MHz |
 | South Korea | 922.875 MHz | |
-| Brazil | 903.875 MHz | |
+| Brazil | 903.875 MHz | 923.125 MHz |
+
+Brazil's MeshCore channel is receive-only. It is above the cap's [published 923 MHz range](https://docs.m5stack.com/en/cap/Cap_LoRa-1262); reception was verified on one cap and may vary by unit.
 
 The cap does not reach the bands of other countries, so there it does not listen and the Hardware screen says so. Meshtastic and MeshCore use different settings, so one radio cannot hear both at the same time. Where there are two, Quartermaster listens to each in turn, 30 seconds at a time.
 
