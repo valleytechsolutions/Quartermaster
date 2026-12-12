@@ -62,6 +62,8 @@ Settings in the Scanning, Deep scan, Logging and GPS sections cannot be changed 
 
 Recon and a wardrive never run together. If you start one while the other runs, Quartermaster asks first and stops the other.
 
+Bluetooth radio in Settings can use Auto, USB only, or Built-in only. Auto keeps the existing BlueZ controller choice. USB only waits for a USB Bluetooth dongle and resumes after one is plugged in; an ESP32 node keeps scanning through its separate connection. The choice also applies in Recon.
+
 ## Plugging in and pulling out during a wardrive
 
 You can plug in or pull out a device while a wardrive runs. The wardrive keeps going, and a short notice says what changed:
