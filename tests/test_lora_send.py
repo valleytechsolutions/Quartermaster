@@ -135,7 +135,7 @@ def test_what_is_not_a_mesh_frame_on_the_radios_own_setting_is_not_sent(monkeypa
     for frame, profile, reason in ((FRAME, US[1], "profile"), (b"", US[0], "size"), (bytes(256), US[0], "size")):
         with pytest.raises(sx1262.TxRefused, match=reason):
             radio.transmit(frame, profile, 17)
-    for profile in (odd, wrong_sync, outside, sx1262.lorawan("US")):
+    for profile in (odd, wrong_sync, outside, sx1262.meshcore("BR_902"), sx1262.lorawan("US")):
         radio.profile = profile
         with pytest.raises(sx1262.TxRefused, match="setting"):
             radio.transmit(FRAME, profile, 17)
@@ -888,6 +888,7 @@ def test_sending_is_only_allowed_where_the_rules_are_known_and_never_stronger_th
     assert sending.allowed(dict(settings(), country="XX"), US[0]) == (None, "region")
     # A country changed while the screen still listens on the old one's channel: nothing goes out there.
     assert sending.allowed(dict(settings(), country="DE"), US[0]) == (None, "band")
+    assert sending.allowed(dict(settings(), country="BR"), sx1262.meshcore("BR_902")) == (None, "band")
     assert sending.allowed(dict(settings(), country="DE"), EU[0]) == (17, "")
     for country in ("US", "DE", "AU", "NZ", "BR"):
         assert sending.rule(country) is not None
