@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added a USB-only or built-in Bluetooth radio choice for wardriving and Recon. Auto keeps the existing choice, and attached nodes continue to scan independently.
+
 ## 1.5.2
 
 - Optimized detection.
