@@ -39,6 +39,8 @@ SECTIONS = [
                                              (-80, "-80 dBm"), (-70, "-70 dBm")],
          ui_message("Ignore sightings weaker than this.")),
         ("ble", ui_message("Bluetooth scan"), ON_OFF, ui_message("Log Bluetooth LE and classic devices.")),
+        ("wardrive_go", ui_message("Wardrive Go BLE"), [(False, ui_message("Off")), (True, ui_message("On"))],
+         ui_message("Ask before sharing live 2.4/5 GHz Wi-Fi with a BLE client. No GPS coordinates sent.")),
         ("ble_source", ui_message("Bluetooth radio"), [("auto", ui_message("Auto")), ("external", ui_message("USB only")),
                                            ("internal", ui_message("Built-in only"))],
          ui_message("Auto keeps the current BlueZ choice. USB and built-in filter that radio; nodes scan independently.")),

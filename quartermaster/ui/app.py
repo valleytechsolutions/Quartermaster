@@ -25,6 +25,7 @@ from quartermaster.nodes.jcmk import JcmkLink
 from quartermaster.online import accounts, updates_check, uploads
 from quartermaster.online.setup_server import SetupServer
 from quartermaster.online.stats import Stats, path_for
+from quartermaster.radio.wardrivego import Relay
 from quartermaster.sdr import runner as stick_runner
 from quartermaster.system import config, faults, hardware, launcher, power, powerguard, selfupdate
 from quartermaster.system.clock_health import ClockHealth, gps_discrepancy
@@ -434,6 +435,9 @@ class App:
         self.stats.on_change = lambda: self.call_soon(lambda: None)
         self.setup_class = setup
         self.drive = None
+        self.wardrive_go = Relay()
+        self.wardrive_go.on_change = lambda: self.call_soon(lambda: None)
+        self._wardrive_go_prompted = None
         self.tests = {}
         self.running = True
         self.dirty = True
@@ -589,8 +593,9 @@ class App:
         self.toast_text, self.toast_color, self.toast_until = text, color, time.monotonic() + seconds
         self.dirty = True
 
-    def confirm(self, title, detail, action, callback, danger=False, default=0):
-        self.push(screens.Confirm(title, detail, action, callback, danger=danger, default=default))
+    def confirm(self, title, detail, action, callback, danger=False, default=0, on_cancel=None):
+        self.push(screens.Confirm(title, detail, action, callback, danger=danger, default=default,
+                                  on_cancel=on_cancel))
 
     def call_soon(self, function):
         """Run a function on the screen thread. Safe to call from any thread."""
@@ -602,6 +607,35 @@ class App:
             function()
         else:
             self.call_soon(function)
+
+    def watch_wardrive_go(self):
+        """Ask before sharing sightings with a subscribed BLE client.
+
+        BlueZ does not name the subscriber, so the question approves that
+        connection, not a named phone. A new subscription asks again.
+        """
+        pending = self.wardrive_go.pending_connection
+        if pending is None:
+            self._wardrive_go_prompted = None
+            return
+        if not self.wardriving or pending == self._wardrive_go_prompted:
+            return
+        if isinstance(self.screen, screens.Modal) or self._battery_notice:
+            return  # ask once the screen is free; sharing stays paused
+        self._wardrive_go_prompted = pending
+        self.confirm(
+            "Share with Wardrive Go?",
+            "A BLE client connected. Share live Wi-Fi name, address, channel, signal and security? "
+            "No GPS, Bluetooth, Deep Scan, node or 6 GHz sightings. Stops on disconnect.",
+            "Share",
+            lambda: self._wardrive_go_answer(pending, True),
+            on_cancel=lambda: self._wardrive_go_answer(pending, False))
+
+    def _wardrive_go_answer(self, connection, approved):
+        if self.wardrive_go.approve(connection, approved):
+            self.toast("Sharing Wi-Fi with Wardrive Go" if approved else "Wardrive Go sharing denied",
+                       GOLD if approved else AMBER, 4)
+        self.dirty = True
 
     def busy(self, text):
         """Show a notice right away, before a call that takes a few seconds."""
@@ -784,6 +818,8 @@ class App:
             set_theme(value)
         if key == "ignore" and self.drive is not None:
             self.drive.set_ignore(value)
+        if key == "wardrive_go" and self.wardriving:
+            self.wardrive_go.set_enabled(value is True)
         if (key == "ignore" or key.startswith("drive_")) and self.drive is not None and self.wardriving:
             self.drive.set_alerts(self.cfg)
         if key == "auto_upload" and value:
@@ -1389,6 +1425,7 @@ class App:
         if not lora_only and ask and self.ask_country():
             return False
         drive = self.wardrive_factory(self.cfg, self.gps, **({"lora_only": True} if lora_only else {}))
+        drive.relay = None if lora_only else self.wardrive_go
         if drive.leftovers():
             self.busy(ui_message("Finishing the last wardrive…"))
         self._lora_stop()       # the wardrive listens with the cap itself: the LoRa screen lets go of it first
@@ -1409,6 +1446,8 @@ class App:
         self.stale()
         self.home()
         self.push(screens.Wardrive(self))
+        if not lora_only and self.cfg.get("wardrive_go") is True:
+            self.wardrive_go.set_enabled(True)
         if self.hw.stalled and not lora_only:
             label = self.hw.stalled[0]["label"]
             text = ui_message("%s is not starting. See Hardware") % label
@@ -1750,6 +1789,10 @@ class App:
                 parts.append(self.recording(c, ui_message("GPS WAIT"), AMBER))
             else:
                 parts.append(self.recording(c, clock(self.drive.elapsed())))
+        if self.wardrive_go.sharing:
+            parts.append(self.counted(c, None, "SHARE", GREEN))
+        elif self.wardrive_go.pending_connection is not None:
+            parts.append(self.counted(c, None, "APPROVE?", AMBER))
         return parts
 
     def gauge(self, c, battery, room):
@@ -1975,6 +2018,7 @@ class App:
             self.watch_cap()
             self.watch_plugs()
             self.recording_alerts.update(self)
+            self.watch_wardrive_go()
         self._listen()
         for key in self.keyboard.poll(timeout):
             if self._battery_notice and key != "QUIT":
@@ -2080,6 +2124,7 @@ class App:
         self.toast(ui_message("That screen hit a problem. Back at the menu."), AMBER, 5)
 
     def shutdown(self):
+        self.wardrive_go.stop()
         try:
             self._shutdown()
         finally:
@@ -2113,3 +2158,4 @@ class App:
         if self.sticks is not None:
             self.sticks.close()
         self.player.stop()
+        self.wardrive_go.wait(timeout=5)

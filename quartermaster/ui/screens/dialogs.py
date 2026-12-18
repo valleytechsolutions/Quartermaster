@@ -60,11 +60,12 @@ class Confirm(Modal):
     as the risky one: the stop dialog's "Stop, don't save". While it is the one chosen, the dialog says what it
     does instead of what the action does: a small screen shows one choice at a time."""
 
-    def __init__(self, title, detail, action, callback, danger=False, default=0, extra=None):
+    def __init__(self, title, detail, action, callback, danger=False, default=0, extra=None, on_cancel=None):
         self.title, self.detail, self.action, self.callback = title, detail, action, callback
         self.danger = danger
         self.choice = default
         self.extra = extra
+        self.on_cancel = on_cancel
 
     @property
     def labels(self):
@@ -105,11 +106,15 @@ class Confirm(Modal):
                 self.callback()
             elif self.choice == 2:
                 self.extra[1]()
+            elif self.on_cancel is not None:
+                self.on_cancel()
         elif key == "Y":
             app.pop()
             self.callback()
         elif key in ("N", "ESC", "BACKSPACE"):
             app.pop()
+            if self.on_cancel is not None:
+                self.on_cancel()
         else:
             return False
         return True

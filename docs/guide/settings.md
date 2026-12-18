@@ -8,7 +8,7 @@ Press **S** on the menu. Move with **F** and **X**. The line at the bottom expla
 - **OK** opens a list of choices when there are more than two, or switches between the two.
 - Some lines open their own screen, such as **Ignored networks**, **Keys** and **About**. On those, the bottom of the screen says **OK** Open.
 
-Settings are saved at once. The settings in **Scanning**, **Deep scan**, **Logging** and **GPS** cannot be changed while a wardrive runs (except **Ignored networks**). Stop the wardrive first. While Recon runs, the **Deep scan** settings cannot be changed: stop Recon first.
+Settings are saved at once. The settings in **Scanning**, **Deep scan**, **Logging** and **GPS** cannot be changed while a wardrive runs (except **Ignored networks** and **Wardrive Go BLE**). Stop the wardrive first. While Recon runs, the **Deep scan** settings cannot be changed: stop Recon first.
 
 Defaults are shown in **bold**.
 
@@ -24,6 +24,7 @@ Defaults are shown in **bold**.
 | USB hub power | **Auto**, Hub has power | Pick Hub has power if your USB hub has its own power supply plugged in, even if the hub says it does not. |
 | Weakest signal kept | **Everything**, -90 dBm, -85 dBm, -80 dBm, -70 dBm | Ignores sightings weaker than this. (dBm is signal strength: -50 is strong, -90 is weak.) |
 | Bluetooth scan | **On**, Off | Logs Bluetooth LE and classic devices. |
+| Wardrive Go BLE | On, **Off** | Shares live 2.4/5 GHz Wi-Fi sightings with Wardrive Go during a wardrive. Before any sightings are sent, Quartermaster asks you to approve that connection and shows what will be shared: Wi-Fi name, address, channel, signal and security. No GPS coordinates, Bluetooth, Deep Scan, node or 6 GHz sightings are sent. Pairing is not required and the phone is not named, so a new connection asks again. The status bar shows **SHARE** while sightings are being sent; sharing stops when the client disconnects, you switch this off, or the wardrive stops. |
 | Bluetooth radio | **Auto**, USB only, Built-in only | Picks the BlueZ controller for wardriving and Recon. Nodes use their own Bluetooth radios. |
 | Random BLE addresses | **Log**, Skip | Phones change their Bluetooth address often. Skip keeps logs smaller. |
 | Bluetooth check | 0.5 s, **1 s**, 2 s, 5 s | How often Bluetooth results are read. |

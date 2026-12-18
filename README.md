@@ -972,6 +972,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | USB hub power | Auto, Hub has power | Auto |
 | | Weakest signal kept | Everything, -90, -85, -80, -70 dBm | Everything |
 | | Bluetooth scan | On, Off | On |
+| | Wardrive Go BLE | On, Off | Off |
 | | Bluetooth radio | Auto, USB only, Built-in only | Auto |
 | | Random BLE addresses | Log, Skip | Log |
 | | Bluetooth check | 0.5 s, 1 s, 2 s, 5 s | 1 s |
@@ -1059,6 +1060,8 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 </table>
 
 A theme changes colors only. Every screen keeps its layout and takes the same time to draw in every theme. The boot animation is the same black and gold ship in each of them. See [Themes](docs/guide/settings.md#themes) in the user guide.
+
+**Wardrive Go BLE** shares ordinary 2.4 and 5 GHz Wi-Fi sightings during a wardrive. It is off by default. Turn it on under **Settings → Scanning**, then select the `WardriveESP-…` peripheral in Wardrive Go. Before any sightings are sent, Quartermaster asks you to approve that connection and shows what will be shared: Wi-Fi name, address, channel, signal and security. The relay sends no Quartermaster GPS coordinates; the phone can position the sightings. It does not share Deep Scan, node, Bluetooth or 6 GHz sightings. Pairing is not required, and BlueZ does not tell Quartermaster which phone subscribed, so approval is for that connection, not a named phone; a new subscription asks again and pauses sharing until you approve. The status bar shows `SHARE` while sightings are being sent. Sharing ends when the client disconnects, you switch it off, or the wardrive or app stops. Switching it off ends only the relay; Quartermaster keeps scanning and does not disconnect the phone's Bluetooth link.
 
 ## Logs
 
@@ -1196,7 +1199,7 @@ When a busy street costs too much CPU with several adapters listening, they go b
 ## Build it yourself
 
 ```sh
-sudo apt install git python3-pil python3-numpy python3-serial python3-pytest
+sudo apt install git python3-pil python3-numpy python3-serial python3-pytest python3-dbus-next
 git clone https://github.com/valleytechsolutions/Quartermaster
 cd Quartermaster
 python3 -m pytest tests

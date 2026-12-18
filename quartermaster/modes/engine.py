@@ -335,6 +335,7 @@ class Wardrive:
         self._node_ble_at = None
         self.set_ignore(self.cfg.get("ignore", ()))
         self._bands = BANDS.get(self.cfg.get("wifi_bands", "all"))
+        self.relay = None
         self._stop = threading.Event()
         self._threads = []
         self._lock = threading.RLock()
@@ -416,7 +417,7 @@ class Wardrive:
         self.waiting, self._waited_at = True, None
         plan = self._guard_on(chosen)
         chosen = self._scanning = self._deep_scan(chosen)
-        self.fleet = self.fleet_class(chosen, self._wifi_sink, self.cfg.get("wifi_pause", 0.0))
+        self.fleet = self.fleet_class(chosen, self._host_wifi_sink, self.cfg.get("wifi_pause", 0.0))
         if hasattr(self.fleet, "performance"):
             self.fleet.performance = self.performance
         if plan["stagger"] and hasattr(self.fleet, "stagger"):
@@ -1007,6 +1008,8 @@ class Wardrive:
         an alert file an earlier wardrive began is cut back to where this one found it."""
         if self.state != "running" and not self._owns_radios:
             return
+        if self.relay is not None:
+            self.relay.stop()
         began = time.monotonic()
         monitor_stats = None
         try:
@@ -1287,6 +1290,23 @@ class Wardrive:
             found = dict(found, accuracy=round(accuracy + spread, 1))
         return when, found
 
+    def _host_wifi_sink(self, networks, adapter):
+        """Log and alert on ordinary host sweeps, then offer them for sharing.
+
+        Local processing runs first and sharing second, so a slow or failing
+        sharing writer can never delay or skip a local record or an alert.
+        Sharing is still offered before any GPS fix: _wifi_sink itself holds
+        rows until a fix, while the phone supplies its own position.
+        """
+        self._wifi_sink(networks, adapter)
+        if self.relay is not None and not self._stop.is_set():
+            try:
+                self.relay.publish(networks, bands=self._bands,
+                                   min_rssi=self.cfg.get("min_rssi", -100),
+                                   hidden=self.cfg.get("log_hidden", True),
+                                   ignore_macs=self.ignore_macs, ignore_names=self.ignore_names)
+            except Exception:
+                faults.note("Sharing a Wardrive Go sweep")
     def _scout_alert_position(self, record):
         _, _, fix = self._position()
         if fix is None:

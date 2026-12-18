@@ -24,7 +24,7 @@ class Settings(Screen, ListMixin):
     VISIBLE = 7
     WHILE_SCANNING = {key for section, entries in config.SECTIONS
                       if section in ("SCANNING", "DEEP SCAN", "LOGGING", "GPS")
-                      for key, _, _, _ in entries} - {"ignore", "top_board_status"} | {"pi_hat", "scout_scan_band"}
+                      for key, _, _, _ in entries} - {"ignore", "wardrive_go", "top_board_status"} | {"pi_hat", "scout_scan_band"}
     WHILE_RECON = {key for section, entries in config.SECTIONS if section == "DEEP SCAN"
                    for key, _, _, _ in entries} | {"pi_hat", "scout_scan_band", "radio_assignments"}
     HELPER_EVERY = 5.0
@@ -47,7 +47,8 @@ class Settings(Screen, ListMixin):
                "direct_scan": ui_message("USB adapters scan through the radio helper, not NetworkManager: fresher results."),
                "radio_tuning": ui_message("Power save off and full legal transmit power on USB adapters, put back after."),
                "drive_alerts": ui_message("Warns you about the devices you pick while you wardrive."),
-               "drive_alert_again": ui_message("When a moving device may alert again. Fixed cameras alert once.")}
+               "drive_alert_again": ui_message("When a moving device may alert again. Fixed cameras alert once."),
+               "wardrive_go": ui_message("Ask before sharing live Wi-Fi with a BLE client. No GPS coordinates sent.")}
 
     def __init__(self, diy=False, *, updates=True, waveshare=False, cardputer=False):
         self.index, self.top = 1, 0
@@ -81,6 +82,8 @@ class Settings(Screen, ListMixin):
 
     @staticmethod
     def value(app, key):
+        if key == "wardrive_go" and app.wardriving:
+            return app.wardrive_go.status
         if app.cfg.get("deep_scan") == "debug" and key in Settings.DEBUG_OVERRIDES:
             return Settings.DEBUG_OVERRIDES[key]
         if key == "adsb_hackrf_serial":

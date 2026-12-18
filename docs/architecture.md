@@ -51,6 +51,7 @@ flowchart LR
 | `quartermaster` | The CardputerZero launcher, or `quartermaster@<user>.service` on a DIY Pi | The app: UI, scanning, logging, uploads |
 | Radio helper (`packaging/radiod.py`) | systemd socket activation, as a dynamic user | The only privileged code: monitor interfaces, direct scans, radio tuning and the 6 GHz node modes. Whatever a connection changed is put back when it closes, so an app crash never leaves an adapter in monitor mode |
 | Deep scan frame reader (`radio.monitor.run`) | `multiprocessing` with the `spawn` context | Parsing 802.11 frames is CPU-bound; a process of its own keeps the screen and the managed scans smooth |
+| Wardrive Go BLE worker (`radio.wardrivego_ble`) | The app, only while sharing is switched on during a wardrive | Advertises as a WardriveESP peripheral over BlueZ and streams approved Wi-Fi sightings. It is separate so BlueZ work never blocks scanning or logging; it streams nothing until the user approves that connection, and a new subscription asks again |
 | `rtl_adsb`, `rtl_test`, `rtl_fm`, `aplay`, `pw-play` | The app | Existing tools are used for the RTL-SDR and the sound card, so neither runs inside Python. One program at a time reads the stick |
 
 ## Threads inside the app
@@ -66,6 +67,7 @@ runs a function on the main thread.
 | `hardware` | `ui.app.HardwareWatch` | Notice adapters and GPS receivers being plugged in or out |
 | `wifi-<iface>`, `wifi-events` | `radio.wifi.WifiFleet` | One scan loop per adapter, driven by kernel scan events, with polling as the fallback |
 | `ble`, `recon-ble` | `modes.engine.Wardrive`, `modes.recon_engine.Recon` | Bluetooth LE discovery through BlueZ |
+| `wardrive-go`, `wardrive-go-writer` | `radio.wardrivego.Relay` | Supervise the sharing worker and write its latest snapshot. Publishing only queues the newest snapshot, so a slow or failed write cannot delay or skip local logging or alerts |
 | `wardrive-housekeeping` | `modes.engine.Wardrive` | Sync the log, flush extremes, rotate parts, follow adapters |
 | `drive-alerts` | `alerts.drive_watch.DriveWatch` | Grade the sightings that may matter, at low priority |
 | `nodes`, `node-<port>` | `nodes.esp32.NodeManager` | Serial links to ESP32 nodes and the channel plan between them |
@@ -132,7 +134,7 @@ flowchart TD
 | --- | --- | --- |
 | `system` | `config`, `faults`, `names`, `ownership`, `hardware`, `power`, `powerguard`, `selfupdate`, `sticks` | Settings on disk, error notes, safe display of names heard on the air, which mode owns the radios, hardware discovery, the battery and the 5 V rails, USB power budgeting, noticing an update |
 | `logbook` | `gnss`, `tracker`, `wigle` | GPS from any receiver, one record per device with its strongest and weakest sighting, the WigleWifi-1.6 log format and its journals |
-| `radio` | `wifi`, `ble`, `deepscan`, `monitor`, `vendor_prefixes`, `planner`, `helper_client` | Managed Wi-Fi scans on every adapter, Bluetooth LE, monitor-mode listening and its frame parser, the maker address prefixes Recon and Deep scan look up, sharing channels between radios, the client of the privileged helper |
+| `radio` | `wifi`, `ble`, `deepscan`, `monitor`, `vendor_prefixes`, `planner`, `helper_client`, `wardrivego`, `wardrivego_ble` | Managed Wi-Fi scans on every adapter, Bluetooth LE, monitor-mode listening and its frame parser, the maker address prefixes Recon and Deep scan look up, sharing channels between radios, the client of the privileged helper, and the optional Wardrive Go BLE sharing relay and its worker |
 | `aircraft` | `adsb`, `mode_s`, `skyview` | The RTL-SDR receiver, Mode S and ADS-B decoding, the aircraft viewer |
 | `alerts` | `drive_watch`, `recon`, `dragon_link`, `tones` | Recognizing surveillance devices, Drive Alerts, a Dragon Detector on USB, alert sounds |
 | `lora` | `sx1262`, `mesh`, `meshpackets`, `lorawan` | The Cap LoRa-1262 radio, Meshtastic and MeshCore nodes, LoRaWAN operators |
