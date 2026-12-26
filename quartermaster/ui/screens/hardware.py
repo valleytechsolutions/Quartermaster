@@ -135,7 +135,7 @@ class Hardware(Screen):
                 from quartermaster.ui.wifi_availability import hint
                 unavailable = hint(adapter)
                 if unavailable:
-                    card.update(detail=unavailable, detail_color=AMBER)
+                    card.update(detail=unavailable, detail_color=AMBER, availability_hint=True)
             cards.append(card)
         if app.cfg.get("wifi_channel_priority", "auto") in ("auto", "popular", "coordinated", "shared"):
             from quartermaster.ui.channel_priority import hardware_detail, phase_words, recovery_badge, shared_ready, state_words

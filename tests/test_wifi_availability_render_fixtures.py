@@ -1,6 +1,7 @@
 """Availability examples are synthetic and restore the renderer's application."""
 
 import pytest
+from types import SimpleNamespace
 
 from quartermaster.system import diagnostics, wifi_regulatory
 from tools import render_screens
@@ -46,5 +47,29 @@ def test_wifi_availability_fixture_restores_state_after_failed_capture(tmp_path,
             render_screens.wifi_availability_screens(app, lambda _: (_ for _ in ()).throw(RuntimeError("capture")))
         assert app.cfg == cfg and app.hw.adapters is adapters and tuple(app.stack) == stack
         assert diagnostics.collect is collect
+    finally:
+        app.shutdown()
+
+
+def test_small_hardware_keeps_full_availability_hint_above_footer(tmp_path, monkeypatch):
+    monkeypatch.setattr(render_screens.tones, "find_player", lambda: None)
+    app = render_screens.build(tmp_path, render_screens.Hat("st7735-128", 128))
+    canvas = app.square.canvas()
+    drawn = []
+    original = canvas.text
+
+    def capture(xy, text, face, *args, **kwargs):
+        drawn.append((str(text), xy[1], face.size))
+        return original(xy, text, face, *args, **kwargs)
+
+    monkeypatch.setattr(canvas, "text", capture)
+    hint = "Check OS Wi-Fi country for 6 GHz"
+    card = dict(tag="USB", color=(255, 200, 0), title="wlan1 " + "Long USB adapter name " * 10,
+                detail=hint, bands=["2.4", "5"], availability_hint=True)
+    try:
+        app.square.hardware(canvas, app, SimpleNamespace(top=0, cards=lambda _: [card]))
+        for line in canvas.wrap(hint, app.square.size - 10, app.square.small):
+            assert any(text == line and y + size < app.square.bottom for text, y, size in drawn)
+        assert any(text == "2.4 / 5 GHz" and y + size < app.square.bottom for text, y, size in drawn)
     finally:
         app.shutdown()
