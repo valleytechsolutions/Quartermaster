@@ -18,11 +18,12 @@ def test_acknowledged_survivors_continue_with_visible_missing_channels():
     assert "Channels shared" not in str(priority_rows(status))
 
 
-def test_stock_internal_only_is_a_valid_confirmed_plan():
-    status = shared(participant_count=0, fixed_participant_count=1)
-    assert shared_applied(status) and shared_ready(status)
-    assert phase_words(status) == "Scanning"
-    assert hardware_detail(status) == "Internal radios: 1"
+def test_stock_internal_only_is_reported_as_independent_scanning():
+    status = shared(participant_count=0, fixed_participant_count=0, phase="independent",
+                    internal_scan_independent_count=1, independent_participant_count=1)
+    assert not shared_applied(status) and not shared_ready(status)
+    assert phase_words(status) == "Independent scanning"
+    assert hardware_detail(status) == "Independent scanning"
     assert ("Internal radios", "1") in priority_rows(status)
 
 

@@ -317,6 +317,56 @@ def test_deadline_requires_full_even_when_priority_budget_remains():
     assert planner.next(115) == (ALL, "full")
 
 
+def test_second_popular_revisit_focuses_learned_five_without_delaying_full_share():
+    planner = scheduler()
+    assert complete(planner, 100) == (ALL, "full")
+    assert complete(planner, 101) == (profile().preferred(ALL, NOW), "priority")
+    assert complete(planner, 102) == ((5180, 5200, 5220), "priority")
+    assert planner.next(103) == (ALL, "full")
+    assert set(complete(planner, 104)[0]) == set(ALL)
+    assert complete(planner, 105) == (profile().preferred(ALL, NOW), "priority")
+    assert planner.next(119) == (ALL, "full")
+
+
+@pytest.mark.parametrize("allowed,learned", [
+    (tuple(f for f in ALL if f < 3000 or f > 5925), profile()),
+    (ALL, cp.Profile(((2412, 9), (5955, 8)), NOW, NOW)),
+    (ALL, cp.Profile(((2412, 9), (5180, 0), (5200, -1), (5220, math.nan)), NOW, NOW)),
+])
+def test_five_focus_never_invents_history_or_broadens_selected_bands(allowed, learned):
+    planner = scheduler(allowed, learned)
+    complete(planner, 100)
+    first = complete(planner, 101)
+    assert complete(planner, 102) == first
+    assert planner.next(103) == (allowed, "full")
+
+
+def test_failed_five_revisit_retries_only_until_full_deadline_and_requires_matching_receipt():
+    planner = scheduler()
+    complete(planner, 100)
+    first, kind = complete(planner, 101)
+    focused = planner.next(102)
+    assert focused == ((5180, 5200, 5220), "priority")
+    planner.failed()
+    assert planner.next(103) == focused
+    assert not planner.succeeded(kind, first, 104)
+    assert planner.priority_passes == 1
+    assert planner.next(115) == (ALL, "full")
+    assert not planner.succeeded(focused[1], focused[0], 116)
+
+
+def test_popular_revisits_keep_every_assigned_channel_in_each_bounded_three_sweep_cycle():
+    planner = scheduler()
+    for cycle in range(100):
+        start = 100 + cycle * 3
+        visits = [complete(planner, start + offset) for offset in range(3)]
+        assert [kind for _, kind in visits] == ["full", "priority", "priority"]
+        assert set().union(*(set(freqs) for freqs, _ in visits)) == set(ALL)
+        assert all(set(freqs) <= set(ALL) for freqs, _ in visits)
+        assert {cp.frequency_band(f) for f in visits[1][0]} == {"2.4", "5", "6"}
+        assert {cp.frequency_band(f) for f in visits[2][0]} == {"5"}
+
+
 def test_failed_full_never_claims_coverage_and_is_retried():
     planner = scheduler()
     first = planner.next(100)

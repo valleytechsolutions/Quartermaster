@@ -111,6 +111,23 @@ LED_PINS = {
     "s3": frozenset(range(0, 19)) | {21} | frozenset(range(38, 43)) | frozenset(range(45, 49)),
 }
 CHIP_NAMES = {"c5": "ESP32-C5", "c3": "ESP32-C3", "c6": "ESP32-C6", "s3": "ESP32-S3"}
+C5_BOARDS = frozenset(("c5", "c5-8mb", "stamp-c5", "scout-c5"))
+
+
+def native_capabilities(hello):
+    """Constrain advertised radio bands without changing transport/identity evidence."""
+    if not isinstance(hello, dict):
+        return ()
+    capabilities = hello.get("capabilities", ())
+    if not isinstance(capabilities, (tuple, list, set, frozenset)) or any(
+            not isinstance(capability, str) for capability in capabilities):
+        return ()
+    caps = set(capabilities)
+    caps.discard("wifi6")  # No supported ESP32 node has a 6 GHz radio.
+    board = hello.get("board")
+    if not isinstance(board, str) or board not in C5_BOARDS:
+        caps.discard("wifi5")
+    return tuple(sorted(caps))
 
 
 def chip_of(board):
@@ -1922,12 +1939,9 @@ class NodeManager:
         hello = link.hello if link is not None and link.hello else (self.last.get(node_id) or {}).get("hello")
         if not hello:
             return ()
-        caps = set(hello["capabilities"])
-        caps.discard("wifi6")  # None of the supported native ESP32 targets supports 6 GHz.
+        caps = set(native_capabilities(hello))
         band = (self._entry(node_id) or {}).get("wifi_band", "auto")
-        # chip_of() intentionally has a legacy LED/default fallback. Radio
-        # eligibility must never infer C5 from an unknown display name.
-        if hello.get("board") not in ("c5", "c5-8mb", "stamp-c5", "scout-c5") or band == "2.4":
+        if band == "2.4":
             caps.discard("wifi5")
         if band == "5":
             caps.discard("wifi24")
@@ -2024,6 +2038,11 @@ class NodeManager:
             last = self.last.get(node_id) or {}
             connected = link is not None or air is not None and self.hub_ok and air.up(now)
             hello = live.hello if live is not None and live.hello else last.get("hello")
+            capabilities = list(native_capabilities(hello))
+            if "block" in capabilities:
+                # Legacy bridged receivers include external 6 GHz radios.
+                # They remain independent of native ESP32 channel ownership.
+                capabilities = list(hello["capabilities"])
             status = live.status if live is not None and live.status else last.get("status")
             heard = live.heard if live is not None and live.heard is not None else last.get("heard")
             plan = self.plans.get(node_id)
@@ -2043,7 +2062,7 @@ class NodeManager:
                 "transport": live.transport if live is not None else last.get("transport", "") if self.allow_scout else "",
                 "additive": live.additive if live is not None else False,
                 "transport_status": snapshot() if snapshot is not None else last.get("transport_status") if self.allow_scout else None,
-                "capabilities": list(hello["capabilities"]) if hello else [],
+                "capabilities": capabilities,
                 "ble": bool(entry and entry["ble"]), "led": entry.get("led", "") if entry else "",
                 "wifi_band": entry.get("wifi_band", "auto") if entry else "auto",
                 "wireless": bool(entry and entry.get("wireless")), "hub": hub,

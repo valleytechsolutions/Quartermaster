@@ -1337,7 +1337,7 @@ def test_the_journal_is_hidden_from_uploads_the_logs_list_and_pruning(tmp_path):
     drive._wifi_sink(networks(20), ADAPTERS[0])
     journal = wigle.journal_path(drive.log_path)
     assert journal.name == ".quartermaster_20261118-110640.wigle.csv.part" and drive.active_log() == journal
-    assert [path.name for path in (tmp_path / "logs").iterdir()] == [journal.name]
+    assert {path.name for path in (tmp_path / "logs").iterdir()} == {journal.name, journal.name + ".owners"}
     assert list((tmp_path / "logs").glob(wigle.LOG_GLOB)) == [] and wigle.prune_empty(tmp_path / "logs") == []
     assert uploads.Uploader(tmp_path, {}, active=lambda: None).logs() == [] and journal.exists()
     assert drive.status()["rows"] == 20 and drive.status()["log"] == str(drive.log_path)
@@ -1689,7 +1689,8 @@ def test_a_journal_without_a_row_left_leaves_no_log_and_its_name_is_not_used_aga
     later(5)
     drive._sync()
     assert drive.failed == "Cannot write the log: Input/output error" and drive.log_paths == [] and drive.rows == 0
-    assert list((tmp_path / "logs").iterdir()) == []
+    assert {path.name for path in (tmp_path / "logs").iterdir()} == {
+        "." + first.name + ".part.owners", "." + first.name + ".part.summary-rows.sqlite"}
     drive._wifi_sink(heard[2:], ADAPTERS[0])
     drive.stop()
     assert drive.log_path != first and drive.log_path.name.endswith("-1.wigle.csv") and len(whole(drive.log_path)) == 1
@@ -1781,7 +1782,7 @@ def test_a_part_that_cannot_be_compacted_counts_no_rows_and_loses_no_summary_lin
     assert drive.rows == sum(len(kept) for kept in rows.values()) > 0
     summary = summary_of(drive.log_path)
     assert len(summary) == 45
-    for row in summary[12:]:
+    for row in summary:
         assert int(row["LogRows"]) == len(rows.get(("WIFI", row["MAC"]), [])), row["MAC"]
     assert {row["LogRows"] for row in summary[12:20]} == {"0"}
 
@@ -1940,26 +1941,54 @@ def test_with_aircraft_on_a_wardrive_starts_without_wifi_or_bluetooth(tmp_path):
 
 
 def test_finishing_a_journal_keeps_where_rows_start_not_the_rows_themselves(tmp_path):
-    import tracemalloc
+    import json
+    from pathlib import Path
+    import sys
+    import textwrap
 
-    def peak(name, devices=1000):
-        journal = tmp_path / (".quartermaster_20261118-11064%d.wigle.csv.part" % len(name))
+    # Each compaction starts with a fresh interpreter and collected free lists:
+    # otherwise the second run can reuse allocations made by the first, while
+    # unrelated pytest workers can contribute to process-wide traced peaks.
+    measure = textwrap.dedent("""\
+        import gc
+        import json
+        from pathlib import Path
+        import sys
+        import tracemalloc
+        from quartermaster.logbook import wigle
+
+        journal = Path(sys.argv[1])
+        gc.collect()
+        tracemalloc.start()
+        kept = wigle.compact(journal, wigle.log_of(journal))
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        print(json.dumps({"peak": peak, "devices": len(kept), "counts": sorted(set(kept.values()))}))
+        """)
+
+    def peak(payload, devices=1000):
+        journal = tmp_path / (".quartermaster_20261118-110640-%d.wigle.csv.part" % len(payload))
         lines = [",".join(wigle.pre_header()) + "\n", ",".join(wigle.COLUMNS) + "\n"]
         for i in range(devices):
             for k, rssi in enumerate((-50, -70, -88)):
-                lines.append("aa:bb:cc:dd:%02x:%02x,%s,[ESS],2026-11-18 11:%02d:%02d,6,2437,%d,25.1,-77.3,10,4.5,,,"
-                             "WIFI\n" % (i >> 8, i & 255, name, k, i % 60, rssi))
-        journal.write_text("".join(lines))
-        tracemalloc.start()
-        try:
-            kept = wigle.compact(journal, wigle.log_of(journal))
-            return tracemalloc.get_traced_memory()[1], kept
-        finally:
-            tracemalloc.stop()
-    short, kept = peak("N")
-    long, _ = peak("N" * 300)
-    assert len(kept) == 1000 and set(kept.values()) == {2}
-    assert long - short < 1000 * 300
+                # The latest SSID/auth are required per-device metadata. Vary
+                # RCOIs instead: output preserves it by rereading the selected
+                # row, so its length must not multiply retained row storage.
+                lines.append("aa:bb:cc:dd:%02x:%02x,N,[ESS],2026-11-18 11:%02d:%02d,6,2437,%d,25.1,-77.3,10,4.5,%s,,"
+                             "WIFI\n" % (i >> 8, i & 255, k, i % 60, rssi, payload))
+        journal.write_text("".join(lines), encoding="utf-8")
+        finished = subprocess.run([sys.executable, "-c", measure, str(journal)], check=True,
+                                  cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30)
+        result = json.loads(finished.stdout)
+        assert result["devices"] == devices and result["counts"] == [2]
+        saved = rows_of(wigle.log_of(journal))
+        assert len(saved) == devices * 2
+        assert {row[6] for row in saved} == {"-50", "-88"}
+        assert {row[11] for row in saved} == {payload}
+        return result["peak"]
+
+    short, long = peak("R"), peak("R" * 300)
+    assert long - short < 1000 * 300, {"short_peak": short, "long_peak": long}
 
 
 def test_a_node_line_heard_late_is_placed_where_and_when_it_was_heard(tmp_path):
@@ -2152,6 +2181,7 @@ def test_a_checkpoint_puts_the_exact_ends_the_rows_and_the_summary_on_disk(tmp_p
     assert [row["MAC"].upper() for row in summary_of(after / log.name)] == [NET["bssid"], other["bssid"]]
     assert summary_of(after / log.name)[0]["StrongestRSSI"] == "-69"
     assert sorted(path.name for path in drive.logs.iterdir()) == ["." + log.name + ".part",
+                                                                  "." + log.name + ".part.owners",
                                                                   log.name.replace(".wigle.csv", ".summary.csv")]
     third = dict(NET, bssid="AA:BB:CC:DD:EE:03", ssid="Abaco")
     hear(drive, clock, -60, net=third)

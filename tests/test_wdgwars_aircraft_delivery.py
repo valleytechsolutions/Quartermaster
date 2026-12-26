@@ -1,17 +1,49 @@
 """Signed aircraft batches keep service receipts and the original capture separately."""
 
 import base64
+import hashlib
+import hmac
 import json
 import time
 
 import pytest
 
+from quartermaster.aircraft import adsb
 from quartermaster.online import accounts, uploads
 from tests.test_uploads import KEYS, make_aircraft
 
 
 def body_records(parts):
     return json.loads(base64.b64decode(json.loads(parts[0])["data"]))["aircraft"]
+
+
+def test_signed_aircraft_batches_include_empty_network_and_mesh_arrays(tmp_path, monkeypatch):
+    path = make_aircraft(tmp_path, time.time() - 86400, count=5)
+    before = path.read_bytes()
+    expected = adsb.wdgwars_records(adsb.load(path))
+    monkeypatch.setattr(uploads, "WDGWARS_AIRCRAFT_BATCH", 2)
+    received = []
+
+    def request(method, url, headers, parts, **kwargs):
+        assert method == "POST" and url.endswith("/api/upload")
+        assert headers == {"X-API-Key": KEYS["wdgwars_key"], "Content-Type": "application/json"}
+        envelope = json.loads(parts[0])
+        assert set(envelope) == {"data", "nonce", "sig"}
+        payload = json.loads(base64.b64decode(envelope["data"], validate=True))
+        assert set(payload) == {"networks", "aircraft", "meshcore_nodes"}
+        assert payload["networks"] == [] and payload["meshcore_nodes"] == []
+        signed = (envelope["nonce"] + envelope["data"]).encode("ascii")
+        assert envelope["sig"] == hmac.new(KEYS["wdgwars_key"].encode(), signed, hashlib.sha256).hexdigest()
+        received.append(payload["aircraft"])
+        return 200, json.dumps({"ok": True, "aircraft_imported": len(payload["aircraft"])}).encode()
+
+    monkeypatch.setattr(uploads, "_request", request)
+    outcome = uploads.upload("wdgwars", path, KEYS)
+    assert outcome.state == uploads.DONE
+    assert outcome.detail == "WDGWars confirmed 5 new, 0 already-seen aircraft"
+    assert [len(part) for part in received] == [2, 2, 1]
+    assert [record for part in received for record in part] == expected
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("failure", [b"{}", TimeoutError(), 401, 503])

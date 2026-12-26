@@ -145,12 +145,13 @@ def test_popular_full_band_still_requires_owned_lease_then_full_priority_priorit
     now = [0.0]
     plan, adapter, halt = plan_for(clock=lambda: now[0])
     phases = []
-    for expected in ('full', 'priority', 'priority', 'full'):
+    for expected, frequencies in (('full', USB['freqs']), ('priority', [5180, 5955]),
+                                  ('priority', [5180]), ('full', USB['freqs'])):
         result = plan.prepare(adapter, halt)
         phases.append(result['scan_policy'])
         assert result['scan_policy'] == 'popular-' + expected
         assert result['scan_bands'] == USB['bands']
-        assert result['scan_freqs'] == (USB['freqs'] if expected == 'full' else [5180, 5955])
+        assert result['scan_freqs'] == frequencies
         plan.succeeded(result)
         now[0] += 1
     assert plan.proxy.calls == ['open']
@@ -324,7 +325,7 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
             subject._follow_adapters()
             for row in subject.fleet.adapters:
                 if row.get('external') is False:
-                    assert 'scan_plan' not in row
+                    assert 'scan_plan' not in row and not row.get('shared_scan')
                     row['scan_observer'](row, 'completed', .1)
                     continue
                 request = row['scan_plan'].prepare(row, threading.Event())
@@ -348,7 +349,7 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
         assert member.schedule.priority_sweeps == 1 and member.receipt == before
         assert len(observed) == 3
         assert {item['band'] for item in observed} == {'2.4', '5'}
-        assert scanner.active_policy == 'selected-bands' and scanner.active_bands == ['5']
+        assert scanner.active_policy == 'selected-bands' and '5' in scanner.active_bands
         subject._wifi_sink(observed, chosen)
         if mode == 'wardrive':
             assert set(subject.watch.wifi) == {item['bssid'] for item in observed}
@@ -357,7 +358,8 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
             assert subject.totals['wifi'] == 3
             assert subject.counters['observations'] == 3
         assert choice.status['priority_usb_participant_count'] == 1
-        assert choice.status['usb_participant_count'] == 2 and choice.status['fixed_participant_count'] == 1
+        assert choice.status['usb_participant_count'] == 2 and choice.status['fixed_participant_count'] == 0
+        assert choice.status['internal_scan_independent_count'] == 1
     finally:
         subject.stop()
         if scanner is not None:

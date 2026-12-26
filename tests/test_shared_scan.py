@@ -137,15 +137,16 @@ def test_exact_partition_single_identical_and_mixed_capabilities(make, adapters)
     assert all(a.get("scan_policy") != "shared-idle" or a["scan_freqs"] == () for a in test.cycle())
 
 
-def test_internal_internet_radio_only_credited_after_ordinary_completion(make):
+def test_internal_internet_radio_keeps_app_scans_independent_of_usb_shares(make):
     test = make([INTERNAL, radio(1), radio(2)])
     test.settle(internal=False)
     assert test.subject.fixed == ()
     assert any(2412 in m.current for m in test.subject.members.values())
     test.settle()
     assert_partition(test.subject, FREQUENCIES)
-    assert test.subject.status["fixed_participant_count"] == 1
-    assert all(2412 not in m.current for m in test.subject.members.values())
+    assert test.subject.status["fixed_participant_count"] == 0
+    assert test.subject.status["internal_scan_independent_count"] == 1
+    assert any(2412 in m.current for m in test.subject.members.values())
     assert not any(p.iface == "wlan0" for p in Proxy.instances)
     assert test.adapters[0] == INTERNAL
 
@@ -369,7 +370,7 @@ class Nodes:
         self.released = True
 
 
-def test_usb_node_and_internal_channels_are_a_complete_partition(make):
+def test_usb_node_channels_partition_with_internal_app_scans_independent(make):
     nodes = Nodes()
     test = make([INTERNAL, radio(1), radio(2)], nodes=nodes, owner=object())
     nodes.clock = lambda: test.now
@@ -379,7 +380,8 @@ def test_usb_node_and_internal_channels_are_a_complete_partition(make):
     assert nodes.targets["node-1"]
     assert set(nodes.targets["node-1"]) < set(FREQUENCIES[3:9])
     assert test.subject.status["participant_count"] == 3
-    assert test.subject.status["fixed_participant_count"] == 1
+    assert test.subject.status["fixed_participant_count"] == 0
+    assert test.subject.status["internal_scan_independent_count"] == 1
 
 
 def test_node_expansion_requires_fresh_exact_ack_before_any_usb_reduction(make):
@@ -478,13 +480,16 @@ def test_explicit_node_refusal_during_commit_does_not_consume_grace(make, refusa
     assert test.subject.retired and nodes.released
 
 
-def test_internal_freshness_expires_at_exact_boundary_and_usb_regains_work(make):
-    test = make([INTERNAL, radio(1), radio(2)])
+def test_internal_observation_expiry_does_not_change_controlled_target(make):
+    test = make([INTERNAL, radio(1, FREQUENCIES[3:])])
     test.settle()
-    test.now += shared_scan.FRESH_SECONDS
+    for fingerprint in test.subject.internal_receipts:
+        test.subject.internal_receipts[fingerprint] -= shared_scan.FRESH_SECONDS
     test.settle(internal=False)
     assert test.subject.fixed == ()
-    assert_partition(test.subject, FREQUENCIES)
+    assert test.subject.uncovered == ()
+    assert test.subject.required == tuple(FREQUENCIES[3:])
+    assert set().union(*owned(test.subject).values()) == set(FREQUENCIES[3:])
 
 
 def test_stop_during_helper_discovery_prevents_late_lease_acquisition(make):
@@ -557,7 +562,7 @@ def test_rebalance_node_expansion_cannot_outlive_previous_ownership_receipt(make
 
 
 def test_internal_without_qualifying_receipt_is_reported_independent(make):
-    test = make([INTERNAL, radio(1)])
+    test = make([INTERNAL, radio(1, FREQUENCIES[3:])])
     test.settle(internal=False)
     assert test.subject.status["independent_participant_count"] == 1
 
@@ -597,8 +602,8 @@ def test_attach_waiting_on_operations_cannot_create_members_after_close(make):
 
 def test_overlapping_internal_radios_are_not_both_claimed_disjoint(make):
     second = dict(INTERNAL, interface="wlan3", phy="phy3")
-    test = make([INTERNAL, second, radio(1)])
+    test = make([INTERNAL, second, radio(1, FREQUENCIES[3:])])
     test.settle()
-    assert test.subject.status["fixed_participant_count"] == 1
-    assert test.subject.status["independent_participant_count"] == 1
-    assert_partition(test.subject, FREQUENCIES)
+    assert test.subject.status["fixed_participant_count"] == 0
+    assert test.subject.status["independent_participant_count"] == 2
+    assert_partition(test.subject, FREQUENCIES[3:])

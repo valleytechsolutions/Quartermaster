@@ -61,7 +61,8 @@ DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware
        "aircraft-detail", "aircraft-route", "recon", "about", "node-menu", "biscuit", "biscuit-node", "jcmk",
        "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed", "pairing",
        "settings-monitor", "settings-monitor-debug", "settings-no-gps", "settings-no-gps-options",
-       "performance", "diagnostics", "diagnostics-audio", "radio-assignments", "radio-bands",
+       "performance", "diagnostics", "diagnostics-audio", "hardware-wifi-availability",
+       "diagnostics-wifi-availability", "diagnostics-wifi-bands", "radio-assignments", "radio-bands",
        "settings-coordinated", "coordinated-options", "hardware-coordinated", "coordinated-waiting",
        "performance-coordinated",
        "radio-bluetooth", "logs-aircraft", "logs-mesh-filter")
@@ -442,8 +443,9 @@ def coordinated_screens(app, shot):
         app.pop()
         app.hw.adapters = [dict(ADAPTERS[0]), dict(ADAPTERS[0], interface="wlan2", phy="phy2"), ADAPTERS[-1]]
         current = {"policy": "shared", "visit_mode": "coordinated", "state": "active", "phase": "shared",
-                   "generation": 3, "participant_count": 2, "fixed_participant_count": 1,
-                   "independent_participant_count": 0, "uncovered_channels": 0,
+                   "generation": 3, "participant_count": 2, "fixed_participant_count": 0,
+                   "internal_scan_independent_count": 1, "internal_background_uncontrolled": True,
+                   "independent_participant_count": 1, "uncovered_channels": 0,
                    "priority_usb_participant_count": 1, "full_usb_participant_count": 1}
         app.recon.state = "running"
         app.recon.radio_status = lambda: [dict(interface=adapter["interface"], bands=adapter["bands"], sweeps=12,
@@ -481,6 +483,63 @@ def coordinated_screens(app, shot):
         app.recon.state, app.recon.radio_status, app.recon._channel_priority_status = state, radio_status, priority_status
 
 
+def wifi_availability_screens(app, shot):
+    """Mock a kernel-disabled band; no country query, scan or device change is made."""
+    from quartermaster.system import diagnostics
+    from quartermaster.system.language import message as ui_message
+    from quartermaster.ui.screens.performance import Diagnostics
+    depth = len(app.stack)
+    adapters, collect = app.hw.adapters, diagnostics.collect
+    had_assignments = "radio_assignments" in app.cfg
+    assignments = app.cfg.get("radio_assignments")
+    try:
+        adapter = dict(ADAPTERS[0], bands=["2.4", "5"], band_label="dual-band",
+                       radio_id="wifi:" + "e" * 32, driver="mt7921u", usb_id="0e8d:7961",
+                       band_availability={"state": "known", "six_ghz": "disabled",
+                           "enabled_counts": {"2.4": 11, "5": 28, "6": 0},
+                           "disabled_counts": {"2.4": 3, "5": 0, "6": 59}},
+                       wifi_regulatory={"state": "known", "country": "00", "source": "phy",
+                                        "self_managed": True})
+        app.hw.adapters = [adapter]
+        app.cfg["radio_assignments"] = {}
+        page = screens.Hardware()
+        app.push(page)
+        page.top = next(i for i, card in enumerate(page.cards(app)) if card.get("radio") is adapter)
+        shot("hardware-wifi-availability")
+        app.pop()
+        report = {"version": __version__, "peak_process_mib": 64.0, "error_counts": {},
+                  "radios": [dict(driver=adapter["driver"], usb_id=adapter["usb_id"],
+                                  **diagnostics.wifi_band_status(adapter))]}
+        diagnostics.collect = lambda *args, **kwargs: report
+        page = Diagnostics()
+        app.push(page)
+        canvas = gfx.Canvas()
+        for name, anchor in (("diagnostics-wifi-availability", ui_message("Wi-Fi availability")),
+                             ("diagnostics-wifi-bands", "6 GHz")):
+            if app.square:
+                offset = 0
+                for label, value, *_ in page.rows(app):
+                    if str(label) == str(anchor) or str(value) == str(anchor):
+                        break
+                    line = ui_message("%s: %s") % (label, value) if label else str(value)
+                    offset += len(canvas.wrap(line, app.square.size - 10, app.square.small))
+                else:
+                    raise AssertionError("Availability preview anchor is missing")
+            else:
+                offset = next(i for i, row in enumerate(page.layout(canvas, app))
+                              if row[0] == str(anchor) or row[1] == str(anchor))
+            page.top = page.index = offset
+            shot(name)
+    finally:
+        while len(app.stack) > depth:
+            app.pop()
+        app.hw.adapters, diagnostics.collect = adapters, collect
+        if had_assignments:
+            app.cfg["radio_assignments"] = assignments
+        else:
+            app.cfg.pop("radio_assignments", None)
+
+
 def shared_screens(app, shot):
     """Read-only sample handovers. No scan, helper lease or node command is issued."""
     depth = len(app.stack)
@@ -490,7 +549,8 @@ def shared_screens(app, shot):
     adapters = app.hw.adapters
     current = {"policy": "shared", "visit_mode": "auto", "state": "pending", "phase": "preparing", "generation": 3,
                "participant_count": 2, "usb_participant_count": 2, "node_participant_count": 0,
-               "fixed_participant_count": 1, "uncovered_channels": 0, "independent_participant_count": 0}
+               "fixed_participant_count": 0, "uncovered_channels": 0, "independent_participant_count": 1,
+               "internal_scan_independent_count": 1, "internal_background_uncontrolled": True}
     try:
         app.cfg.update(wifi_channel_priority="auto", deep_scan=False, direct_scan=False, radio_tuning=False)
         app.hw.adapters = [dict(ADAPTERS[0]), dict(ADAPTERS[0], interface="wlan2", phy="phy2"),
@@ -501,7 +561,7 @@ def shared_screens(app, shot):
             shared = current["state"] == "active" and current["phase"] == "shared"
             pending = current["phase"] in ("preparing", "recovering", "restoring")
             return [dict(interface=adapter["interface"], bands=adapter["bands"], sweeps=12,
-                         active_bands=(["5", "6"] if index < 2 else ["2.4"]) if shared else adapter["bands"],
+                         active_bands=adapter["bands"],
                          active_policy="selected-bands" if shared and index < 2 else
                                        "shared-pending" if pending and index < 2 else "auto")
                     for index, adapter in enumerate(app.hw.adapters)]
@@ -854,6 +914,7 @@ def diy(root):
         shot("settings")
         radio_assignment_screens(app, shot)
         coordinated_screens(app, shot)
+        wifi_availability_screens(app, shot)
         performance_screens(app, shot)
         app.open("Logs")
         shot("logs")
@@ -1427,6 +1488,7 @@ def tour(app, root, shot):
     shot("hardware")
     radio_assignment_screens(app, shot)
     coordinated_screens(app, shot)
+    wifi_availability_screens(app, shot)
     press(app, "ESC", "S")
     shot("settings")
     performance_screens(app, shot)

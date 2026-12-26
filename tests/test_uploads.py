@@ -280,7 +280,8 @@ def test_wdgwars_takes_aircraft_as_signed_records_without_changing_the_saved_fil
     envelope = json.loads(request["body"])
     assert envelope["sig"] == hmac.new(KEYS["wdgwars_key"].encode(),
                                        (envelope["nonce"] + envelope["data"]).encode(), hashlib.sha256).hexdigest()
-    assert json.loads(base64.b64decode(envelope["data"])) == {"aircraft": adsb.wdgwars_records(adsb.load(path))}
+    assert json.loads(base64.b64decode(envelope["data"])) == {
+        "networks": [], "aircraft": adsb.wdgwars_records(adsb.load(path)), "meshcore_nodes": []}
     assert path.read_bytes() == before
     site.replies[("POST", "/api/upload")] = (200, {"ok": True, "aircraft_imported": 0, "aircraft_already_seen": 2})
     assert uploads.upload("wdgwars", path, KEYS, site.endpoints).state == uploads.DUPLICATE

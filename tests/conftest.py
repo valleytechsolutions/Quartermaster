@@ -17,6 +17,14 @@ _umask = os.umask
 
 
 @pytest.fixture(autouse=True)
+def no_real_wifi_regulatory_query(monkeypatch):
+    """Read-only country diagnostics also use injected data, never the host's radios."""
+    from quartermaster.system import wifi_regulatory
+    monkeypatch.setattr(wifi_regulatory, "snapshot", lambda phy: {
+        "state": "unknown", "country": "", "source": "none", "self_managed": False})
+
+
+@pytest.fixture(autouse=True)
 def no_host_clock_controls(monkeypatch):
     """App tests have no access to the host's network time service."""
     from quartermaster.system.clock_health import ClockStatus

@@ -295,7 +295,9 @@ def test_old_helper_reports_unavailable_without_preventing_owned_scan():
 
 
 def test_emptied_share_applies_power_guard_undo_without_another_scan():
-    test = Harness([INTERNAL, radio(1, FREQUENCIES[:3])], cfg={"radio_tuning": True})
+    # Exercise an emptied controlled assignment directly. Independent internal
+    # observations must no longer empty a USB share.
+    test = Harness([INTERNAL, radio(1, FREQUENCIES[:2])], cfg={"radio_tuning": True})
     test.subject.proxy_class = TunedProxy
     try:
         test.settle(internal=False)
@@ -303,7 +305,9 @@ def test_emptied_share_applies_power_guard_undo_without_another_scan():
         proxy = member.plan.proxy
         proxy.sweep()
         assert proxy.tuning_applied is True
-        test.settle(internal=True)
+        with test.subject.lock:
+            test.subject._set_current(member, ())
+            member.desired = ()
         assert member.current == ()
         calls = list(proxy.calls)
         executed = len(test.executed)

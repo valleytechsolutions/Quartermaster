@@ -343,7 +343,15 @@ def test_cached_results_use_saved_supported_bands_without_qualifying_unrequested
     test.settle()
     source = next(row for row in test.sources() if row.get("external"))
     member = test.subject.members[source["radio_id"]]
+    # Internal scans run independently and do not reserve the dual-band USB's
+    # 2.4 GHz work. The other USB owns the controlled 6 GHz share.
+    owned = {"all": {2412, 2437, 2462, 5180, 5200, 5220, 5240, 5260, 5500},
+             "5+6": {5180, 5200, 5220, 5240, 5260, 5500},
+             "dual": {2412, 5180, 5260}}[scope]
+    assert set(member.current) == owned
     before = member.receipt
+    priority_sweeps, priority_passes = member.schedule.priority_sweeps, member.schedule.priority_passes
+    last_full = member.schedule.last_full
     requests = []
     scanner = cache_scanner(test, source, requests)
     try:
@@ -351,20 +359,33 @@ def test_cached_results_use_saved_supported_bands_without_qualifying_unrequested
         observed = scanner.scan()
         request = requests[-1]
         assert request["shared_request_kind"] == ("priority" if mode == "popular" else "full")
-        assert set(request["scan_freqs"]) <= set(member.current)
-        assert not {2412, 5955}.intersection(request["scan_freqs"])
-        assert request["scan_bands"] == ["5"]  # Internal and other USB own the other bands.
+        requested = owned if mode == "auto" else {5180}
+        if mode == "popular":
+            # Settling can already complete the first revisit when a share
+            # stays unchanged. Its second revisit focuses learned 5 GHz work.
+            assert priority_passes in (0, 1)
+            if priority_passes == 0 and scope != "5+6":
+                requested = {2412, 5180}
+        assert set(request["scan_freqs"]) == requested
+        assert request["scan_bands"] == (["2.4", "5"] if 2412 in requested else ["5"])
         expected = {"5", "6"} if scope == "5+6" else {"2.4", "5"} if scope == "dual" else {"2.4", "5", "6"}
         assert set(request["scan_result_bands"]) == expected
         assert isinstance(request["scan_result_bands"], tuple)
         assert {item["band"] for item in observed} == expected
+        seen = {item["frequency"] for item in observed}
+        assert seen == {"all": {2412, 5180, 5955}, "5+6": {5180, 5955}, "dual": {2412, 5180}}[scope]
         assert all(item["ssid"] != "sample-4" and item["lag"] <= .07 for item in observed)
         if mode == "popular":
-            assert request["scan_freqs"] == [5180] and request["scan_bands"] == ["5"]
-            assert member.receipt == before and member.schedule.priority_sweeps == 1
+            assert member.receipt == before and member.schedule.priority_sweeps == priority_sweeps + 1
+            assert member.schedule.last_full == last_full
         else:
             assert member.receipt[2] == member.current and member.receipt[3] == test.now
-        assert not {2412, 5955}.intersection(member.receipt[2])
+        # Fresh cache results may include unrequested frequencies in allowed
+        # bands, but can never add unowned frequencies to the full receipt.
+        unowned = {2412, 5180, 5955} - owned
+        assert not unowned.intersection(request["scan_freqs"])
+        assert not unowned.intersection(member.receipt[2])
+        assert set(member.receipt[2]) == owned
     finally:
         scanner.close()
 
@@ -564,7 +585,7 @@ def test_popular_subset_visits_do_not_send_native_plan_changes():
 
 @pytest.mark.parametrize("mode", ("auto", "popular", "coordinated"))
 @pytest.mark.parametrize("ack_delay,persistent", ((4, False), (8, False), (8, True)))
-def test_delayed_native_ack_and_slow_usb_scans_requalify_after_internal_flaps(
+def test_delayed_native_ack_and_slow_usb_scans_requalify_after_usb_hotplug(
         mode, ack_delay, persistent, monkeypatch):
     system = Integration()
     try:
@@ -601,11 +622,16 @@ def test_delayed_native_ack_and_slow_usb_scans_requalify_after_internal_flaps(
         # A deterministic pacing model replaces the instant helper/ACK loop:
         # USB full sweeps take 8/12s, preferred subsets 3s, native status 2s,
         # native control acknowledgements 4s, optionally delayed 8s during the
-        # first 48s or continuously. Internal evidence briefly becomes
-        # unverified twice, despite a constant physical inventory.
+        # first 48s or continuously. A third USB joins and leaves to exercise
+        # genuine replacement work; internal evidence is no longer allowed to
+        # disturb healthy controlled shares merely by becoming unverified.
         for elapsed in range(501 if persistent else 181):
             system.clock.now = beginning + elapsed
             host.now = system.clock()
+            if elapsed == 12:
+                host.adapters.append(adapter(3))
+            elif elapsed == 32:
+                host.adapters = [row for row in host.adapters if row.get("interface") != "wlan3"]
             for link in tuple(system.manager.links.values()):
                 waiting = delayed.setdefault(link, [])
                 while link._outbox:
@@ -643,8 +669,7 @@ def test_delayed_native_ack_and_slow_usb_scans_requalify_after_internal_flaps(
             timeline.append((elapsed, subject.state, subject.phase, subject.generation,
                              len(subject.fixed), subject.recovery_attempts, system.manager.version, plan_commands))
         assert subject.generation > initial_generation
-        assert any(row[4] == 0 for row in timeline)
-        assert any(row[4] == 1 and row[0] > 32 for row in timeline)
+        assert all(row[4] == 0 for row in timeline)
         if ack_delay == 4:
             assert subject.recovery_attempts == 0, (subject.status, timeline[-25:])
         elif subject.recovery_attempts:
@@ -655,7 +680,7 @@ def test_delayed_native_ack_and_slow_usb_scans_requalify_after_internal_flaps(
         if persistent and subject.retired:
             assert subject.recovery_attempts == shared_scan.RECOVERY_LIMIT
             assert subject.recovery_state == "exhausted" and subject.reason_code == "node-expired"
-            assert fault_starts and all(phase == "settling" and age >= 10
+            assert fault_starts and all(phase in ("expanding", "settling") and age >= 10
                 for _, phase, _, _, age in fault_starts)
             assert subject.ordinary_restored and subject.phase == "ordinary"
             assert all(row[1:3] == ("failed", "ordinary") for row in timeline[-30:]), timeline[-35:]

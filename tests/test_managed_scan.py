@@ -495,7 +495,8 @@ def test_systemexit_during_scan_still_drains_and_restores_in_server_finally():
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX worker SIGTERM")
 @pytest.mark.parametrize("background_thread", [False, True])
-def test_actual_worker_sigterm_drains_inflight_fake_helper_and_restores(background_thread):
+@pytest.mark.parametrize("signal_target", ["process", "reader"])
+def test_actual_worker_sigterm_drains_inflight_fake_helper_and_restores(background_thread, signal_target):
     parent, child = socket.socketpair()
     trace, writer = socket.socketpair()
     reader = trace.makefile("rb")
@@ -522,7 +523,7 @@ def test_actual_worker_sigterm_drains_inflight_fake_helper_and_restores(backgrou
             assert running.wait(3) and background.is_alive()
         fixture = Path(__file__).parent / "fixtures" / "managed_scan_worker.py"
         process = subprocess.Popen([sys.executable, "-I", "-B", str(fixture),
-                                    str(child.fileno()), str(writer.fileno())],
+                                    str(child.fileno()), str(writer.fileno()), signal_target],
                                    pass_fds=(child.fileno(), writer.fileno()), stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
                                    start_new_session=True)
@@ -534,7 +535,10 @@ def test_actual_worker_sigterm_drains_inflight_fake_helper_and_restores(backgrou
         ms._send(parent, {"cmd": "scan", "freqs": [5180]})
         assert receive(3) == {"state": "scan-entered", "scan_sent": True}
         deadline = time.monotonic() + 3
-        os.kill(process.pid, signal.SIGTERM)
+        if signal_target == "reader":
+            trace.sendall(b"T")  # The fixture sends TERM to its real helper reader.
+        else:
+            os.kill(process.pid, signal.SIGTERM)
         assert [receive(min(1, max(0, deadline - time.monotonic()))) for _ in range(3)] == [
             "exclusive_release", "managed:True", "helper-close"]
         assert receive(min(1, max(0, deadline - time.monotonic()))) == {"managed": True, "journal": []}
