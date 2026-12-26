@@ -54,7 +54,8 @@ replay and the 4,096-record live bound.
 An address can return after its old live record was evicted. Final summary counts must describe each
 visit rather than credit the newest record with every pending row for that address. Each extrema
 journal row therefore has a buffered private sidecar entry containing its original byte offset and
-visit ordinal. The journal and public CSV columns remain unchanged.
+visit ordinal. Length, offset ordering and a checksum detect damaged ownership metadata. The journal
+and public CSV columns remain unchanged.
 
 Compaction selects the same observation offsets as before. Only selected offsets contribute to a
 transactional on-disk visit-count index, using a 1 MiB SQLite page cache and bounded update batches.
@@ -63,10 +64,13 @@ the same part is idempotent. The final summary streams its existing visit rows a
 from the index. Its public columns do not expose the private ordinals.
 
 Checkpoint summaries retain their provisional interpretation. Private parked rows use a versioned
-filename so older code cannot mistake their extra identity field for public summary data. Metadata
-errors do not prevent the ordinary CSV from finishing; they retain the journal and explicitly refuse
-to label the final summary complete. Successful final saving or an explicit discard removes owned
+filename so older code cannot mistake their extra identity field for public summary data. Accounting
+errors during compaction do not prevent the ordinary CSV from finishing; they retain the journal and
+explicitly refuse to label the final summary complete. A later summary-read error also refuses a
+complete summary, but may happen after journals have already been committed and removed.
+Successful final saving or an explicit discard removes owned
 temporary accounting files. Crash recovery continues to recover the unchanged recording journals.
+Stopping releases database handles and caches even when an error requires keeping those files.
 
 ## Reproduce and interpret measurements
 

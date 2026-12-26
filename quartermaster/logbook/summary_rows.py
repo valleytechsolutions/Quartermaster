@@ -253,4 +253,3 @@ def recover(folder):
         for suffix in ("", "-journal"):
             for path in folder.glob(".quartermaster_*.wigle.csv.part.summary-rows.sqlite" + suffix):
                 path.unlink()
-
