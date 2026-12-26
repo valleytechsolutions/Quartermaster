@@ -105,9 +105,9 @@ band after work is divided.
 | Configuration | Expected division of work |
 | --- | --- |
 | Stock CardputerZero only | Its built-in Wi-Fi keeps ordinary scans. There is no extra receiver to accelerate or divide that work. |
-| Stock CardputerZero and Scout, no USB Wi-Fi | Fresh built-in 2.4 GHz completions can leave Scout the permitted 5 GHz work. Without that fresh evidence, Scout remains eligible for 2.4 GHz too if its saved selection permits it. |
+| Stock CardputerZero and Scout, no USB Wi-Fi | Scout can cover its permitted 2.4 and 5 GHz work. If its verified scope covers all internal channels, confirmed Scout receipts can pause internal application scans. Otherwise internal fallback retains its whole permitted scope. |
 | Stock and one dual-band USB adapter | The USB adapter can take the remaining permitted 2.4 and 5 GHz work. Neither radio acquires 6 GHz capability through software. |
-| Stock and one tri-band USB adapter | The USB adapter can cover permitted 5 and 6 GHz frequencies while fresh built-in coverage accounts for 2.4 GHz. If the built-in evidence expires, its frequencies need replacement work. |
+| Stock and one tri-band USB adapter | The USB adapter can cover permitted 2.4, 5 and 6 GHz frequencies. If it covers the internal scope, fresh full-sweep receipts pause internal application scans; missing coverage restores them. |
 | Stock, one USB adapter and Scout | The USB adapter and Scout split only frequencies each can perform. Only a capable USB adapter can take 6 GHz. |
 | Stock, mixed dual-band and tri-band USB adapters | Both USB adapters participate. Frequencies available only to the tri-band adapter stay with it; overlapping capabilities can be divided. |
 | Stock, two tri-band USB adapters and Scout | Both USB adapters and Scout share the permitted target. Two radios can have the same band labels while receiving different channels. |
@@ -115,8 +115,11 @@ band after work is divided.
 
 The built-in radio's ordinary scan is indivisible. Quartermaster cannot assign it just channels 1, 6 and
 11 while leaving its other channels exclusively to Scout without changing that ordinary scan path.
-Instead, a fresh matching completion can account for its whole permitted request. An additional
-independent internal radio may overlap that work and is reported as independent.
+Instead, controlled radios can take its complete scope and, once confirmed, pause Quartermaster's
+internal scan requests. If that complete replacement is unavailable, a fresh matching internal completion
+accounts for its whole permitted request. This keeps the internet connection unchanged. NetworkManager
+background activity can still overlap and is reported as uncontrolled; additional independent internal
+radios are not silently claimed as coordinated. See [internal scan fallback](internal-scan-fallback.md).
 
 If Scout is set to 2.4 + 5 GHz with Bluetooth enabled, the Wi-Fi allocator can assign either permitted
 Wi-Fi band. It preserves the separate Bluetooth setting, including when Scout receives no Wi-Fi channels.
@@ -165,8 +168,8 @@ estimating that the node is faster. Other frequencies are still allocated; this 
 The rule applies separately to each frequency. A USB adapter restricted to 6 GHz cannot take a learned
 5 GHz frequency away from Scout. If no eligible USB adapter supports a popular frequency, Scout or another
 capable local node can receive it. Stock-plus-Scout users therefore do not lose those channels. Fresh
-indivisible built-in coverage takes precedence, so a covered 2.4 GHz frequency is not deliberately
-duplicated on USB just because it appears in the profile.
+indivisible built-in fallback coverage takes precedence when controlled radios cannot replace its whole
+scope, so those frequencies are not deliberately duplicated on USB just because they appear in the profile.
 
 There is no hard-coded list claiming that particular 5 GHz channels are always popular. The existing
 profile chooses up to three frequencies per band from recent completed recordings, with its existing
