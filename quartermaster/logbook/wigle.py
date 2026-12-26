@@ -164,6 +164,13 @@ def _named(line, ssid, auth):
     return out.getvalue()
 
 
+def _shared_text(value, pool):
+    """Reuse common journal metadata within a bounded, part-local pool."""
+    if len(value) > 256:
+        return value
+    return pool.setdefault(value, value) if len(pool) < 128 else pool.get(value, value)
+
+
 def compact(journal, path, names=None, *, selected=None):
     """Write the strongest and the weakest row of each device in a journal to a log, in the order they were seen.
 
@@ -176,7 +183,7 @@ def compact(journal, path, names=None, *, selected=None):
     An optional selected callback receives each original byte offset written;
     its caller must roll back side effects if compaction subsequently fails.
     """
-    found, header, offset, same = {}, [], 0, {}
+    found, header, offset, same, text = {}, [], 0, {}, {}
     unparsed = False
     with open(journal, "rb") as source:
         for seq, raw in enumerate(source):
@@ -189,12 +196,16 @@ def compact(journal, path, names=None, *, selected=None):
             if row is None:
                 unparsed = True
                 continue
-            entry = found.get((row[13], row[0]))
+            key = (same.setdefault(row[13], row[13]), row[0])
+            entry = found.get(key)
             if entry is None:
-                entry = found[(row[13], row[0])] = [Ends(), "", ""]
+                entry = found[key] = [Ends(), "", ""]
             entry[0].add((int(row[6]), seq, at, same.setdefault(row[3], row[3]), None,
                           same.setdefault(row[10], row[10])))
-            entry[1], entry[2] = row[1] or entry[1], row[2] or entry[2]
+            if row[1] and row[1] != entry[1]:
+                entry[1] = _shared_text(row[1], text)
+            if row[2] and row[2] != entry[2]:
+                entry[2] = _shared_text(row[2], text)
     if len(header) < 2 or not header[0].startswith("WigleWifi-1.6,") or \
             header[1] != ",".join(COLUMNS) + "\n" or unparsed and not found:
         raise OSError(errno.EINVAL, "Recording journal is invalid; original kept")

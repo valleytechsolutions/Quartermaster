@@ -13,6 +13,8 @@ WIFI, BLE, BT = "WIFI", "BLE", "BT"
 FLOOR_RSSI = -92
 EDGE_ACCURACY = 25.0
 _UNKNOWN = float("inf")
+RECENT_CACHE_QUERIES = 8
+RECENT_CACHE_ROWS = 64
 
 
 def distance_m(a, b):
@@ -127,6 +129,7 @@ class Tracker:
         self.rssi_step = rssi_step
         self.accuracy = accuracy or (lambda fix: None)
         self.devices = {}                  # kept in order of last sighting, oldest first
+        self._recent_cache = {}            # display queries, invalidated by every sighting or removal
         self.made = 0
         self.lock = threading.Lock()
         self.counts = {WIFI: 0, BLE: 0, BT: 0}
@@ -144,6 +147,7 @@ class Tracker:
         With time_span, retain the earliest/latest timestamps when local reports arrive out of order."""
         key = (kind, mac)
         with self.lock:
+            self._recent_cache.clear()
             device = self.devices.pop(key, None)
             new = device is None
             if new:
@@ -322,7 +326,12 @@ class Tracker:
         found = []
         if limit <= 0:
             return found
+        kinds = None if kinds is None else frozenset(kinds)
+        key = (limit, kinds) if limit <= RECENT_CACHE_ROWS else None
         with self.lock:
+            cached = self._recent_cache.get(key) if key is not None else None
+            if cached is not None:
+                return list(cached)
             there = len(self.devices) if kinds is None else sum(self._held.get(kind, 0) for kind in set(kinds))
             for device in reversed(self.devices.values()) if there else ():
                 if len(found) >= limit and device.last_seen != found[-1].last_seen:
@@ -331,8 +340,13 @@ class Tracker:
                     found.append(device)
                     if len(found) >= there:
                         break
-        found.sort(key=lambda d: (-d.last_seen, d.order))
-        return found[:limit]
+            found.sort(key=lambda d: (-d.last_seen, d.order))
+            found = found[:limit]
+            if key is not None:
+                if len(self._recent_cache) >= RECENT_CACHE_QUERIES:
+                    self._recent_cache.pop(next(iter(self._recent_cache)))
+                self._recent_cache[key] = tuple(found)
+        return found
 
     def found(self):
         """Every device, in the order it was first heard."""
@@ -356,6 +370,8 @@ class Tracker:
                 if device.best is None or device.ignored or self._done(device):
                     gone.append(key)
             keys, gone = gone, [self.devices.pop(key) for key in gone]
+            if gone:
+                self._recent_cache.clear()
             for device in gone:
                 self._held[device.kind] -= 1
                 if device.part_index is not None:

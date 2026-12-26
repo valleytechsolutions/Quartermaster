@@ -179,7 +179,7 @@ def test_recent_devices_of_a_rare_or_missing_kind_are_found_without_walking_ever
             assert tracker.recent(limit, kinds) == walked_all(limit, kinds), (limit, kinds)
     tracker.devices.looked = 0
     assert [d.mac for d in tracker.recent(50, (BLE, BT))] == ["AA:BB:CC:00:0B:AE", "AA:BB:CC:00:05:DC"]
-    assert tracker.devices.looked == 1500
+    assert tracker.devices.looked == 0  # The preceding identical display query is still current.
     tracker.devices.looked = 0
     assert tracker.recent(50, (BT,)) == [] and tracker.devices.looked == 0
     tracker.observe(BT, "AA:BB:CC:00:00:06", -60, NOW + 900, FIX)
