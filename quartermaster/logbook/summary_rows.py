@@ -14,6 +14,7 @@ from pathlib import Path
 import sqlite3
 import struct
 import threading
+import zlib
 
 PAIR = struct.Struct("<QQ")
 BLOCK_ROWS = 4096
@@ -34,6 +35,7 @@ class RowOwners:
         self._journal = None
         self._files = set()
         self._records = {}
+        self._checksums = {}
         self._db = None
         self._owns_db = False
         self._lock = threading.RLock()
@@ -61,11 +63,14 @@ class RowOwners:
                 self._stream = os.fdopen(fd, "wb", buffering=64 * 1024)
                 self._journal = journal
                 self._records[journal] = 0
+                self._checksums[journal] = 0
                 if self.path is None:
                     self.path = journal.with_name(journal.name + ".summary-rows.sqlite")
-            if self._stream.write(PAIR.pack(offset, visit)) != PAIR.size:
+            record = PAIR.pack(offset, visit)
+            if self._stream.write(record) != PAIR.size:
                 raise OSError(errno.EIO, "incomplete ownership write")
             self._records[journal] += 1
+            self._checksums[journal] = zlib.crc32(record, self._checksums[journal])
         except (OSError, ValueError, OverflowError, struct.error) as exc:
             self._failed(exc)
 
@@ -95,7 +100,7 @@ class RowOwners:
         return self._db
 
     @staticmethod
-    def _read(journal, records):
+    def _read(journal, records, checksum):
         offsets, visits = array("Q"), array("Q")
         path = owners_path(journal)
         # A truncated journal can legitimately leave unused ownership records.
@@ -103,8 +108,10 @@ class RowOwners:
         # than trusting a damaged file's size or the journal's salvaged length.
         if path.stat().st_size != records * PAIR.size:
             raise OSError(errno.EINVAL, "ownership sidecar length is invalid")
+        actual = 0
         with path.open("rb") as stream:
             while data := stream.read(PAIR.size * BLOCK_ROWS):
+                actual = zlib.crc32(data, actual)
                 if len(data) % PAIR.size:
                     raise OSError(errno.EINVAL, "ownership sidecar is truncated")
                 for offset, visit in PAIR.iter_unpack(data):
@@ -112,6 +119,8 @@ class RowOwners:
                         raise OSError(errno.EINVAL, "ownership offsets are out of order")
                     offsets.append(offset)
                     visits.append(visit)
+        if actual != checksum:
+            raise OSError(errno.EINVAL, "ownership sidecar was changed")
         return offsets, visits
 
     def compact(self, journal, compact):
@@ -127,7 +136,7 @@ class RowOwners:
             if self.error is not None:
                 return compact(None, lambda: False)
             try:
-                offsets, visits = self._read(journal, self._records[Path(journal)])
+                offsets, visits = self._read(journal, self._records[Path(journal)], self._checksums[Path(journal)])
                 db = self._connect()
                 done = db.execute("SELECT 1 FROM parts WHERE name = ?", (Path(journal).name,)).fetchone()
                 db.execute("BEGIN")
@@ -180,7 +189,11 @@ class RowOwners:
             except BaseException as exc:
                 rollback()
                 output = Path(journal).with_name(Path(journal).name[1:-len(".part")])
-                if output.exists():
+                try:
+                    published = output.exists()
+                except OSError:
+                    published = True  # An unavailable status check cannot establish a safe zero count.
+                if published:
                     # Replacement happened but the durability/commit boundary
                     # failed. Zero counts would falsely describe a visible CSV.
                     self._failed(exc)
@@ -203,9 +216,7 @@ class RowOwners:
         """Remove only files created by this drive, after a final summary or explicit discard."""
         self.close()
         with self._lock:
-            if self._db is not None:
-                self._db.close()
-                self._db = None
+            self.close_db()
             paths = set(self._files)
             if self.path is not None and self._owns_db:
                 paths.update((self.path, Path(str(self.path) + "-journal")))
@@ -213,6 +224,18 @@ class RowOwners:
                 path.unlink(missing_ok=True)
             self._files.clear()
             self._records.clear()
+            self._checksums.clear()
+
+    def close_db(self):
+        """Release the cache after all finishers stop, retaining evidence of an incomplete final save."""
+        with self._lock:
+            db, self._db = self._db, None
+            if db is not None:
+                try:
+                    db.close()
+                except sqlite3.Error as exc:
+                    self._failed(exc)
+                    raise self.error from exc
 
 
 def recover(folder):

@@ -62,7 +62,7 @@ def test_same_address_reappearing_within_one_part_keeps_selected_row_owners(tmp_
     assert sum(int(row["LogRows"]) for row in summary) == len(rows_of(drive.log_path)) == 41
 
 
-@pytest.mark.parametrize("damage", ["missing", "truncated", "oversized", "wrong_offset"])
+@pytest.mark.parametrize("damage", ["missing", "truncated", "oversized", "wrong_offset", "wrong_owner"])
 def test_bad_ownership_never_invents_final_counts_or_prevents_csv_saving(tmp_path, damage):
     drive, _ = closest_and_furthest(tmp_path)
     drive._wifi_sink(networks(3), ADAPTERS[0])
@@ -78,7 +78,8 @@ def test_bad_ownership_never_invents_final_counts_or_prevents_csv_saving(tmp_pat
             out.write(summary_rows.PAIR.pack(99999, 123))
     else:
         data = bytearray(path.read_bytes())
-        data[:8] = (1).to_bytes(8, "little")
+        start = 8 if damage == "wrong_owner" else 0
+        data[start:start + 8] = (1).to_bytes(8, "little")
         path.write_bytes(data)
     drive.stop()
     assert len(rows_of(drive.log_path)) == drive.rows == 3
@@ -172,6 +173,7 @@ def test_sqlite_failure_keeps_recording_but_refuses_exact_summary(tmp_path, monk
     assert len(rows_of(drive.log_path)) == drive.rows == 3
     assert "summary" in drive.failed and "incomplete" in drive.failed
     assert journal.exists() and not engine._summary_path(drive.log_path).exists()
+    assert history._db is None and history.path.exists()
 
 
 def test_directory_sync_failure_after_csv_replacement_refuses_exact_summary(tmp_path, monkeypatch):

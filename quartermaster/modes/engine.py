@@ -1284,6 +1284,11 @@ class Wardrive:
                     self.state = "stopped"
             self._release_radios()
             self._summary_rows.close()
+            if self._finisher is None:
+                try:
+                    self._summary_rows.close_db()
+                except OSError as exc:
+                    self._write_failed(exc, "summary")
             if self._own_wifi_names:
                 self.wifi_names.close(timeout=0.0)
             _writing.discard(os.path.realpath(str(self.logs)))
