@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Release full device records when long-drive upkeep sets them aside, while retaining the compact metadata needed for the open journal. Repair a torn summary tail in bounded blocks instead of rereading the whole accumulated file on every append. Saved observations and the existing retention limits are preserved.
+- In Popular scanning, keep the first learned-channel revisit across the assigned bands and focus the second existing revisit on learned 5 GHz channels when available. Do not add passes, extend the full-sweep scheduling threshold or change the driver's dwell time. Auto still requests full assigned sweeps.
+- Add bounded optional learned-channel dwell to the All USB monitor plan. Popular can request up to 250 ms on learned channels, with at most 600 ms of extra time per radio and a 12-second estimated plan budget. Full-channel membership and overflow fairness remain intact. Auto, Debug and older Balanced/Flock plans keep their existing timing. Monitor remains independently selectable, and its scans are reported as independent of managed/node channel sharing.
+- These are local development changes. Synthetic workloads and automated tests do not establish the cause of a reported device freeze, higher RF yield, or multi-hour hardware reliability.
+
 ## 1.5.12
 
 - **Coordinated channel assignments.** Auto, Popular + full sweeps and Full + popular (2 USB) now divide permitted Wi-Fi frequencies between eligible USB radios and verified supported nodes. Assignments respect hardware capabilities, regulatory limits and each radio's selected bands. Stock hardware retains ordinary scanning. Internal Wi-Fi keeps its internet role; GPS and Bluetooth retain their existing connections and settings. Monitor and Direct scans remain separate paths, and Monitor stays Off by default.

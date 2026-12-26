@@ -93,6 +93,10 @@ then request a smaller learned subset of that same share. Regular full assigned 
 to the remaining channels. A failed, aborted or expired scan is not counted as a completed sweep.
 
 At most two successful priority sweeps follow a successful full sweep before another full sweep is due.
+A first priority sweep revisits learned channels across the assigned bands. When the share includes
+learned 5 GHz channels, the second priority sweep focuses on those channels; otherwise it repeats the
+ordinary learned subset. This does not add a scan pass or widen the assignment. The following full sweep
+still covers every assigned channel, including 2.4 GHz and 6 GHz where enabled.
 A full sweep is also due after 15 seconds since the last completed full sweep. This is a scheduling
 threshold, not a promise that a driver finishes every 15 seconds; in-flight scans, recovery and configured
 pauses can delay the next request. A changed assignment starts with a fresh full sweep.
@@ -105,6 +109,20 @@ History that is missing, stale, unusable within the assignment or no smaller tha
 that participant on full assigned sweeps. Channel priority does not shorten firmware dwell times, extend
 regulatory permissions or change Wi-Fi bands kept, signal filters, hidden-network preferences or GPS
 qualification. Scan scheduling thresholds are not promises about driver completion times.
+
+## Optional monitor dwell
+
+When Monitor is enabled with **All USB**, Popular can also give learned channels a bounded amount of
+extra listening time. The existing full-band monitor plan keeps its channel membership and fair overflow.
+Its normal 150 ms visits can grow to 250 ms, with no more than 600 ms of added time per radio in a plan
+and only within the 12-second estimated plan budget. Full + popular applies this to one listener when
+at least two are available. Without usable completed-recording history, baseline timing remains.
+
+This is separate from managed scan requests and native node plans. Monitor and Direct scans still use
+independent owners; this option does not make them globally exclusive with nodes or NetworkManager.
+Driver switching and fallback can take longer than the requested timings. Longer dwell may help hear
+intermittent frames on a popular channel, but it can delay visits elsewhere. See the
+[monitor dwell design](../design/monitor-popular-dwell.md) for the limits and hardware checks.
 
 ## Where the popular list comes from
 
