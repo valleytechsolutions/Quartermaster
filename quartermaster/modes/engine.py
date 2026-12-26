@@ -662,6 +662,8 @@ class Wardrive:
         ordinary, selected = selected_scan.split(chosen)
         try:
             deep = self.deep = self.deep_class(self.cfg)
+            if hasattr(deep, "configure_channel_history") and self.cfg.get("wifi_channel_priority") in ("popular", "coordinated"):
+                deep.configure_channel_history(self.logs, active=self.owns_log)
             if hasattr(deep, "delegate_tuning"):
                 deep.delegate_tuning(getattr(self, "_popular_channels", None))
             if not deep.open():

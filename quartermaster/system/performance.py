@@ -222,6 +222,15 @@ def _report(found):
                 raise ValueError("Invalid monitor debug flag")
             item["debug"] = monitor["debug"]
         _numbers(monitor, item, ("queue_dropped",), nullable=("cpu", "parse_us", "switch_gap_ms", "coverage_age"))
+        if "dwell_policy" in monitor:
+            if monitor["dwell_policy"] not in ("unchanged", "independent-popular"):
+                raise ValueError("Invalid monitor dwell policy")
+            item["dwell_policy"] = monitor["dwell_policy"]
+        for key, maximum in (("dwell_weighted_channels", 384), ("dwell_cycle_budget_ms", 12000)):
+            if key in monitor:
+                if type(monitor[key]) is not int or not 0 <= monitor[key] <= maximum:
+                    raise ValueError("Invalid monitor dwell measurement")
+                item[key] = monitor[key]
         if "coverage" in monitor:
             coverage = monitor["coverage"]
             if not isinstance(coverage, list) or len(coverage) > MAX_RADIOS:
@@ -271,6 +280,11 @@ def monitor_snapshot(status):
     monitor = {key: stats.get(key) for key in ("cpu", "parse_us", "switch_gap_ms")}
     monitor.update(coverage=status.get("coverage", []), coverage_age=status.get("coverage_age"),
                    queue_dropped=status.get("queue_dropped", 0))
+    if status.get("dwell_policy") in ("unchanged", "independent-popular"):
+        monitor["dwell_policy"] = status["dwell_policy"]
+    for key, maximum in (("dwell_weighted_channels", 384), ("dwell_cycle_budget_ms", 12000)):
+        if type(status.get(key)) is int and 0 <= status[key] <= maximum:
+            monitor[key] = status[key]
     if status.get("debug") is True:
         listeners = status.get("listeners") or []
         if not isinstance(listeners, list) or not isinstance(monitor["coverage"], list) or \
