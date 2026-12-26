@@ -19,6 +19,7 @@ import re
 import shutil
 import threading
 import time
+import weakref
 import zlib
 
 from quartermaster.alerts import recon, tones
@@ -316,6 +317,40 @@ class SsidConflicts:
                     found.append((ssid, bssid if open_ else other, other if open_ else bssid))
                     break
         return found
+
+
+class _Device(dict):
+    """Handoff relationships must not keep an evicted device's evidence alive."""
+
+    __slots__ = ("__weakref__",)
+
+
+def _handed(device):
+    reference = device.get("handed")
+    return reference() if reference is not None else None
+
+
+def _handoff_children(references):
+    if isinstance(references, weakref.ReferenceType):
+        child = references()
+        return [child] if child is not None else []
+    return list(references.values()) if references is not None else []
+
+
+def _link_handoff(parent, child):
+    # Both directions identify exact live instances without retaining an old
+    # address's evidence. Most handoffs form a chain, so one weakref suffices.
+    child["handed"] = weakref.ref(parent)
+    followers = parent.get("handed_to")
+    if followers is None or isinstance(followers, weakref.ReferenceType) and followers() is None:
+        parent["handed_to"] = weakref.ref(child)
+        return
+    if isinstance(followers, weakref.ReferenceType):
+        previous = followers()
+        followers = parent["handed_to"] = weakref.WeakValueDictionary()
+        if previous is not None:
+            followers[id(previous)] = previous
+    followers[id(child)] = child
 
 
 class DriveWatch:
@@ -841,18 +876,21 @@ class DriveWatch:
             if fresh:
                 while len(self.devices) >= MAX_DEVICES:
                     self.devices.popitem(last=False)
-                device = self.devices[key] = {"first": now, "last": now, "run": now, "hits": 0, "notified": False,
+                device = self.devices[key] = _Device({"first": now, "last": now, "run": now, "hits": 0, "notified": False,
                                               "category": category, "confidence": confidence, "result": result,
                                               "logged_at": None, "best_rssi": rssi, "repeats": 0, "alert": None,
-                                              "sig": _signature(item, name) if transport == "ble" else None}
+                                              "sig": _signature(item, name) if transport == "ble" else None})
                 self._join_twin(key, device, now)
-                if device.get("handed") is not None:
+                if _handed(device) is not None:
                     device["replay"] = (transport, address_type, address, name, rssi, result, item, source, key)
             else:
                 self.devices.move_to_end(key)
-                handed = device.get("handed")
+                handed = _handed(device)
                 if handed is not None and handed["last"] > device["first"]:
                     device.update(notified=False, alert=None, skip=False, handed=None, replay=None)
+                elif handed is None:
+                    device.pop("handed", None)
+                    device.pop("replay", None)
                 handed_to = device.pop("handed_to", None) if not replay else None
                 away = self._age(transport, device["last"], now)
                 back = away >= PASS_SECONDS
@@ -913,8 +951,8 @@ class DriveWatch:
                     device["alert"] = self._raise(category, record, rssi)
             finally:
                 self._write(record)
-        for twin in handed_to or ():
-            if twin.get("handed") is device and twin.get("replay"):
+        for twin in _handoff_children(handed_to):
+            if _handed(twin) is device and twin.get("replay"):
                 again = twin.pop("replay")
                 self._consider(*again[:7], source=again[7], key=again[8], replay=True)
 
@@ -976,8 +1014,7 @@ class DriveWatch:
                 if transport == "ble" and address_type == 1 and kind == "ble" and kind_type == 1 and \
                         now - candidate["last"] <= HANDOFF_SECONDS and _same_device(device["sig"], candidate["sig"]):
                     shown, other = candidate["alert"], candidate
-                    device["handed"] = candidate
-                    candidate.setdefault("handed_to", []).append(device)
+                    _link_handoff(candidate, device)
                     break
                 if {transport, kind} == {"wifi", "ble"} and abs(now - candidate["first"]) <= TWIN_SECONDS and \
                         _near(address, kind_address):
