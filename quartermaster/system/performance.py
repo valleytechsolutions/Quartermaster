@@ -10,6 +10,7 @@ import threading
 import time
 
 from quartermaster import __version__
+from quartermaster.system.process_health import ProcessHealth
 from quartermaster.system.scan_status import SCAN_OUTCOMES, checked_failure
 
 MAX_RADIOS = 16
@@ -181,6 +182,13 @@ def _report(found):
         priority = channel_priority_snapshot(found["channel_priority"])
         if priority is not None:
             clean["channel_priority"] = priority
+    if "process" in found:
+        if not isinstance(found["process"], dict):
+            raise ValueError("Invalid process measurements")
+        clean["process"] = {}
+        _numbers(found["process"], clean["process"],
+                 ("samples", "rss_bytes", "peak_rss_bytes", "swap_bytes", "peak_sampled_swap_bytes", "major_faults"),
+                 ("cpu_seconds",))
     if "radios" in found:
         radios = found["radios"]
         if not isinstance(radios, list) or len(radios) > MAX_RADIOS + 1:
@@ -344,8 +352,9 @@ def read(log):
 
 
 class DrivePerformance:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, *, health=None):
         self.clock = clock
+        self.health = health if health is not None else ProcessHealth()
         self.lock = threading.Lock()
         self.radios = {}
         self.started = self.ended = None
@@ -369,6 +378,8 @@ class DrivePerformance:
         return self.radios[key]
 
     def batch(self, adapter, counts, seconds):
+        # Proc reads are rate-limited and never hold the scan/GPS counters lock.
+        self.health.snapshot()
         with self.lock:
             if self.ended is not None:
                 return
@@ -422,6 +433,7 @@ class DrivePerformance:
             self.sync_max = max(self.sync_max, seconds)
 
     def finish(self):
+        self.health.snapshot(finish=True)
         with self.lock:
             if self.ended is None:
                 self.ended = self.clock()
@@ -429,6 +441,7 @@ class DrivePerformance:
                 self.gps_at = self.ended
 
     def snapshot(self):
+        health = self.health.snapshot()
         with self.lock:
             now = self.clock() if self.ended is None else self.ended
             extra = max(0.0, now - self.gps_at) if self.gps_at is not None and not self.gps_ok else 0.0
@@ -436,9 +449,12 @@ class DrivePerformance:
             for radio in radios:
                 if "scan_outcomes" in radio:
                     radio["scan_outcomes"] = dict(radio["scan_outcomes"])
-            return {"schema": 1, "version": __version__, "complete": self.ended is not None,
+            found = {"schema": 1, "version": __version__, "complete": self.ended is not None,
                     "seconds": max(0.0, now - self.started) if self.started is not None else 0.0,
                     "gps_missing_seconds": self.gps_missing + extra,
                     "gps_longest_gap_seconds": max(self.gps_longest, self.gps_gap + extra),
                     "gps_losses": self.gps_losses, "radios": radios, "syncs": self.syncs,
                     "sync_seconds": self.sync_seconds, "sync_max_seconds": self.sync_max}
+            if health:
+                found["process"] = health
+            return found

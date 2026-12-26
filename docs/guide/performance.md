@@ -44,6 +44,19 @@ The `.performance.json` file beside each finished Wi-Fi log describes the **whol
 parts. Do not add the reports of those parts together. The normal CSV and aircraft/mesh files remain unchanged.
 Older drives and a drive interrupted before a clean stop may have no performance report.
 
+On Linux, the JSON also includes a small `process` section for long-drive diagnosis. It records resident memory,
+the process-lifetime resident-memory high-water mark, latest and highest sampled swap use, and CPU seconds and
+major page faults since the first successful sample. A major page fault means the process needed a page
+that was not resident; it is not by itself proof of swap trouble. These measurements cover the application
+process, not separate radio helpers or the whole system.
+
+Measurements are sampled at most once every five seconds when observations or status requests arrive, plus a
+final sample at stop. They retain one bounded snapshot and add no periodic disk writes. The swap peak is a
+sampled peak, not continuous monitoring. A failed read retains the latest successful sample; if no sample is
+available, the measurements are omitted. Older reports remain
+readable. These counters help distinguish memory pressure from radio wait and storage latency; they do not
+establish the cause of a freeze or guarantee long-drive stability.
+
 | Measurement | Meaning |
 | --- | --- |
 | Heard | Wi-Fi observations delivered by this source, including repeats and observations awaiting a fix. |

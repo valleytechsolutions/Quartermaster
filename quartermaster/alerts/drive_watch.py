@@ -383,6 +383,7 @@ class DriveWatch:
         self._log_batches = threading.local()
         self._synced = 0.0
         self._lock = threading.Lock()
+        self._log_lock = threading.Lock()
         self._ready = threading.Event()
         self._stop = threading.Event()
         self._discarded = threading.Event()
@@ -475,11 +476,11 @@ class DriveWatch:
                 self._close_recording()
 
     def _close_recording(self):
-        with self._lock:
+        with self._log_lock:
             self._close_log()
 
     def _close_log(self):
-        """Close the log while holding _lock."""
+        """Close the log while holding _log_lock, without blocking display state."""
         if self._log is not None:
             try:
                 self._log.close()
@@ -494,7 +495,7 @@ class DriveWatch:
         retains its bounded worker join and does not use this path.
         """
         self._discarded.set()
-        with self._lock:
+        with self._log_lock:
             self._close_log()
             try:
                 if self.log_path is not None and self.log_start:
@@ -1206,7 +1207,10 @@ class DriveWatch:
                 faults.note("Writing drive alerts")
 
     def _write_record(self, record):
-        with self._lock:
+        # Slow storage must not hold the lock used by banners and live counters.
+        # Close and explicit discard share this lock, so accepted writes retain
+        # their existing ordering and discard cannot race a delayed append.
+        with self._log_lock:
             if self._discarded.is_set():
                 return
             try:
