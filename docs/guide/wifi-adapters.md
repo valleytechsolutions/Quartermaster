@@ -13,8 +13,8 @@
 
 | Chip | Example adapters | Works? |
 | --- | --- | --- |
-| MediaTek MT7921AU | ALFA AWUS036AXM / AXML, Netgear A8000, COMFAST CF-952AX, HackerGadgets AC1200 USB-C | Yes, 2.4, 5 and 6 GHz |
-| MediaTek MT7925U | Netgear A9000 | Yes, 2.4, 5 and 6 GHz |
+| MediaTek MT7921AU | ALFA AWUS036AXM / AXML, Netgear A8000, COMFAST CF-952AX, HackerGadgets AC1200 USB-C | 2.4, 5 and 6 GHz capable; enabled bands depend on the OS driver, firmware and regulatory rules |
+| MediaTek MT7925U | Netgear A9000 | 2.4, 5 and 6 GHz capable; enabled bands depend on the OS driver, firmware and regulatory rules |
 | MediaTek MT7612U, MT7610U, MT7601U | ALFA AWUS036ACM, Netgear A6210, ALFA AWUS036ACHM | Yes, after installing firmware-misc-nonfree |
 | Realtek RTL8812AU, RTL8811AU / 8821AU | ALFA AWUS036ACH, TP-Link Archer T2U, Netgear A6100 | Yes |
 | Realtek RTL8814AU | ALFA AWUS1900, Netgear A7000 | Yes, with enough power |
