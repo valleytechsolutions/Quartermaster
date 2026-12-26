@@ -1,0 +1,100 @@
+import builtins
+import gc
+import weakref
+
+import pytest
+
+from quartermaster.logbook.tracker import Tracker, WIFI
+from quartermaster.modes import engine
+
+
+NOW = 1800000000
+FIX = {"valid": True, "latitude": 35.0, "longitude": -110.0, "accuracy": 5.0}
+
+
+def test_forgotten_devices_release_full_records_before_journal_rotation():
+    tracker = Tracker(extremes=True, accuracy=lambda fix: fix["accuracy"])
+    references = []
+    for index in range(30000):
+        device, _, _ = tracker.observe(WIFI, "%012X" % index, -60, NOW + index, FIX)
+        references.append(weakref.ref(device))
+    del device
+    tracker.take_extremes()
+    gone = tracker.forget(engine.MAX_TRACKED_EXTREMES, NOW + 30000)
+    assert len(gone) == 10000
+    # The caller still needs these complete records to write their summary.
+    assert all(reference() is not None for reference in references)
+    assert sum(tracker.log_rows(device) for device in gone) == 10000
+    del gone
+    gc.collect()
+    assert sum(reference() is not None for reference in references) == 20000
+    assert tracker.summary()["wifi"] == 30000 and tracker.kept == 30000
+    assert tracker.reset_part() == 30000
+    assert tracker.kept == 0 and all(device.part is None for device in tracker.found())
+
+
+def test_forgotten_device_reappears_with_original_part_extremes_and_counts():
+    tracker = Tracker(extremes=True, accuracy=lambda fix: fix["accuracy"])
+    tracker.observe(WIFI, "02:00:00:00:00:01", -60, NOW, FIX)
+    tracker.observe(WIFI, "02:00:00:00:00:01", -80, NOW + 1, FIX)
+    tracker.take_extremes()
+    gone = tracker.forget(0, NOW + 2)
+    earlier = weakref.ref(gone[0])
+    del gone
+    gc.collect()
+    assert earlier() is None and tracker.kept == 2
+    device, new, reason = tracker.observe(WIFI, "02:00:00:00:00:01", -70, NOW + 3, FIX)
+    assert new and reason == "new" and tracker.kept == 2
+    assert [point[0] for point in device.part.chosen()] == [-60, -80]
+    assert tracker.log_rows(device) == 2
+    # Externally held records still have their open-part count cleared on rotation.
+    assert tracker.forget(0, NOW + 4) == [device]
+    assert tracker.reset_part() == 2 and device.part is None
+    assert tracker.kept == 0
+
+
+class ReadBound:
+    def __init__(self, stream, reads):
+        self.stream, self.reads = stream, reads
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return self.stream.__exit__(*args)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+    def read(self, size=-1):
+        assert 0 <= size <= 64 * 1024, "repair must not allocate the full summary"
+        self.reads.append(size)
+        return self.stream.read(size)
+
+
+@pytest.mark.parametrize("tail", [b"", b"torn", b"x" * (2 * 64 * 1024 + 3)])
+def test_summary_repair_reads_only_the_tail_and_preserves_every_complete_row(tmp_path, monkeypatch, tail):
+    path = tmp_path / "summary.part"
+    complete = b"synthetic,complete,row\n" * 30000
+    path.write_bytes(complete + tail)
+    reads = []
+    monkeypatch.setattr(engine, "open", lambda *args, **kwargs: ReadBound(builtins.open(*args, **kwargs), reads),
+                        raising=False)
+    engine._mend(path)
+    assert path.read_bytes() == complete
+    if not tail:
+        assert reads == [1]
+    else:
+        assert sum(reads) <= len(tail) + 64 * 1024 + 1
+
+
+@pytest.mark.parametrize("content", [b"", b"torn", b"x" * (2 * 64 * 1024 + 3)])
+def test_summary_repair_handles_empty_or_no_complete_rows(tmp_path, monkeypatch, content):
+    path = tmp_path / "summary.part"
+    path.write_bytes(content)
+    reads = []
+    monkeypatch.setattr(engine, "open", lambda *args, **kwargs: ReadBound(builtins.open(*args, **kwargs), reads),
+                        raising=False)
+    engine._mend(path)
+    assert path.read_bytes() == b""
+    engine._mend(tmp_path / "missing.part")

@@ -1977,9 +1977,25 @@ def _mend(path):
     """Cut off a last line that a full card left half written, so that the next line does not join it."""
     try:
         with open(path, "rb+") as part:
-            data = part.read()
-            if data and not data.endswith(b"\n"):
-                part.truncate(data.rfind(b"\n") + 1)
+            end = part.seek(0, os.SEEK_END)
+            if not end:
+                return
+            part.seek(end - 1)
+            if part.read(1) == b"\n":
+                return
+            # Summary fragments grow for the entire drive. A complete last row
+            # needs one byte checked, and even a torn huge row needs only one
+            # small block in memory instead of a copy of every earlier record.
+            while end:
+                start = max(0, end - 64 * 1024)
+                part.seek(start)
+                data = part.read(end - start)
+                newline = data.rfind(b"\n")
+                if newline >= 0:
+                    part.truncate(start + newline + 1)
+                    return
+                end = start
+            part.truncate(0)
     except FileNotFoundError:
         pass
 

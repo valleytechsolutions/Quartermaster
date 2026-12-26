@@ -7,6 +7,7 @@ row, and remembers which extremes still have to be written to the log.
 
 import math
 import threading
+import weakref
 
 WIFI, BLE, BT = "WIFI", "BLE", "BT"
 FLOOR_RSSI = -92
@@ -89,7 +90,7 @@ class Device:
     __slots__ = ("kind", "mac", "name", "previous_name", "security", "capabilities", "channel", "frequency", "band", "first_seen",
                  "last_seen", "sightings", "rssi", "best", "worst", "logged_best", "logged_worst", "logged_at",
                  "logged_pos", "rows", "extra", "ignored", "order", "ends", "part", "sent", "fresh",
-                 "unlocated_best", "unlocated_worst", "local_at", "local_best", "local_worst")
+                 "unlocated_best", "unlocated_worst", "local_at", "local_best", "local_worst", "__weakref__")
 
     def __init__(self, kind, mac, now, order=0):
         self.kind, self.mac, self.order = kind, mac, order
@@ -117,7 +118,7 @@ class Tracker:
     def __init__(self, relog_seconds=30.0, relog_meters=25.0, rssi_step=4, accuracy=None, extremes=False):
         self.extremes = extremes
         self.kept = 0                      # rows the open part of the log keeps, with extremes
-        self._parted = []                  # devices with a part
+        self._parted = []                  # weak references: forgetting a device must release its full record
         self._gone = {}
         self._fresh = {}                   # devices whose ends changed since take_extremes last looked
         self.relog_seconds = relog_seconds
@@ -148,7 +149,7 @@ class Tracker:
                 device = Device(kind, mac, now, self.made)
                 device.part = self._gone.pop(key, None)
                 if device.part is not None:
-                    self._parted.append(device)
+                    self._parted.append(weakref.ref(device))
                 self.made += 1
                 self.counts[kind] = self.counts.get(kind, 0) + 1
                 self._held[kind] = self._held.get(kind, 0) + 1
@@ -235,7 +236,7 @@ class Tracker:
         part = device.part
         if part is None:
             part = device.part = Ends()
-            self._parted.append(device)
+            self._parted.append(weakref.ref(device))
         before = len(part.chosen())
         part.add(point)
         self.kept += len(part.chosen()) - before
@@ -259,8 +260,10 @@ class Tracker:
     def reset_part(self):
         """The open part of the log has ended. Returns the rows it was to keep."""
         with self.lock:
-            for device in self._parted:
-                device.part = None
+            for reference in self._parted:
+                device = reference()
+                if device is not None:
+                    device.part = None
             kept, self._parted, self._gone, self.kept = self.kept, [], {}, 0
             return kept
 
