@@ -1,4 +1,5 @@
 import os
+from pathlib import Path
 import sqlite3
 import stat
 import threading
@@ -226,3 +227,18 @@ def test_cleanup_does_not_remove_a_database_it_did_not_create(tmp_path):
         history._connect()
     history.cleanup()
     assert history.path.read_bytes() == b"unrelated existing file"
+
+
+def test_current_stream_accepts_path_aliases_and_resets_ownership_state_at_rotation(tmp_path):
+    history = summary_rows.RowOwners()
+    first, second = tmp_path / "first.part", tmp_path / "second.part"
+    for path, offset, visit in ((first, 100, 1), (Path(str(first)), 200, 2), (str(first), 300, 3),
+                                (second, 100, 4), (second, 200, 5)):
+        history.append(path, offset, visit)
+    history.close()
+    for path, expected_offsets, expected_visits in ((first, [100, 200, 300], [1, 2, 3]),
+                                                    (second, [100, 200], [4, 5])):
+        offsets, visits = history._read(path, history._records[path], history._checksums[path])
+        assert list(offsets) == expected_offsets and list(visits) == expected_visits
+    assert history.error is None
+    history.cleanup()

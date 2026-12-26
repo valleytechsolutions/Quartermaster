@@ -36,6 +36,7 @@ class RowOwners:
         self._files = set()
         self._records = {}
         self._checksums = {}
+        self._record_count = self._checksum = 0
         self._db = None
         self._owns_db = False
         self._lock = threading.RLock()
@@ -52,8 +53,11 @@ class RowOwners:
         try:
             if not isinstance(visit, int) or visit < 0:
                 raise ValueError("missing visit ordinal")
-            journal = Path(journal)
-            if self._journal != journal:
+            # The writer supplies this same Path object for every row in a
+            # part. Normalize aliases only when that identity changes.
+            if journal is not self._journal and not isinstance(journal, Path):
+                journal = Path(journal)
+            if journal is not self._journal and journal != self._journal:
                 self.close()
                 if self.error is not None:
                     return
@@ -62,23 +66,26 @@ class RowOwners:
                 self._files.add(path)
                 self._stream = os.fdopen(fd, "wb", buffering=64 * 1024)
                 self._journal = journal
-                self._records[journal] = 0
-                self._checksums[journal] = 0
+                self._record_count = self._checksum = 0
                 if self.path is None:
                     self.path = journal.with_name(journal.name + ".summary-rows.sqlite")
             record = PAIR.pack(offset, visit)
             if self._stream.write(record) != PAIR.size:
                 raise OSError(errno.EIO, "incomplete ownership write")
-            self._records[journal] += 1
-            self._checksums[journal] = zlib.crc32(record, self._checksums[journal])
+            self._record_count += 1
+            self._checksum = zlib.crc32(record, self._checksum)
         except (OSError, ValueError, OverflowError, struct.error) as exc:
             self._failed(exc)
 
     def close(self, journal=None):
         if journal is not None and self._journal != Path(journal):
             return
-        stream, self._stream, self._journal = self._stream, None, None
+        stream, previous = self._stream, self._journal
+        self._stream = self._journal = None
         if stream is not None:
+            self._records[previous] = self._record_count
+            self._checksums[previous] = self._checksum
+            self._record_count = self._checksum = 0
             try:
                 stream.close()
             except OSError as exc:
