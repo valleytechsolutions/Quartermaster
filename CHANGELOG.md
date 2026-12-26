@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.13~rc2
+
+- Keep live alert counters and banners responsive while alert files sync to storage, preserving accepted writes and save/discard ordering.
+- Cache bounded recent-network display queries and release completed recording-worker metadata promptly. Reuse common compaction strings within fixed limits without changing saved observations, visit counts or CSV ordering.
+- Add bounded process memory and CPU measurements to performance reports for diagnosing long recordings. Sampling does not add periodic disk writes or network identifiers.
+- Keep native node capabilities consistent with physical radio limits: ESP32-C5 supports enabled 2.4/5 GHz work, other ESP32 families remain 2.4 GHz only, and no native ESP32 receives 6 GHz assignments. Preserve external Linux receiver modes and Scout GPS ownership.
+- Preserve the existing controlled USB channel shares, independent internal scanning, saved Monitor choice and all settings. This local stability candidate requires long-drive hardware acceptance; offline recording measurements do not establish improved RF reception or resolve the cause of a past device freeze.
+
 ## 1.5.13~rc1
 
 - Service pending shutdown signals while awaiting radio-helper replies, preserving the original request deadline and draining the lease before restoration. Reject invalid wait durations before sending a request.

@@ -45,7 +45,7 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds you
 
 ## Which Quartermaster do I need?
 
-This page is for Quartermaster 1.5.13~rc1. This **local test preview** reduces long-drive memory retention and preserves final per-visit summary counts as completed parts and returning addresses are reconciled. Controlled USB radios and supported nodes share all eligible 2.4, 5 and 6 GHz channels; internal Wi-Fi keeps its ordinary independent scanning and internet connection, with overlap shown separately. Popular scanning adds a learned 5 GHz focus within the existing revisit schedule. The optional All USB monitor plan can spend bounded extra time on learned popular channels. Saved settings, including Channel priority and Monitor On/Off, are preserved; Auto and Monitor Off remain the defaults for a new installation. Stable downloads below remain on 1.5.12. These software changes need long-drive hardware acceptance and do not establish higher RF yield. Native wireless coordination still requires matching candidate hub and leaf firmware; older nodes remain independent. The separate Pingequa Companion migration remains experimental and does not reproduce the timing-qualified native transport in the standard package. Existing FLOW2 Scout installations are not migrated automatically. Interface language packs and native HackRF reception retain their acceptance limits.
+This page is for Quartermaster 1.5.13~rc2. This **local test preview** reduces long-drive memory retention and preserves final per-visit summary counts as completed parts and returning addresses are reconciled. Controlled USB radios and supported nodes share all eligible 2.4, 5 and 6 GHz channels; internal Wi-Fi keeps its ordinary independent scanning and internet connection, with overlap shown separately. Popular scanning adds a learned 5 GHz focus within the existing revisit schedule. The optional All USB monitor plan can spend bounded extra time on learned popular channels. Saved settings, including Channel priority and Monitor On/Off, are preserved; Auto and Monitor Off remain the defaults for a new installation. Stable downloads below remain on 1.5.12. These software changes need long-drive hardware acceptance and do not establish higher RF yield. Native wireless coordination still requires matching candidate hub and leaf firmware; older nodes remain independent. The separate Pingequa Companion migration remains experimental and does not reproduce the timing-qualified native transport in the standard package. Existing FLOW2 Scout installations are not migrated automatically. Interface language packs and native HackRF reception retain their acceptance limits.
 
 Version 1.5.9 restores automatic Wi-Fi band scanning and removes per-adapter band selection.
 USB monitor mode stays Off by default, and upgrades preserve saved settings.
@@ -1104,7 +1104,7 @@ On a very long drive, Quartermaster keeps at most 25,000 devices in memory, or 3
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.5.13~rc1,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.5.13~rc2,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
