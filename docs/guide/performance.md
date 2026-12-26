@@ -171,6 +171,8 @@ complete and uncached. This reduces repeated display work without skipping obser
 which sightings are recorded. Saving also shares common metadata within each journal part, with a
 128-string pool and a 256-character admission limit. Longer values remain complete in the output.
 The compactor still retains the metadata and extrema needed for each device; it is not constant-memory.
+After each part is accounted for, its background worker releases the temporary address-count map
+before waiting or processing the next part. Recording retention and revisit rules are unchanged.
 
 Alert file writes and syncs use a separate lock from live alert display state. Slow storage can still
 delay the writer, but it no longer holds the banner and counter lock. Accepted writes, explicit discard
@@ -191,3 +193,6 @@ Run `python3 tools/bench_positions.py` in a Linux source checkout. It compares t
 the new batch index on deterministic synthetic data, includes index construction, and verifies identical selected
 fixes. It measures one processing step, not over-the-air scan speed or additional unique networks. Route comparisons
 still need the same hardware, settings, route and similar conditions.
+
+The [wardrive reference comparison](../design/wardrive-reference-models.md) describes relevant
+channel-planning, cluster and dwell mechanisms in other projects and the limits of applying them here.
