@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.13~rc1
 
 - Service pending shutdown signals while awaiting radio-helper replies, preserving the original request deadline and draining the lease before restoration. Reject invalid wait durations before sending a request.
 - Let capable controlled USB radios and nodes share 2.4 GHz work as well as their enabled 5 and 6 GHz channels. Keep internal Wi-Fi connected and scanning independently, with its overlap reported separately from controlled shares. Internal scan results do not reserve channels or qualify controlled handoffs.
@@ -11,7 +11,7 @@
 - Release full device records when long-drive upkeep sets them aside, while retaining the compact metadata needed for the open journal. Repair a torn summary tail in bounded blocks instead of rereading the whole accumulated file on every append. Saved observations and the existing retention limits are preserved.
 - In Popular scanning, keep the first learned-channel revisit across the assigned bands and focus the second existing revisit on learned 5 GHz channels when available. Do not add passes, extend the full-sweep scheduling threshold or change the driver's dwell time. Auto still requests full assigned sweeps.
 - Add bounded optional learned-channel dwell to the All USB monitor plan. Popular can request up to 250 ms on learned channels, with at most 600 ms of extra time per radio and a 12-second estimated plan budget. Full-channel membership and overflow fairness remain intact. Auto, Debug and older Balanced/Flock plans keep their existing timing. Monitor remains independently selectable, and its scans are reported as independent of managed/node channel sharing.
-- These are local development changes. Synthetic workloads and automated tests do not establish the cause of a reported device freeze, higher RF yield, or multi-hour hardware reliability.
+- This is a local test candidate. Installation preserves saved settings, including the selected Channel priority and Monitor On/Off choices. Stable stores and DIY downloads remain on 1.5.12. Synthetic workloads and automated tests do not establish the cause of a reported device freeze, higher RF yield, or multi-hour hardware reliability.
 
 ## 1.5.12
 

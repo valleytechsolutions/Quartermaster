@@ -1,6 +1,6 @@
 # Build a DIY Quartermaster
 
-Quartermaster 1.5.12 coordinates eligible USB radios and supported native nodes across all three [Channel priority choices](guide/channel-priority.md). Auto scans full assigned shares; popular choices revisit learned channels within those shares. Radio tuning and shared scans use one owner per USB radio. Temporary handoff failures can retry after confirmed cleanup and a stable inventory, with bounded progress shown in Diagnostics. Saved upload batches continue after one Upload press.
+This source guide covers Quartermaster 1.5.13~rc1, a local test preview. The DIY downloads below remain on 1.5.12. The preview reduces long-drive memory retention and preserves final per-visit summary counts. Controlled USB radios and supported nodes share all eligible bands across the three [Channel priority choices](guide/channel-priority.md), while internal Wi-Fi scans independently with its overlap reported separately. Auto scans full assigned shares; popular choices revisit learned channels within those shares, with a learned 5 GHz focus and bounded optional All USB monitor dwell. Radio tuning and shared scans use one owner per USB radio. Hardware acceptance of the preview is still required.
 
 Both Waveshare displays keep their compact list menus, live Wi-Fi and Bluetooth totals, detailed views and alerts. Saved settings are preserved, Auto remains the default selection, and USB Monitor remains Off by default. Native wireless coordination requires matching candidate hub and leaf firmware and fresh receipts; older wireless nodes remain independent. CardputerZero Scout GPIO support is not included in DIY. The DIY images remain prereleases while physical display and hardware acceptance continues. Interface language packs and native HackRF reception retain their acceptance limits.
 
@@ -331,11 +331,11 @@ These pictures show the main DIY screens on both HATs. The 1.44inch HAT is on th
 | --- | --- |
 | <img src="screens/diy/128/recon.png" width="256" alt="Recon on the 1.44inch HAT in the CardputerZero layout: four flagged devices, a Flock camera, an Axon body camera, a Ring camera and an AirTag"> | <img src="screens/diy/240/recon.png" width="240" alt="Recon on the 1.3inch HAT in the CardputerZero layout: four flagged devices, a Flock camera, an Axon body camera, a Ring camera and an AirTag"> |
 
-**About.** This screen shows version 1.5.12 and **Raspberry Pi DIY**, which tells you that this is the DIY version. On a CardputerZero, this screen says "for the CardputerZero" instead. The screenshots below are rendered examples; physical acceptance of the 1.5.12 DIY images remains open. **K3** offers **Tips**, with a few tips on the controls, wardrives, uploads, Stats and Recon. About is the last setting: open **Settings**, move the joystick up once to go round to it, and press **OK**.
+**About.** These source previews show version 1.5.13~rc1 and **Raspberry Pi DIY**, which tells you that this is the DIY version. On a CardputerZero, this screen says "for the CardputerZero" instead. The screenshots below are rendered examples; the linked downloads remain on 1.5.12, with physical image acceptance still open. **K3** offers **Tips**, with a few tips on the controls, wardrives, uploads, Stats and Recon. About is the last setting: open **Settings**, move the joystick up once to go round to it, and press **OK**.
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
-| <img src="screens/diy/128/about.png" width="256" alt="The About screen on the 1.44inch HAT: Quartermaster 1.5.12, Raspberry Pi DIY, Valleytech Solutions and GPL-3.0"> | <img src="screens/diy/240/about.png" width="240" alt="The About screen on the 1.3inch HAT: Quartermaster 1.5.12, Raspberry Pi DIY, Valleytech Solutions and GPL-3.0"> |
+| <img src="screens/diy/128/about.png" width="256" alt="The About screen on the 1.44inch HAT: Quartermaster 1.5.13~rc1, Raspberry Pi DIY, Valleytech Solutions and GPL-3.0"> | <img src="screens/diy/240/about.png" width="240" alt="The About screen on the 1.3inch HAT: Quartermaster 1.5.13~rc1, Raspberry Pi DIY, Valleytech Solutions and GPL-3.0"> |
 
 ## Using Quartermaster on the HAT
 
