@@ -1941,30 +1941,54 @@ def test_with_aircraft_on_a_wardrive_starts_without_wifi_or_bluetooth(tmp_path):
 
 
 def test_finishing_a_journal_keeps_where_rows_start_not_the_rows_themselves(tmp_path):
-    import gc
-    import tracemalloc
+    import json
+    from pathlib import Path
+    import sys
+    import textwrap
 
-    def peak(name, devices=1000):
-        journal = tmp_path / (".quartermaster_20261118-11064%d.wigle.csv.part" % len(name))
+    # Each compaction starts with a fresh interpreter and collected free lists:
+    # otherwise the second run can reuse allocations made by the first, while
+    # unrelated pytest workers can contribute to process-wide traced peaks.
+    measure = textwrap.dedent("""\
+        import gc
+        import json
+        from pathlib import Path
+        import sys
+        import tracemalloc
+        from quartermaster.logbook import wigle
+
+        journal = Path(sys.argv[1])
+        gc.collect()
+        tracemalloc.start()
+        kept = wigle.compact(journal, wigle.log_of(journal))
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        print(json.dumps({"peak": peak, "devices": len(kept), "counts": sorted(set(kept.values()))}))
+        """)
+
+    def peak(payload, devices=1000):
+        journal = tmp_path / (".quartermaster_20261118-110640-%d.wigle.csv.part" % len(payload))
         lines = [",".join(wigle.pre_header()) + "\n", ",".join(wigle.COLUMNS) + "\n"]
         for i in range(devices):
             for k, rssi in enumerate((-50, -70, -88)):
-                lines.append("aa:bb:cc:dd:%02x:%02x,%s,[ESS],2026-11-18 11:%02d:%02d,6,2437,%d,25.1,-77.3,10,4.5,,,"
-                             "WIFI\n" % (i >> 8, i & 255, name, k, i % 60, rssi))
-        journal.write_text("".join(lines))
-        # Compare both workloads from the same free-list/collection state.
-        # Earlier tests and the first compaction otherwise change traced peaks.
-        gc.collect()
-        tracemalloc.start()
-        try:
-            kept = wigle.compact(journal, wigle.log_of(journal))
-            return tracemalloc.get_traced_memory()[1], kept
-        finally:
-            tracemalloc.stop()
-    short, kept = peak("N")
-    long, _ = peak("N" * 300)
-    assert len(kept) == 1000 and set(kept.values()) == {2}
-    assert long - short < 1000 * 300
+                # The latest SSID/auth are required per-device metadata. Vary
+                # RCOIs instead: output preserves it by rereading the selected
+                # row, so its length must not multiply retained row storage.
+                lines.append("aa:bb:cc:dd:%02x:%02x,N,[ESS],2026-11-18 11:%02d:%02d,6,2437,%d,25.1,-77.3,10,4.5,%s,,"
+                             "WIFI\n" % (i >> 8, i & 255, k, i % 60, rssi, payload))
+        journal.write_text("".join(lines), encoding="utf-8")
+        finished = subprocess.run([sys.executable, "-c", measure, str(journal)], check=True,
+                                  cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, timeout=30)
+        result = json.loads(finished.stdout)
+        assert result["devices"] == devices and result["counts"] == [2]
+        saved = rows_of(wigle.log_of(journal))
+        assert len(saved) == devices * 2
+        assert {row[6] for row in saved} == {"-50", "-88"}
+        assert {row[11] for row in saved} == {payload}
+        return result["peak"]
+
+    short, long = peak("R"), peak("R" * 300)
+    assert long - short < 1000 * 300, {"short_peak": short, "long_peak": long}
 
 
 def test_a_node_line_heard_late_is_placed_where_and_when_it_was_heard(tmp_path):
