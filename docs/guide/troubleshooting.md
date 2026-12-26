@@ -40,10 +40,14 @@ The wardrive screen also says "X is not starting. See Hardware."
 
 ### Wi-Fi adapters that work
 
+For a tri-band adapter missing 6 GHz, check **Settings > Diagnostics > Wi-Fi availability** and follow the [6 GHz diagnostic guide](six-ghz.md). An OS-disabled channel, an unreported capability and an empty successful scan are different conditions. Quartermaster's Country setting does not change the Pi's own Wi-Fi country.
+
 | Message | Meaning |
 | --- | --- |
 | Bands (2.4, 5, 6 GHz) and a number of sweeps | It scans. |
 | No usable bands reported | The adapter reports no band it can use. Replug it. |
+| Check OS Wi-Fi country for 6 GHz | Linux reports disabled 6 GHz channels and a world regulatory domain. Check the operating system's actual country; see the [6 GHz guide](six-ghz.md). |
+| 6 GHz disabled by Linux | The current driver report disables every reported 6 GHz frequency. Inspect the OS country, driver and firmware. Other enabled bands can continue scanning. |
 | Paused to save USB power | Power guard paused it. See [Power](power.md). |
 | Tuning undone to save USB power | Power guard turned Radio tuning off on it. |
 | Power save off · tx N dBm (limit N) | Radio tuning is on for it. |

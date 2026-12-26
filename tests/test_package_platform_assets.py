@@ -39,7 +39,8 @@ def assert_scout_modules(files, *, cardputer):
             assert files[name] == (ROOT / "quartermaster" / name).read_bytes(), name
         else:
             assert name not in files, name
-    for name in ("nodes/esp32.py", "nodes/flasher.py", "ui/screens/nodes.py"):
+    for name in ("nodes/esp32.py", "nodes/flasher.py", "ui/screens/nodes.py",
+                 "system/wifi_regulatory.py", "ui/wifi_availability.py"):
         assert files[name] == (ROOT / "quartermaster" / name).read_bytes(), name
 
 
@@ -54,10 +55,20 @@ import pathlib, sys
 from types import SimpleNamespace
 root = pathlib.Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root))
+from unittest.mock import patch
+with patch("subprocess.run", side_effect=AssertionError("Import must not query hardware")), \\
+        patch("threading.Thread.start", side_effect=AssertionError("Import must not start a hardware worker")):
+    from quartermaster.system import wifi_regulatory
+    from quartermaster.ui import wifi_availability
+assert not any(name.startswith("quartermaster.nodes.scout_") for name in sys.modules)
 from quartermaster.nodes import companion_channels, esp32
 from quartermaster.ui.screens.hardware import Hardware
 from quartermaster.ui.app import App
 assert pathlib.Path(esp32.__file__).resolve().is_relative_to(root)
+assert pathlib.Path(wifi_regulatory.__file__).resolve().is_relative_to(root)
+assert pathlib.Path(wifi_availability.__file__).resolve().is_relative_to(root)
+assert wifi_regulatory.parse_band_availability("Band 4:\\n * 5975 MHz [5] (no IR)")["six_ghz"] == "enabled"
+assert wifi_availability.hint({}) == ""
 assert Hardware and App and esp32.NodeManager
 ordinary = SimpleNamespace(AIR=False, transport="serial")
 assert companion_channels.scope(ordinary, "US") is None
@@ -71,7 +82,6 @@ else:
     from quartermaster.nodes.scout_companion import TRANSPORT
     assert TRANSPORT == companion_channels.TRANSPORT
 from quartermaster import __main__
-from unittest.mock import patch
 class ReachedBoard(Exception):
     pass
 # Stop before any hardware object is created. This still exercises the

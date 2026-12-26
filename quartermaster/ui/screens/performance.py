@@ -198,6 +198,8 @@ class Diagnostics(Details):
                      (ui_message("Waiting"), str(counts["pending"])),
                      (ui_message("Unavailable"), str(counts["failed"])),
                      (ui_message("Stopped"), str(counts["stopped"]))]
+        from quartermaster.ui.wifi_availability import rows as availability_rows
+        rows += availability_rows(found.get("radios", []))
         rows += priority_rows(found.get("channel_priority"))
         return rows
 
