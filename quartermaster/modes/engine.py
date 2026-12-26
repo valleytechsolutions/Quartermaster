@@ -14,7 +14,7 @@ import time
 
 from quartermaster.aircraft import adsb, hackrf
 from quartermaster.alerts.drive_watch import DriveWatch
-from quartermaster.logbook import recovery, unlocated, wigle
+from quartermaster.logbook import recovery, summary_rows, unlocated, wigle
 from quartermaster.logbook.summary_rows import RowOwners
 from quartermaster.logbook.gnss import STALE_SECONDS, gps_epoch
 from quartermaster.logbook.positions import FixIndex
@@ -190,6 +190,10 @@ def _recover(logs, names):
             leftover.unlink(missing_ok=True)
         except OSError:
             pass
+    try:
+        summary_rows.recover(logs)
+    except OSError:
+        faults.note("Removing recovered summary accounting")
     try:
         done += len(adsb.recover(logs))
     except OSError:
@@ -1925,7 +1929,8 @@ class Wardrive:
             return
         if self._aside is None:
             path = _summary_path(log)
-            self._aside = path.with_name("." + path.name + ".part")
+            suffix = ".part.visits-v1" if self.extremes else ".part"
+            self._aside = path.with_name("." + path.name + suffix)
         try:
             _mend(self._aside)
             fd = os.open(str(self._aside), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
@@ -1963,6 +1968,11 @@ class Wardrive:
                     with open(aside, encoding="utf-8", newline="") as earlier:
                         if self.extremes:
                             for row in csv.reader(earlier):
+                                if not aside.name.endswith(".part.visits-v1"):
+                                    if final or len(row) != len(SUMMARY_COLUMNS):
+                                        raise ValueError("Legacy summary visit identity is missing")
+                                    writer.writerow(row)
+                                    continue
                                 if len(row) != len(SUMMARY_COLUMNS) + 1:
                                     raise ValueError("Summary visit identity is missing")
                                 visit = int(row.pop())

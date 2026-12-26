@@ -35,6 +35,7 @@ class RowOwners:
         self._files = set()
         self._records = {}
         self._db = None
+        self._owns_db = False
         self._lock = threading.RLock()
 
     def _failed(self, exc):
@@ -84,6 +85,7 @@ class RowOwners:
                 raise OSError(errno.EINVAL, "missing ownership index")
             fd = os.open(str(self.path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             os.close(fd)
+            self._owns_db = True
             self._db = sqlite3.connect(str(self.path), check_same_thread=False)
             self._db.execute("PRAGMA cache_size = -1024")
             self._db.execute("PRAGMA temp_store = FILE")
@@ -175,8 +177,13 @@ class RowOwners:
 
             try:
                 return compact(selected, commit)
-            except BaseException:
+            except BaseException as exc:
                 rollback()
+                output = Path(journal).with_name(Path(journal).name[1:-len(".part")])
+                if output.exists():
+                    # Replacement happened but the durability/commit boundary
+                    # failed. Zero counts would falsely describe a visible CSV.
+                    self._failed(exc)
                 raise
 
     def count(self, visit):
@@ -200,10 +207,27 @@ class RowOwners:
                 self._db.close()
                 self._db = None
             paths = set(self._files)
-            if self.path is not None:
+            if self.path is not None and self._owns_db:
                 paths.update((self.path, Path(str(self.path) + "-journal")))
             for path in paths:
                 path.unlink(missing_ok=True)
             self._files.clear()
             self._records.clear()
+
+
+def recover(folder):
+    """Drop crash-only accounting spools after their ordinary journals have been recovered.
+
+    Visit ordinals alone cannot reconstruct a crashed session's missing live
+    summary records. Keep pending/corrupt journals and their spools together;
+    recovery of the public recording continues to use its unchanged CSV.
+    """
+    folder = Path(folder)
+    for path in folder.glob(".quartermaster_*.wigle.csv.part.owners"):
+        if not path.with_name(path.name.removesuffix(".owners")).exists():
+            path.unlink()
+    if not any(folder.glob(".quartermaster_*.wigle.csv.part")):
+        for suffix in ("", "-journal"):
+            for path in folder.glob(".quartermaster_*.wigle.csv.part.summary-rows.sqlite" + suffix):
+                path.unlink()
 

@@ -1,4 +1,5 @@
 import os
+import sqlite3
 import stat
 import threading
 
@@ -140,3 +141,86 @@ def test_filtered_rows_do_not_credit_parked_visit(tmp_path, monkeypatch):
     summary = summary_of(drive.log_path)
     assert summary[0]["LogRows"] == "0"
     assert sum(int(row["LogRows"]) for row in summary) == len(rows_of(drive.log_path)) == 39
+
+
+@pytest.mark.parametrize("operation", ["flush", "commit"])
+def test_sqlite_failure_keeps_recording_but_refuses_exact_summary(tmp_path, monkeypatch, operation):
+    drive, _ = closest_and_furthest(tmp_path)
+    drive._wifi_sink(networks(3), ADAPTERS[0])
+    history, journal = drive._summary_rows, drive.writer.path
+    real = history._connect
+
+    class FailedDatabase:
+        def __init__(self, db):
+            self.db = db
+
+        def __getattr__(self, name):
+            return getattr(self.db, name)
+
+        def executemany(self, *args):
+            if operation == "flush":
+                raise sqlite3.OperationalError("disk I/O error")
+            return self.db.executemany(*args)
+
+        def commit(self):
+            if operation == "commit":
+                raise sqlite3.OperationalError("disk I/O error")
+            return self.db.commit()
+
+    monkeypatch.setattr(history, "_connect", lambda: FailedDatabase(real()))
+    drive.stop()
+    assert len(rows_of(drive.log_path)) == drive.rows == 3
+    assert "summary" in drive.failed and "incomplete" in drive.failed
+    assert journal.exists() and not engine._summary_path(drive.log_path).exists()
+
+
+def test_directory_sync_failure_after_csv_replacement_refuses_exact_summary(tmp_path, monkeypatch):
+    drive, _ = closest_and_furthest(tmp_path)
+    drive._wifi_sink(networks(3), ADAPTERS[0])
+    log, journal = drive.log_path, drive.writer.path
+
+    def refused(_):
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(engine, "_settle", refused)
+    drive.stop()
+    assert len(rows_of(log)) == 3 and journal.exists()
+    assert drive._summary_rows.error is not None
+    assert not engine._summary_path(log).exists() and drive.failed
+
+
+def test_private_visit_field_never_uses_legacy_aside_or_public_columns(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "MAX_TRACKED", 10)
+    drive, clock = closest_and_furthest(tmp_path)
+    drive._wifi_sink(networks(30), ADAPTERS[0])
+    clock[0] += 600
+    drive._tidy()
+    log = drive.log_path
+    assert drive._aside.name.endswith(".summary.csv.part.visits-v1")
+    assert not engine._summary_path(log).with_name("." + engine._summary_path(log).name + ".part").exists()
+    assert drive.checkpoint()
+    assert all(len(row) == len(engine.SUMMARY_COLUMNS) for row in summary_of(log))
+    drive.stop()
+    assert all(set(row) == set(engine.SUMMARY_COLUMNS) for row in summary_of(log))
+
+
+def test_legacy_aside_without_visit_identity_is_preserved_and_not_guessed(tmp_path):
+    drive, _ = closest_and_furthest(tmp_path)
+    drive._wifi_sink(networks(3), ADAPTERS[0])
+    log = drive.log_path
+    legacy = engine._summary_path(log).with_name("." + engine._summary_path(log).name + ".part")
+    legacy.write_text(",".join(str(value) for value in engine._summary_row(drive.tracker.found()[0], drive.tracker)) + "\n")
+    drive._aside = legacy
+    drive.stop()
+    assert len(rows_of(log)) == 3 and legacy.exists()
+    assert not engine._summary_path(log).exists() and "identity" in drive.failed
+
+
+def test_cleanup_does_not_remove_a_database_it_did_not_create(tmp_path):
+    history = summary_rows.RowOwners()
+    history.path = tmp_path / "existing.sqlite"
+    history.path.write_bytes(b"unrelated existing file")
+    with pytest.raises(FileExistsError):
+        history._connect()
+    history.cleanup()
+    assert history.path.read_bytes() == b"unrelated existing file"

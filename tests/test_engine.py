@@ -1337,7 +1337,7 @@ def test_the_journal_is_hidden_from_uploads_the_logs_list_and_pruning(tmp_path):
     drive._wifi_sink(networks(20), ADAPTERS[0])
     journal = wigle.journal_path(drive.log_path)
     assert journal.name == ".quartermaster_20261118-110640.wigle.csv.part" and drive.active_log() == journal
-    assert [path.name for path in (tmp_path / "logs").iterdir()] == [journal.name]
+    assert {path.name for path in (tmp_path / "logs").iterdir()} == {journal.name, journal.name + ".owners"}
     assert list((tmp_path / "logs").glob(wigle.LOG_GLOB)) == [] and wigle.prune_empty(tmp_path / "logs") == []
     assert uploads.Uploader(tmp_path, {}, active=lambda: None).logs() == [] and journal.exists()
     assert drive.status()["rows"] == 20 and drive.status()["log"] == str(drive.log_path)
@@ -1689,7 +1689,8 @@ def test_a_journal_without_a_row_left_leaves_no_log_and_its_name_is_not_used_aga
     later(5)
     drive._sync()
     assert drive.failed == "Cannot write the log: Input/output error" and drive.log_paths == [] and drive.rows == 0
-    assert list((tmp_path / "logs").iterdir()) == []
+    assert {path.name for path in (tmp_path / "logs").iterdir()} == {
+        "." + first.name + ".part.owners", "." + first.name + ".part.summary-rows.sqlite"}
     drive._wifi_sink(heard[2:], ADAPTERS[0])
     drive.stop()
     assert drive.log_path != first and drive.log_path.name.endswith("-1.wigle.csv") and len(whole(drive.log_path)) == 1
@@ -1781,7 +1782,7 @@ def test_a_part_that_cannot_be_compacted_counts_no_rows_and_loses_no_summary_lin
     assert drive.rows == sum(len(kept) for kept in rows.values()) > 0
     summary = summary_of(drive.log_path)
     assert len(summary) == 45
-    for row in summary[12:]:
+    for row in summary:
         assert int(row["LogRows"]) == len(rows.get(("WIFI", row["MAC"]), [])), row["MAC"]
     assert {row["LogRows"] for row in summary[12:20]} == {"0"}
 
@@ -2152,6 +2153,7 @@ def test_a_checkpoint_puts_the_exact_ends_the_rows_and_the_summary_on_disk(tmp_p
     assert [row["MAC"].upper() for row in summary_of(after / log.name)] == [NET["bssid"], other["bssid"]]
     assert summary_of(after / log.name)[0]["StrongestRSSI"] == "-69"
     assert sorted(path.name for path in drive.logs.iterdir()) == ["." + log.name + ".part",
+                                                                  "." + log.name + ".part.owners",
                                                                   log.name.replace(".wigle.csv", ".summary.csv")]
     third = dict(NET, bssid="AA:BB:CC:DD:EE:03", ssid="Abaco")
     hear(drive, clock, -60, net=third)
