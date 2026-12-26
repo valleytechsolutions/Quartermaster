@@ -41,13 +41,12 @@ constraints. Two radios can both show **5 + 6 GHz** while owning different indiv
 adapter cannot receive 6 GHz work. A radio selected for **5 GHz only** stays within that limit throughout
 qualification, sharing, fallback and recovery. Disabled radios remain excluded.
 
-The built-in Wi-Fi retains NetworkManager control and its internet role. In the development update,
-capable controlled USB radios and nodes can share its 2.4 GHz work too. Once fresh full-share completions
-confirm replacement coverage, Quartermaster pauses its own internal scan requests. Failed or stale
-replacement coverage resumes ordinary internal scans at the next scan boundary. If controlled radios
-cannot cover the internal radio's whole enabled scope, the internal radio retains that scope as fallback
-work. NetworkManager can still perform its own background scans; this does not guarantee globally
-exclusive radio activity. See [internal scan fallback](../design/internal-scan-fallback.md).
+The built-in Wi-Fi retains NetworkManager control, its internet role and ordinary application scans.
+It continues scanning alongside controlled USB radios and nodes, including when they cover 2.4 GHz.
+This independent overlap is allowed: internal scans never reserve channels or remove work from the
+controlled shares. Hardware and diagnostics identify the internal radio as independent. Only settled
+USB/native shares are disjoint among their controlled participants; this does not claim globally
+exclusive radio activity. See [independent internal scans](../design/internal-scan-fallback.md).
 The allocation depends on available radios, their constraints and current evidence. Bluetooth keeps
 its selected controller.
 

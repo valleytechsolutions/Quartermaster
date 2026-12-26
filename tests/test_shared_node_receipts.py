@@ -102,13 +102,13 @@ def test_changed_or_failed_node_bypasses_committed_receipt_grace(make, change):
                                       phase="committed", frequencies=test.subject.node_targets.get("node-1", ()))
 
 
-def test_closed_controller_does_not_offer_internal_idle_from_cached_node_receipt(make):
+def test_closed_controller_keeps_internal_independent_of_cached_node_receipt(make):
     test, nodes = settled(make)
     ack_gap(nodes)
     test.subject.close()
     test.subject._tick()
     assert test.subject.status["state"] == "stopped"
-    assert test.subject.status["internal_scan_paused_count"] == 0
+    assert test.subject.status["internal_scan_independent_count"] == 0
     assert nodes.released
 
 

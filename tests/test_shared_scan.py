@@ -137,7 +137,7 @@ def test_exact_partition_single_identical_and_mixed_capabilities(make, adapters)
     assert all(a.get("scan_policy") != "shared-idle" or a["scan_freqs"] == () for a in test.cycle())
 
 
-def test_internal_internet_radio_hands_app_scans_to_confirmed_usb_shares(make):
+def test_internal_internet_radio_keeps_app_scans_independent_of_usb_shares(make):
     test = make([INTERNAL, radio(1), radio(2)])
     test.settle(internal=False)
     assert test.subject.fixed == ()
@@ -145,7 +145,7 @@ def test_internal_internet_radio_hands_app_scans_to_confirmed_usb_shares(make):
     test.settle()
     assert_partition(test.subject, FREQUENCIES)
     assert test.subject.status["fixed_participant_count"] == 0
-    assert test.subject.status["internal_scan_paused_count"] == 1
+    assert test.subject.status["internal_scan_independent_count"] == 1
     assert any(2412 in m.current for m in test.subject.members.values())
     assert not any(p.iface == "wlan0" for p in Proxy.instances)
     assert test.adapters[0] == INTERNAL
@@ -370,7 +370,7 @@ class Nodes:
         self.released = True
 
 
-def test_usb_node_channels_partition_with_internal_app_scans_paused(make):
+def test_usb_node_channels_partition_with_internal_app_scans_independent(make):
     nodes = Nodes()
     test = make([INTERNAL, radio(1), radio(2)], nodes=nodes, owner=object())
     nodes.clock = lambda: test.now
@@ -381,7 +381,7 @@ def test_usb_node_channels_partition_with_internal_app_scans_paused(make):
     assert set(nodes.targets["node-1"]) < set(FREQUENCIES[3:9])
     assert test.subject.status["participant_count"] == 3
     assert test.subject.status["fixed_participant_count"] == 0
-    assert test.subject.status["internal_scan_paused_count"] == 1
+    assert test.subject.status["internal_scan_independent_count"] == 1
 
 
 def test_node_expansion_requires_fresh_exact_ack_before_any_usb_reduction(make):
@@ -480,13 +480,15 @@ def test_explicit_node_refusal_during_commit_does_not_consume_grace(make, refusa
     assert test.subject.retired and nodes.released
 
 
-def test_internal_fallback_freshness_expires_at_exact_boundary(make):
+def test_internal_observation_expiry_does_not_change_controlled_target(make):
     test = make([INTERNAL, radio(1, FREQUENCIES[3:])])
     test.settle()
-    test.now += shared_scan.FRESH_SECONDS
+    for fingerprint in test.subject.internal_receipts:
+        test.subject.internal_receipts[fingerprint] -= shared_scan.FRESH_SECONDS
     test.settle(internal=False)
     assert test.subject.fixed == ()
-    assert test.subject.uncovered == tuple(INTERNAL["freqs"])
+    assert test.subject.uncovered == ()
+    assert test.subject.required == tuple(FREQUENCIES[3:])
     assert set().union(*owned(test.subject).values()) == set(FREQUENCIES[3:])
 
 
@@ -602,6 +604,6 @@ def test_overlapping_internal_radios_are_not_both_claimed_disjoint(make):
     second = dict(INTERNAL, interface="wlan3", phy="phy3")
     test = make([INTERNAL, second, radio(1, FREQUENCIES[3:])])
     test.settle()
-    assert test.subject.status["fixed_participant_count"] == 1
-    assert test.subject.status["independent_participant_count"] == 1
-    assert_partition(test.subject, FREQUENCIES)
+    assert test.subject.status["fixed_participant_count"] == 0
+    assert test.subject.status["independent_participant_count"] == 2
+    assert_partition(test.subject, FREQUENCIES[3:])

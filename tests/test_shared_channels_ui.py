@@ -16,7 +16,7 @@ from tests.test_ui import make_app
 
 def shared(**changes):
     return dict(dict(policy="shared", state="active", phase="shared", generation=3,
-                     participant_count=3, fixed_participant_count=1, uncovered_channels=0,
+                     participant_count=3, fixed_participant_count=0, internal_scan_independent_count=0, uncovered_channels=0,
                      independent_participant_count=0), **changes)
 
 
@@ -62,7 +62,7 @@ def test_shared_success_reports_plan_not_reception_or_speed():
     rows = priority_rows(status)
     assert ("Mode", "Share channels") in rows
     assert ("Shared radios", "3") in rows
-    assert ("Internal radios", "1") in rows
+    assert ("Internal radios", "0") in rows
     assert ("Independent radios", "0") in rows
     assert ("Unassigned channels", "0") in rows
     assert ("Plan generation", "3") in rows
@@ -93,7 +93,7 @@ def test_inactive_shared_status_does_not_reuse_last_committed_phase(state, label
 def test_shared_report_drops_invalid_counters_and_raw_private_fields(value):
     status = shared(participant_count=value, fixed_participant_count=value, usb_participant_count=value,
                     node_participant_count=value, uncovered_channels=value, generation=value,
-                    independent_participant_count=value,
+                    independent_participant_count=value, internal_scan_independent_count=value,
                     assignments=[{"interface": "private-radio", "node_id": "private-node", "channels": [5180]}],
                     reason="private error", interface="private-radio", frequencies=[5180])
     clean = performance.channel_priority_snapshot(status)

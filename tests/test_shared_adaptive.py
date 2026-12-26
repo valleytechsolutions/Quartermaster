@@ -152,19 +152,21 @@ def test_known_scope_revision_removes_disabled_target_but_unplug_preserves_it(ma
     assert set(test.subject.uncovered) == set(FREQUENCIES[3:9])
 
 
-def test_dual_band_internal_is_credited_as_indivisible_full_ordinary_work(make):
+def test_dual_band_internal_does_not_reserve_overlapping_usb_work(make):
     internal = dict(INTERNAL, bands=["2.4", "5"], freqs=FREQUENCIES[:9])
     test = make([internal, radio(1, FREQUENCIES[3:])])
     test.settle()
-    assert_partition(test.subject, FREQUENCIES)
-    assert test.subject.members[radio(1)["radio_id"]].current == tuple(FREQUENCIES[9:])
+    assert_partition(test.subject, FREQUENCIES[3:])
+    assert test.subject.members[radio(1)["radio_id"]].current == tuple(FREQUENCIES[3:])
+    assert test.subject.status["internal_scan_independent_count"] == 1
     assert test.adapters[0] == internal
 
 
 def test_stock_internal_only_confirms_existing_ordinary_scan_without_usb_owner(make):
     test = make([INTERNAL])
     test.settle()
-    assert_partition(test.subject, INTERNAL["freqs"])
+    assert_partition(test.subject, ())
+    assert test.subject.phase == "independent"
     assert test.subject.status["usb_participant_count"] == 0
     assert not test.requests
 

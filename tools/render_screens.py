@@ -442,8 +442,9 @@ def coordinated_screens(app, shot):
         app.pop()
         app.hw.adapters = [dict(ADAPTERS[0]), dict(ADAPTERS[0], interface="wlan2", phy="phy2"), ADAPTERS[-1]]
         current = {"policy": "shared", "visit_mode": "coordinated", "state": "active", "phase": "shared",
-                   "generation": 3, "participant_count": 2, "fixed_participant_count": 1,
-                   "independent_participant_count": 0, "uncovered_channels": 0,
+                   "generation": 3, "participant_count": 2, "fixed_participant_count": 0,
+                   "internal_scan_independent_count": 1, "internal_background_uncontrolled": True,
+                   "independent_participant_count": 1, "uncovered_channels": 0,
                    "priority_usb_participant_count": 1, "full_usb_participant_count": 1}
         app.recon.state = "running"
         app.recon.radio_status = lambda: [dict(interface=adapter["interface"], bands=adapter["bands"], sweeps=12,
@@ -490,7 +491,8 @@ def shared_screens(app, shot):
     adapters = app.hw.adapters
     current = {"policy": "shared", "visit_mode": "auto", "state": "pending", "phase": "preparing", "generation": 3,
                "participant_count": 2, "usb_participant_count": 2, "node_participant_count": 0,
-               "fixed_participant_count": 1, "uncovered_channels": 0, "independent_participant_count": 0}
+               "fixed_participant_count": 0, "uncovered_channels": 0, "independent_participant_count": 1,
+               "internal_scan_independent_count": 1, "internal_background_uncontrolled": True}
     try:
         app.cfg.update(wifi_channel_priority="auto", deep_scan=False, direct_scan=False, radio_tuning=False)
         app.hw.adapters = [dict(ADAPTERS[0]), dict(ADAPTERS[0], interface="wlan2", phy="phy2"),

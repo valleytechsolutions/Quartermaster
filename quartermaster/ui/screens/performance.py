@@ -40,7 +40,7 @@ def priority_rows(found):
             if key in priority:
                 rows.append((label, str(priority[key])))
         for key, label in (("participant_count", ui_message("Shared radios")),
-                           ("fixed_participant_count", ui_message("Internal radios")),
+                           ("internal_scan_independent_count", ui_message("Internal radios")),
                            ("independent_participant_count", ui_message("Independent radios")),
                            ("uncovered_channels", ui_message("Unassigned channels")),
                            ("generation", ui_message("Plan generation"))):

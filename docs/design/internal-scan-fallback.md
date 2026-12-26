@@ -1,54 +1,45 @@
-# Internal Wi-Fi application scan fallback
+# Independent internal Wi-Fi scans
 
-With Monitor and Direct scans off, enabled USB radios and compatible native
-nodes share their allowed frequencies. A successful ordinary internal scan no
-longer reserves all of 2.4 GHz when controlled radios can cover those frequencies.
-Two capable tri-band USB radios can therefore receive disjoint shares of 2.4,
-5 and 6 GHz. Physical capabilities, current regulatory restrictions and saved
-band choices still constrain each share. Learned popular channels retain the
-existing preference for capable USB radios over nodes.
+With Monitor and Direct scans off, eligible USB radios and compatible native
+nodes share their allowed frequencies. Internal Wi-Fi keeps ordinary application
+scans throughout preparation, settled sharing, failures and recovery. Its scans
+may overlap the controlled shares. The internal interface retains NetworkManager
+ownership, its connection and its internet role.
 
-The internal Wi-Fi interface keeps its NetworkManager ownership, connection and
-default route. Quartermaster cannot ask NetworkManager to scan a selected subset
-of channels through its ordinary scan API. It therefore treats the internal
-radio's enabled scope as indivisible:
+Internal capabilities and ordinary scan completions never reserve frequencies,
+remove 2.4 GHz work from USB/native radios, or qualify a controlled ownership
+handoff. Two capable tri-band USB radios can receive disjoint shares of 2.4, 5
+and 6 GHz while the internal radio also scans its supported channels. Physical
+capabilities, regulatory restrictions and saved band choices constrain every
+controlled share. Learned popular channels retain the existing preference for
+capable USB radios over nodes.
 
-- If controlled radios can cover the entire scope, they receive its channels.
-  Internal application scans continue during preparation and handoff.
-- Once the controlled shares have fresh complete USB sweep receipts or matching
-  committed node receipts, the internal application scanner becomes idle.
-  This skips the scan request and does not count a completed sweep.
-- At the next internal scan boundary after a failed, stale or changed share,
-  the ordinary internal scan resumes. A popular subset receipt cannot extend
-  the validity of a complete USB share.
-- If controlled radios cannot cover the entire internal scope, fresh ordinary
-  internal scans retain that whole scope as fallback work. Its channels are
-  excluded from controlled shares so a partial fallback is not falsely shown
-  as a disjoint channel partition.
+The required controlled-channel target contains USB/native scopes, not the
+independent internal scope. Stock hardware alone continues ordinary scanning
+and reports Independent scanning. If a controlled participant disappears, its
+previous target remains visible as unassigned controlled work until a capable
+replacement qualifies; internal observations do not satisfy that claim.
 
-Startup and replacement handoffs may briefly overlap. The application does not
-disconnect the internal connection, take an exclusive lease, change its channel,
-disable background scanning, or prevent NetworkManager from making autonomous
-scan requests. Disjoint scheduled application work is not a claim of globally
-disjoint radio activity or guaranteed RF reception.
+Shared status reports `internal_scan_independent_count` and includes these
+interfaces in `independent_participant_count`. `internal_background_uncontrolled`
+remains true when internal interfaces are present. Diagnostics count internal
+radios separately from shared radios. These values describe ownership and
+application policy, not completed RF coverage or reception quality.
 
-Shared status reports `internal_scan_paused_count` and
-`internal_scan_fallback_count` for the current application policy, alongside
-`internal_background_uncontrolled` when internal interfaces exist. The latter
-remains true while the application's internal scan requests are paused.
+Settled USB/native shares remain disjoint among controlled participants.
+Replacement handoffs can temporarily overlap as replacement coverage expands
+before old work is reduced. Internal NetworkManager scans and other independent
+receivers can overlap throughout the recording. The app does not claim globally
+exclusive radio activity or disable autonomous scans.
 
-A delayed duplicate native PLAN acknowledgement can arrive between two STATUS
-reports. The host retains an already-confirmed committed receipt only until its
-original deadline when the node manager explicitly identifies this ordering gap.
-The pending acknowledgement cannot extend that deadline. A stopped or refused
-node, an error, a changed request, identity, owner, plan or scope, or an expired
-lease does not qualify. Wireless coordination keeps its existing receipt rules.
-This is host-side bookkeeping and does not change the native or Scout wire
-protocols.
+A delayed duplicate native PLAN acknowledgement can arrive between STATUS
+reports. Previously confirmed committed receipts retain only their original
+deadline when the manager explicitly identifies this ordering gap. The pending
+acknowledgement cannot extend that deadline. Stopped or refused nodes, errors,
+changed requests, identities, owners, plans or scopes, and expired leases do not
+qualify. Wireless coordination retains its existing receipt rules. This policy
+changes neither native/Scout wire protocols nor firmware.
 
-Monitor and Direct modes keep their existing independent scan paths. This
-fallback policy does not change either setting or extend managed channel-sharing
-claims to those modes.
-
+Monitor and Direct modes retain their existing independent paths and settings.
 The NetworkManager wireless API documents `ssids` as the supported RequestScan
 option: [NetworkManager Device.Wireless reference](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.Device.Wireless.html).

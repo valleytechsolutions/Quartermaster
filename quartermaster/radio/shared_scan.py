@@ -2,9 +2,9 @@
 
 Receipts establish operational scheduling, not RF reception. Priority visits
 cannot qualify a full share, and channel handoffs always expand before reducing.
-Internal NetworkManager radios retain their connection and serve as full-band
-fallbacks. Their application scan requests can pause, but autonomous scans by
-NetworkManager remain outside this coordinator's control.
+Internal NetworkManager radios keep ordinary application scans and their
+connection. Their independently controlled scans may overlap these shares and
+never reserve frequencies or qualify a controlled ownership handoff.
 """
 from dataclasses import dataclass
 import math
@@ -119,41 +119,6 @@ class _Paused:
 
     def failed(self, adapter, exc):
         pass
-
-
-class _InternalFallback:
-    """Skip only the app's internal scan request after confirmed replacement."""
-
-    shared_scan_owner = True
-
-    def __init__(self, controller, fingerprint, token):
-        self.controller, self.fingerprint, self.token = controller, fingerprint, token
-        self.closed = False
-
-    def prepare(self, adapter, halt):
-        controller = self.controller
-        if halt.is_set() or controller._activity_stopped() or controller.closed:
-            raise _Transition("Wi-Fi scans are stopping")
-        controller._tick()
-        with controller.lock:
-            if halt.is_set() or controller._activity_stopped() or controller.closed:
-                raise _Transition("Wi-Fi scans are stopping")
-            if not self.closed and _fingerprint(adapter) == self.fingerprint and \
-                    controller.internal_tokens.get(self.fingerprint) == self.token and \
-                    controller._internal_idle_locked(self.fingerprint):
-                return dict(adapter, scan_policy="shared-idle", scan_freqs=(), scan_bands=[])
-        return _ordinary(adapter)
-
-    def close(self):
-        self.closed = True
-
-    def release(self, interface):
-        self.close()
-
-    def failed(self, adapter, exc):
-        with self.controller.lock:
-            if not self.closed and self.controller.internal_tokens.get(self.fingerprint) == self.token:
-                self.controller.internal_receipts.pop(self.fingerprint, None)
 
 
 @dataclass
@@ -296,7 +261,6 @@ class Shared:
         self.usb_transition = {}
         self.internal, self.internal_receipts, self.fixed = {}, {}, ()
         self.internal_tokens, self.next_internal_token = {}, 0
-        self.internal_plans = {}
         self.required, self.uncovered = (), ()
         self.target_sources = {}
         self.state = "incompatible" if self.enabled and self.incompatible else "pending" if self.enabled else "off"
@@ -710,22 +674,6 @@ class Shared:
         return receipt is not None and receipt[:3] == (self.generation, member.revision, member.current) and \
             0 <= self.clock() - receipt[3] < FRESH_SECONDS
 
-    def _internal_idle_locked(self, fingerprint):
-        # Capability alone cannot pause the fallback. Require complete current
-        # USB sweeps or matching committed node receipts, and recheck at every
-        # scan boundary. A hotplug, failure or expired receipt resumes ordinary
-        # scanning without changing NetworkManager's ownership or connection.
-        if (self.closed or self.retired or self.incompatible or self._activity_stopped() or
-                self.state != "active" or self.phase != "shared" or fingerprint not in self.internal):
-            return False
-        covered = {f for member in self.members.values() if not member.plan.closed and self._fresh(member) and
-                   member.plan.proxy is not None and member.plan.proxy.state == "ready"
-                   for f in member.current or ()}
-        covered.update(f for key, frequencies in self.node_targets.items()
-                       if self._node_fresh(self.node_rows.get(key, {}), phase="committed", frequencies=frequencies)
-                       for f in frequencies)
-        return set(fingerprint[5]).issubset(covered)
-
     def _restart_locked(self):
         # A previously shared node still owns work while the new plan is being
         # acknowledged. Retain its last confirmed operation only for its TTL.
@@ -766,21 +714,17 @@ class Shared:
         target = set(self.required)
         for worker in workers:
             target.update(worker["freqs"])
-        for fp in self.fixed:
-            target.update(fp[5])
         if len(target) > work_plan.MAX_FREQUENCIES:
             self._retire_locked("Too many enabled channels; restoring ordinary scans")
             return
         self.required = tuple(sorted(target))
-        fixed = [dict(freqs=fp[5], trusted=True, checked_at=self.internal_receipts[fp], ttl=FRESH_SECONDS)
-                 for fp in self.fixed]
         previous = {k: m.current or () for k, m in self.members.items()}
         previous.update({"node:" + k: r["frequencies"] for k, r in self.node_rows.items()})
         popular = self._popular()
         self.popular = popular
         self.popular_history_ready, self.popular_channel_count = bool(popular), len(popular)
         try:
-            plan = work_plan.allocate(workers, required=self.required, fixed=fixed, previous=previous,
+            plan = work_plan.allocate(workers, required=self.required, previous=previous,
                                       popular=popular, now=self.clock())
         except ValueError:
             self._retire_locked("Channel assignments could not be validated; restoring ordinary scans")
@@ -865,7 +809,11 @@ class Shared:
             with self.lock:
                 if self.retired:
                     action = "cleanup"
-                elif self.members or rows or self.internal or self.required:
+                elif not self.members and not rows and not self.required:
+                    self.state, self.phase, self.reason = ("active", "independent", "Internal scans remain independent") \
+                        if self.internal_inventory else ("pending", "", "Waiting for eligible scan radios")
+                    self.deadline = None
+                elif self.members or rows or self.required:
                     changed = signatures != self.node_signatures or self.topology_dirty
                     if self.phase == "shared" and self._popular() != self.popular:
                         self._request_topology_locked()
@@ -873,25 +821,9 @@ class Shared:
                     self.node_rows, self.node_signatures = rows, signatures
                     if len(self.members) + len(rows) > MAX_PARTICIPANTS:
                         self._retire_locked("Too many scan participants; restoring ordinary scans")
-                    # Ordinary NetworkManager scans cannot omit individual
-                    # channels. Use their whole enabled scope only when the
-                    # controlled workers cannot cover it. Otherwise allocate
-                    # every channel to USB/nodes and keep internal scans as a
-                    # temporary fallback until their full receipts are fresh.
-                    controllable = {f for member in self.members.values() for f in member.fingerprint[5]}
-                    controllable.update(f for row in rows.values() for f in row["legal_frequencies"])
-                    candidates = sorted((fp for fp in self.internal if not set(fp[5]).issubset(controllable) and
-                        fp in self.internal_receipts and
-                        0 <= self.clock() - self.internal_receipts[fp] < FRESH_SECONDS), key=lambda f: f[1:3])
-                    fixed, fixed_channels = [], set()
-                    for fp in candidates:
-                        if not fixed_channels.intersection(fp[5]):
-                            fixed.append(fp)
-                            fixed_channels.update(fp[5])
-                    fixed = tuple(fixed)
-                    changed = changed or fixed != self.fixed
+                    # Internal NetworkManager scans remain independent. Their
+                    # capability or receipts never remove controlled work.
                     if changed and not self.retired:
-                        self.fixed = fixed
                         self._restart_locked()
                     if self.deadline is not None and self.clock() >= self.deadline:
                         self._timeout_locked(rows)
@@ -1008,7 +940,6 @@ class Shared:
                     return
                 with self.lock:
                     replacement = set(f for m in self.members.values() if self._fresh(m) for f in m.current or ())
-                    replacement.update(f for fp in self.fixed for f in fp[5])
                 ok = not self.node_rows or self._node_call("commit_channel_shares",
                     self.ticket, generation, replacement_frequencies=tuple(sorted(replacement)))
                 with self.lock:
@@ -1070,6 +1001,7 @@ class Shared:
         return completed
 
     def _internal_observer(self, fingerprint, token):
+        # Observational evidence only; it cannot qualify or reduce a share.
         def completed(adapter, outcome, duration):
             with self.lock:
                 if self.closed or self.retired or self._activity_stopped() or \
@@ -1104,19 +1036,10 @@ class Shared:
                                                 if a.get("external") is False and not a.get("disabled"))
                 self.internal_receipts = {fp: stamp for fp, stamp in self.internal_receipts.items() if fp in internal}
                 self.internal_tokens = {fp: token for fp, token in self.internal_tokens.items() if fp in internal}
-                for fp, plan in tuple(self.internal_plans.items()):
-                    if fp not in internal:
-                        plan.close()
-                        self.internal_plans.pop(fp)
                 for fp in internal:
                     if fp not in self.internal_tokens:
                         self.next_internal_token += 1
                         self.internal_tokens[fp] = self.next_internal_token
-                    if fp not in self.internal_plans or self.internal_plans[fp].closed or \
-                            self.internal_plans[fp].token != self.internal_tokens[fp]:
-                        if fp in self.internal_plans:
-                            self.internal_plans[fp].close()
-                        self.internal_plans[fp] = _InternalFallback(self, fp, self.internal_tokens[fp])
                 self.independent_participant_count = sum(a.get("external") is True and a.get("radio_id") not in eligible
                                                          for a in adapters)
                 self.inventory = eligible
@@ -1128,8 +1051,6 @@ class Shared:
                 self.tuning_eased = {identity for identity in self.tuning_eased if identity in present}
                 for identity, (fp, _) in eligible.items():
                     self._target_locked(("usb", identity), fp[5])
-                for fp in internal:
-                    self._target_locked(("internal", fp[1], fp[2]), fp[5])
                 if not self.retired:
                     self._reconcile_locked()
             self._tick()
@@ -1154,8 +1075,7 @@ class Shared:
                                 self.physical_failures.get(adapter.get("radio_id"), 0) >= MAX_PHYSICAL_FAILURES):
                         out.append(dict(adapter, scan_plan=self.paused, shared_scan=True))
                     elif fp in self.internal:
-                        out.append(dict(adapter, scan_plan=self.internal_plans[fp], shared_scan=True,
-                                        scan_observer=self._internal_observer(fp, self.internal_tokens[fp])))
+                        out.append(dict(adapter, scan_observer=self._internal_observer(fp, self.internal_tokens[fp])))
                     else:
                         out.append(adapter)
                 return out
@@ -1210,7 +1130,6 @@ class Shared:
                           if not self.closed and not self.retired and self.state == "active" and self.phase == "shared"
                           else 0)
             remaining = None
-            idle_internal = {fp for fp in self.internal if self._internal_idle_locked(fp)}
             if self.retired and self.recovery_state in ("stabilizing", "backoff"):
                 now = self.clock()
                 until = max(now if self.recovery_due is None else self.recovery_due,
@@ -1233,11 +1152,9 @@ class Shared:
                     "popular_history_ready": self.popular_history_ready,
                     "popular_channel_count": self.popular_channel_count,
                     "independent_participant_count": min(64, self.independent_participant_count + self.independent_node_count +
-                        len(self.suspended_nodes) +
-                        sum(fp not in self.fixed and fp not in idle_internal for fp in self.internal_inventory)),
+                        len(self.suspended_nodes) + len(self.internal_inventory)),
                     "independent_count_known": self.independent_count_known,
-                    "internal_scan_paused_count": len(idle_internal),
-                    "internal_scan_fallback_count": len(self.internal_inventory) - len(idle_internal),
+                    "internal_scan_independent_count": len(self.internal_inventory),
                     "internal_background_uncontrolled": bool(self.internal_inventory),
                     "participant_count": len(self.members) + len(self.node_rows),
                     "usb_participant_count": len(self.members), "node_participant_count": len(self.node_rows),
@@ -1253,8 +1170,6 @@ class Shared:
                 self.generation += 1
                 self.deadline = None
                 self.recoverable, self.recovery_state, self.recovery_due = False, "", None
-                for plan in self.internal_plans.values():
-                    plan.close()
             self._cleanup()
             if self.guard is not None:
                 self.guard.close()

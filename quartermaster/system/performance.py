@@ -63,12 +63,12 @@ def channel_priority_snapshot(status):
                     status.get("state") == "active" and status.get("phase") == "shared")):
             out.update(priority_usb_participant_count=priority, full_usb_participant_count=full)
         out.update(shared_recovery_snapshot(status))
-        if status.get("phase") in ("preparing", "expanding", "settling", "shared", "recovering", "restoring", "ordinary"):
+        if status.get("phase") in ("preparing", "expanding", "settling", "shared", "recovering", "restoring", "ordinary", "independent"):
             out["phase"] = status["phase"]
         # Counts describe the plan, not RF coverage. Never copy assignment
         # interfaces, node identifiers, frequency lists or free-form reasons.
         for key in ("participant_count", "fixed_participant_count", "usb_participant_count", "node_participant_count",
-                    "internal_scan_paused_count", "internal_scan_fallback_count"):
+                    "internal_scan_independent_count"):
             value = status.get(key)
             if type(value) is int and 0 <= value <= 32:
                 out[key] = value

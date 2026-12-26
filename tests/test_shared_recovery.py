@@ -101,7 +101,7 @@ def test_timeout_recovery_requires_new_full_scans_and_internal_receipts(make):
     assert test.subject.fixed == ()
     test.settle()
     assert test.subject.fixed == ()
-    assert test.subject.status["internal_scan_paused_count"] == 1
+    assert test.subject.status["internal_scan_independent_count"] == 1
     assert test.subject.status["recovery_state"] == ""
     assert test.subject.status["reason_code"] == "handoff-timeout"
     test.subject.close()
@@ -485,8 +485,8 @@ def test_stock_auto_keeps_settings_and_never_acquires_usb_ownership():
     subject = shared_scan.Shared(cfg)
     rows = [INTERNAL]
     sources = subject.attach(rows)
-    assert len(sources) == 1 and isinstance(sources[0]["scan_plan"], shared_scan._InternalFallback)
-    assert "scan_plan" not in sources[0]["scan_plan"].prepare(sources[0], threading.Event())
+    assert len(sources) == 1 and "scan_plan" not in sources[0]
+    assert not sources[0].get("shared_scan") and "scan_freqs" not in sources[0]
     sources[0]["scan_observer"](sources[0], "completed", .1)
     subject._tick()
     subject._tick()

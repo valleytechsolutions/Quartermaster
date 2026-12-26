@@ -152,10 +152,10 @@ finds the corresponding saved recordings; the aircraft and LoRa screens also lin
 
 ## Reproduce the CPU measurement
 
-Development reports also distinguish internal application scanners paused behind confirmed controlled
-coverage from scanners providing fallback. `internal_background_uncontrolled` remains true when
-NetworkManager owns an internal radio, even if Quartermaster's requests are paused. These are application
-policy counters, not measurements of RF silence or successful reception.
+Development reports identify ordinary internal scanners with `internal_scan_independent_count` and
+include them in the independent-radio total. `internal_background_uncontrolled` remains true when
+NetworkManager owns an internal radio. Internal application scans continue alongside controlled shares;
+these policy counters do not measure RF silence or successful reception.
 
 Run `python3 tools/bench_long_drive.py` for deterministic offline tracker-retention and summary-tail repair
 workloads at 30,000 and 100,000 synthetic networks. It verifies retained journal counts and records memory

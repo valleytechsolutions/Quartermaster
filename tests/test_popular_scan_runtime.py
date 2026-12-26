@@ -325,8 +325,8 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
             subject._follow_adapters()
             for row in subject.fleet.adapters:
                 if row.get('external') is False:
-                    request = row['scan_plan'].prepare(row, threading.Event())
-                    row['scan_observer'](request, 'unverified' if request.get('scan_policy') == 'shared-idle' else 'completed', .1)
+                    assert 'scan_plan' not in row and not row.get('shared_scan')
+                    row['scan_observer'](row, 'completed', .1)
                     continue
                 request = row['scan_plan'].prepare(row, threading.Event())
                 if request.get('scan_policy') == 'selected-bands':
@@ -359,7 +359,7 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
             assert subject.counters['observations'] == 3
         assert choice.status['priority_usb_participant_count'] == 1
         assert choice.status['usb_participant_count'] == 2 and choice.status['fixed_participant_count'] == 0
-        assert choice.status['internal_scan_paused_count'] == 1
+        assert choice.status['internal_scan_independent_count'] == 1
     finally:
         subject.stop()
         if scanner is not None:

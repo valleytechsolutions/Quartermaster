@@ -1,4 +1,4 @@
-"""Internal connection preservation and receipt-gated application scan fallback."""
+"""Internal NetworkManager scans stay independent of controlled channel ownership."""
 
 from copy import deepcopy
 from types import SimpleNamespace
@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from quartermaster.radio import channel_priority, shared_scan, wifi
+from quartermaster.ui import channel_priority as labels
 from tests import test_shared_scan as helpers
 from tests.test_shared_scan import FREQUENCIES, INTERNAL, Nodes, Proxy, assert_partition, radio
 
@@ -13,34 +14,36 @@ make = helpers.make
 
 
 def internal_request(test, source=None):
-    source = source or test.sources()[0]
-    return source["scan_plan"].prepare(source, test.halt)
+    source = source or next(row for row in test.sources() if row.get("external") is False)
+    assert "scan_plan" not in source and "scan_freqs" not in source
+    assert source.get("scan_policy") in (None, "", "auto") and not source.get("shared_scan")
+    return source
 
 
-@pytest.mark.parametrize("radios", [[], [radio(1, FREQUENCIES[:9])], [radio(1), radio(2)],
-    [radio(1, FREQUENCIES[:9]), radio(2)],
-    [dict(radio(1), scan_selection=["5", "6"])],
-    [radio(1, [2412, 5180, 5955])]])
-def test_internal_app_fallback_respects_complete_capability_and_saved_limits(make, radios):
+@pytest.mark.parametrize("mode", ["auto", "popular", "coordinated"])
+@pytest.mark.parametrize("radios", [[], [radio(1, FREQUENCIES[:3])], [radio(1, FREQUENCIES[:9])],
+    [radio(1)], [radio(1), radio(2)], [radio(1, FREQUENCIES[:9]), radio(2)],
+    [dict(radio(1), scan_selection=["5", "6"])], [radio(1, [2412, 5180, 5955])]])
+def test_internal_scans_continue_without_reserving_any_controlled_channels(make, mode, radios):
     original = deepcopy([INTERNAL] + radios)
-    test = make(original)
-    before = internal_request(test)
-    assert "scan_freqs" not in before and "scan_plan" not in before
+    test = make(original, cfg={"wifi_channel_priority": mode})
+    internal_request(test)
     test.settle()
     controllable = {f for row in radios for f in row["freqs"]
                     if shared_scan.frequency_band(f) in row.get("scan_selection", row["bands"])}
-    covered = set(INTERNAL["freqs"]).issubset(controllable)
-    prepared = internal_request(test)
-    assert (prepared.get("scan_policy") == "shared-idle") is covered
-    assert test.subject.status["internal_scan_paused_count"] == int(covered)
-    assert test.subject.status["internal_scan_fallback_count"] == int(not covered)
-    assert test.subject.status["internal_background_uncontrolled"] is True
-    assert test.subject.status["fixed_participant_count"] == int(not covered)
-    assert_partition(test.subject, set(INTERNAL["freqs"]) | controllable)
-    if not covered:
-        # The ordinary fallback cannot select only missing channels. Its whole
-        # band stays together, avoiding a permanent partial USB overlap.
-        assert not any(set(INTERNAL["freqs"]) & set(m.current) for m in test.subject.members.values())
+    request = internal_request(test)
+    assert request["connected"] and request["default_route"]
+    status = test.subject.status
+    assert status["internal_scan_independent_count"] == status["independent_participant_count"] == 1
+    assert status["internal_background_uncontrolled"] is True
+    assert status["fixed_participant_count"] == 0 and not test.subject.fixed
+    assert_partition(test.subject, controllable)
+    assert test.subject.required == tuple(sorted(controllable)) and not test.subject.uncovered
+    if not radios:
+        assert test.subject.phase == "independent"
+        assert labels.phase_words(status) == "Independent scanning" and not labels.shared_applied(status)
+    else:
+        assert labels.phase_words(status) == "Some radios scan independently"
     assert test.adapters == original
     assert not any(p.iface == INTERNAL["interface"] for p in Proxy.instances)
 
@@ -51,15 +54,27 @@ def test_both_identical_triband_usb_radios_contribute_disjoint_low_and_high_shar
     assert_partition(test.subject, FREQUENCIES)
     assert all({shared_scan.frequency_band(f) for f in m.current} == {"2.4", "5", "6"}
                for m in test.subject.members.values())
-    assert internal_request(test)["scan_policy"] == "shared-idle"
+    internal_request(test)
+
+
+def test_internal_only_removal_and_return_never_claims_controlled_coverage(make):
+    test = make([INTERNAL])
+    test.settle()
+    test.adapters.clear()
+    assert test.sources() == []
+    assert test.subject.state == "pending"
+    assert test.subject.status["internal_scan_independent_count"] == 0
+    test.adapters.append(deepcopy(INTERNAL))
+    test.settle()
+    internal_request(test)
+    assert test.subject.phase == "independent" and not test.subject.required
 
 
 @pytest.mark.parametrize("failure", ["unplug", "stale", "proxy", "failed", "topology", "retired"])
-def test_internal_resumes_at_next_boundary_when_confirmed_replacement_is_lost(make, failure):
+def test_controlled_coverage_loss_never_changes_internal_requests(make, failure):
     test = make([INTERNAL, radio(1)])
     test.settle()
     pinned = test.sources()[0]
-    assert internal_request(test, pinned)["scan_policy"] == "shared-idle"
     member = next(iter(test.subject.members.values()))
     if failure == "unplug":
         test.adapters.pop()
@@ -75,27 +90,41 @@ def test_internal_resumes_at_next_boundary_when_confirmed_replacement_is_lost(ma
     else:
         test.subject._retire_locked("synthetic retirement")
     request = internal_request(test, pinned)
-    assert "scan_freqs" not in request and "scan_plan" not in request
     assert request["connected"] and request["default_route"]
-    assert not test.subject.status["internal_scan_paused_count"]
+    assert test.subject.status["internal_scan_independent_count"] == 1
 
 
-def test_unplug_and_return_restores_then_pauses_internal_only_after_full_receipt(make):
+def test_unplug_and_return_keeps_internal_scans_and_requalifies_controlled_shares(make):
     test = make([INTERNAL, radio(1)])
     test.settle()
     test.adapters.pop()
     test.settle()
-    assert "scan_freqs" not in internal_request(test)
-    assert test.subject.fixed
+    internal_request(test)
+    assert not test.subject.fixed and test.subject.uncovered == tuple(FREQUENCIES)
     test.adapters.append(radio(1))
     test.cycle(accept=False)
-    assert "scan_freqs" not in internal_request(test)
+    internal_request(test)
+    assert test.subject.state != "active"
     test.settle()
-    assert internal_request(test)["scan_policy"] == "shared-idle"
+    internal_request(test)
     assert_partition(test.subject, FREQUENCIES)
 
 
-def test_old_internal_plan_cannot_suppress_a_reused_interface(make):
+def test_internal_observations_are_not_controlled_coverage_receipts(make):
+    test = make([INTERNAL, radio(1)])
+    test.settle()
+    source = internal_request(test)
+    member = next(iter(test.subject.members.values()))
+    generation, receipt = test.subject.generation, member.receipt
+    for outcome in ("completed", "error", "unverified"):
+        source["scan_observer"](source, outcome, .3)
+        test.subject._tick()
+        assert test.subject.generation == generation and member.receipt == receipt
+        assert not test.subject.fixed
+        assert_partition(test.subject, FREQUENCIES)
+
+
+def test_old_internal_source_cannot_control_reappeared_interface(make):
     test = make([INTERNAL, radio(1)])
     test.settle()
     old = test.sources()[0]
@@ -103,42 +132,44 @@ def test_old_internal_plan_cannot_suppress_a_reused_interface(make):
     test.sources()
     test.adapters.insert(0, deepcopy(INTERNAL))
     test.settle()
-    assert "scan_freqs" not in internal_request(test, old)
-    assert internal_request(test)["scan_policy"] == "shared-idle"
-
-
-def test_old_internal_failure_cannot_clear_replacement_receipt(make):
-    test = make([INTERNAL])
-    test.settle()
-    old = test.sources()[0]
-    test.adapters.clear()
-    test.sources()
-    test.adapters.append(deepcopy(INTERNAL))
-    test.settle()
     receipts = dict(test.subject.internal_receipts)
-    old["scan_plan"].failed(old, OSError("late failure"))
+    old["scan_observer"](old, "error", .1)
     assert test.subject.internal_receipts == receipts
+    internal_request(test, old)
+    internal_request(test)
 
 
-def test_stop_during_internal_prepare_cannot_start_an_ordinary_request(make):
-    stopped = []
-    test = make([INTERNAL], stopping=lambda: bool(stopped))
-    source = test.sources()[0]
-    test.subject._tick = lambda: stopped.append(True)
-    with pytest.raises(shared_scan._Transition, match="stopping"):
-        internal_request(test, source)
-
-
-def test_native_node_full_receipts_can_cover_internal_but_expiry_restores_fallback(make):
+def test_native_node_receipt_and_expiry_never_pause_internal(make):
     nodes = Nodes()
     nodes.rows["node-1"].update(legal_frequencies=tuple(INTERNAL["freqs"]), frequencies=tuple(INTERNAL["freqs"]))
     test = make([INTERNAL], nodes=nodes, owner=object())
     nodes.clock = lambda: test.now
     test.settle()
-    assert internal_request(test)["scan_policy"] == "shared-idle"
+    internal_request(test)
     assert_partition(test.subject, INTERNAL["freqs"])
     test.now += 10.
-    assert "scan_freqs" not in internal_request(test)
+    test.subject._tick()
+    internal_request(test)
+    assert test.subject.state != "active" or test.subject.uncovered
+
+
+@pytest.mark.parametrize("usb_bands,node_freqs", [
+    (("2.4", "5", "6"), FREQUENCIES[:9]),
+    (("5", "6"), FREQUENCIES[:9]),
+    (("2.4", "5", "6"), FREQUENCIES[3:9]),
+])
+def test_two_triband_radios_and_scout_keep_exact_controlled_partition(make, usb_bands, node_freqs):
+    nodes = Nodes()
+    nodes.rows["node-1"].update(legal_frequencies=tuple(node_freqs), frequencies=tuple(node_freqs))
+    radios = [dict(radio(1), scan_selection=list(usb_bands)), dict(radio(2), scan_selection=list(usb_bands))]
+    test = make([INTERNAL] + radios, nodes=nodes, owner=object())
+    nodes.clock = lambda: test.now
+    test.settle()
+    allowed = {f for f in FREQUENCIES if shared_scan.frequency_band(f) in usb_bands}
+    assert_partition(test.subject, allowed | set(node_freqs))
+    internal_request(test)
+    assert test.subject.status["node_participant_count"] == 1
+    assert all(set(m.current) <= allowed for m in test.subject.members.values())
 
 
 def test_popular_usb_ownership_includes_low_band_with_internal_and_node(make, tmp_path):
@@ -154,15 +185,14 @@ def test_popular_usb_ownership_includes_low_band_with_internal_and_node(make, tm
     assert_partition(test.subject, FREQUENCIES)
     assert set(popular).isdisjoint(test.subject.node_targets["node-1"])
     assert set(popular) <= {f for m in test.subject.members.values() for f in m.current}
-    assert internal_request(test)["scan_policy"] == "shared-idle"
+    internal_request(test)
 
 
-def test_paused_internal_scanner_sends_no_nm_trigger_and_resumes_real_scan_on_loss(make):
+def test_internal_adapter_scanner_uses_ordinary_scan_before_and_after_controlled_loss(make):
     test = make([INTERNAL, radio(1)])
     test.settle()
-    source = test.sources()[0]
     scanned = []
-    scanner = wifi.AdapterScanner(source, clock=lambda: test.now,
+    scanner = wifi.AdapterScanner(internal_request(test), clock=lambda: test.now,
         requester=SimpleNamespace(close=lambda: None),
         health_reader=lambda *args: {"rfkill": "", "admin_up": True})
     def scan():
@@ -172,11 +202,24 @@ def test_paused_internal_scanner_sends_no_nm_trigger_and_resumes_real_scan_on_lo
     scanner._scan = scan
     try:
         assert scanner.scan() == []
-        assert scanned == [] and scanner.last_scan_outcome == "unverified"
-        assert scanner.active_policy == "shared-idle" and scanner.sweeps == 0
+        assert scanned == [True] and scanner.last_scan_outcome == "completed"
+        assert scanner.active_policy == "auto"
         test.adapters.pop()
         test.sources()
         scanner.scan()
-        assert scanned == [True] and scanner.active_policy == "auto"
+        assert scanned == [True, True] and scanner.active_policy == "auto"
+    finally:
+        scanner.close()
+
+
+def test_stopping_ordinary_internal_scanner_prevents_another_request(make):
+    test = make([INTERNAL])
+    test.settle()
+    scanner = wifi.AdapterScanner(internal_request(test), requester=SimpleNamespace(close=lambda: None),
+        health_reader=lambda *args: {"rfkill": "", "admin_up": True})
+    scanner._scan = lambda: pytest.fail("A stopped internal scanner must not request another scan")
+    try:
+        scanner.halt.set()
+        assert scanner.scan() == [] and scanner.last_scan_outcome == "cancelled"
     finally:
         scanner.close()

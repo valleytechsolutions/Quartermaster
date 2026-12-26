@@ -185,7 +185,10 @@ def test_removing_all_usb_restores_scout_coverage_and_replug_rebalances(system):
     system.settle()
     restored = system.manager.channel_participants(system.owner)[0]
     assert not system.host.subject.retired
-    assert system.host.subject.status["uncovered_channels"] == 3
+    missing = set(ALL_WIFI) - set(restored["legal_frequencies"])
+    assert set(system.host.subject.uncovered) == missing
+    assert system.host.subject.status["uncovered_channels"] == len(missing)
+    assert system.host.subject.status["internal_scan_independent_count"] == 1
     assert restored["frequencies"] == restored["legal_frequencies"]
     assert restored["operational_claim"]
     assert not system.manager.commit_channel_shares(ticket, generation, ALL_WIFI)
@@ -201,9 +204,8 @@ def test_removing_all_usb_restores_scout_coverage_and_replug_rebalances(system):
 def test_stock_plus_scout_without_usb_uses_configured_band_and_fresh_receipts(system):
     system.host.adapters = [item for item in system.host.adapters if item.get("external") is False]
     system.settle()
-    expected = tuple(frequency(item) for item in planner.channels("US"))
-    assert_partition(system.host.subject, expected)
     row = system.manager.channel_participants(system.owner)[0]
+    assert_partition(system.host.subject, row["legal_frequencies"])
     assert row["frequencies"] == row["legal_frequencies"]
     assert row["operational_claim"] and row["share_phase"] == "committed"
     assert system.host.subject.status["usb_participant_count"] == 0
