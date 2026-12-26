@@ -60,7 +60,9 @@ The optional HG board profile is experimental; physical hardware acceptance is p
 
 ## Easiest way: flash a ready image
 
-Each Raspberry Pi release has two ready SD card images, one for each HAT. They boot straight into Quartermaster. You do not need to type any commands.
+After both image builds and first-boot checks pass, a Raspberry Pi release offers two ready SD card images, one for each HAT. They boot straight into Quartermaster. You do not need to type any commands for flashing and first boot.
+
+**Check the [Pi release notes and Assets](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.13) before downloading an image or its Imager manifest.** The application package can be available while images are still pending. In that case, use the last published image pair identified in the release notes, then install the current app package using **Updating** under [Good to know](#good-to-know). The version and filenames below describe this guide's image release; use them only once those assets have been published. An app update does not replace the operating system, kernel or firmware on the card.
 
 1. Install [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer. Use the newest version.
 2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.5.13/quartermaster.rpi-imager-manifest) and open it. It is a small file that tells Imager where the two images are. Imager starts with the Quartermaster images in its list.
