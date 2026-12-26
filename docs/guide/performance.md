@@ -165,6 +165,18 @@ finds the corresponding saved recordings; the aircraft and LoRa screens also lin
 
 ## Reproduce the CPU measurement
 
+Repeated recent-network display queries reuse a bounded result until another observation or tracker
+removal changes it. The cache holds at most eight queries of 64 entries each; larger requests remain
+complete and uncached. This reduces repeated display work without skipping observations or changing
+which sightings are recorded. Saving also shares common metadata within each journal part, with a
+128-string pool and a 256-character admission limit. Longer values remain complete in the output.
+The compactor still retains the metadata and extrema needed for each device; it is not constant-memory.
+
+Alert file writes and syncs use a separate lock from live alert display state. Slow storage can still
+delay the writer, but it no longer holds the banner and counter lock. Accepted writes, explicit discard
+and close retain their existing ordering. These changes do not shorten radio dwell or prove faster
+over-the-air scanning.
+
 Development reports identify ordinary internal scanners with `internal_scan_independent_count` and
 include them in the independent-radio total. `internal_background_uncontrolled` remains true when
 NetworkManager owns an internal radio. Internal application scans continue alongside controlled shares;
