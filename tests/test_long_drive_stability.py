@@ -53,6 +53,31 @@ def test_forgotten_device_reappears_with_original_part_extremes_and_counts():
     assert tracker.kept == 0
 
 
+def test_eviction_indexes_survive_reappearance_and_rotation_without_scanning_the_part():
+    class Unwalked(list):
+        def __iter__(self):
+            raise AssertionError("evicting records must not walk the whole journal's device list")
+
+    tracker = Tracker(extremes=True, accuracy=lambda fix: fix["accuracy"])
+    held = []
+    for cycle in range(10):
+        tracker._parted = Unwalked(tracker._parted)
+        for index in range(3):
+            device, _, _ = tracker.observe(WIFI, "02:00:00:00:00:%02X" % index, -60, NOW + cycle, FIX)
+            held.append(device)
+        tracker.take_extremes()
+        assert len(tracker.forget(0, NOW + cycle + 1)) == 3
+        assert tracker.kept == 3
+        tracker._parted = tracker._parted[:]
+    assert tracker.reset_part() == 3
+    assert all(device.part is None and device.part_index is None for device in held)
+    # The first index is reused by a new journal, never by an older live record.
+    device, _, _ = tracker.observe(WIFI, "02:00:00:00:00:00", -55, NOW + 20, FIX)
+    assert device.part_index == 0
+    assert tracker.forget(0, NOW + 21) == [device]
+    assert tracker.reset_part() == 1 and device.part is None and device.part_index is None
+
+
 class ReadBound:
     def __init__(self, stream, reads):
         self.stream, self.reads = stream, reads
