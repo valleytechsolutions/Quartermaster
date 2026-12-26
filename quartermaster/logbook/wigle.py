@@ -197,7 +197,12 @@ def compact(journal, path, names=None):
             header[1] != ",".join(COLUMNS) + "\n" or unparsed and not found:
         raise OSError(errno.EINVAL, "Recording journal is invalid; original kept")
     kept, counts = [], {}
-    for (kind, mac), (ends, ssid, auth) in found.items():
+    # Conversion must not retain every set of extrema alongside the completed
+    # row plan. Preserve callback order with a small key snapshot, then release
+    # each entry as its offsets are transferred. Long drives can compact a part
+    # while the next part is still collecting on the same low-memory host.
+    for kind, mac in list(found):
+        ends, ssid, auth = found.pop((kind, mac))
         if names:
             known = names(kind, mac, ssid, auth)
             if known is None:
