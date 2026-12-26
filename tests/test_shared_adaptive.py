@@ -154,7 +154,7 @@ def test_known_scope_revision_removes_disabled_target_but_unplug_preserves_it(ma
 
 def test_dual_band_internal_is_credited_as_indivisible_full_ordinary_work(make):
     internal = dict(INTERNAL, bands=["2.4", "5"], freqs=FREQUENCIES[:9])
-    test = make([internal, radio(1)])
+    test = make([internal, radio(1, FREQUENCIES[3:])])
     test.settle()
     assert_partition(test.subject, FREQUENCIES)
     assert test.subject.members[radio(1)["radio_id"]].current == tuple(FREQUENCIES[9:])

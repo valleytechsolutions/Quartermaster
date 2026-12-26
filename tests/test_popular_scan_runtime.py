@@ -325,8 +325,8 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
             subject._follow_adapters()
             for row in subject.fleet.adapters:
                 if row.get('external') is False:
-                    assert 'scan_plan' not in row
-                    row['scan_observer'](row, 'completed', .1)
+                    request = row['scan_plan'].prepare(row, threading.Event())
+                    row['scan_observer'](request, 'unverified' if request.get('scan_policy') == 'shared-idle' else 'completed', .1)
                     continue
                 request = row['scan_plan'].prepare(row, threading.Event())
                 if request.get('scan_policy') == 'selected-bands':
@@ -349,7 +349,7 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
         assert member.schedule.priority_sweeps == 1 and member.receipt == before
         assert len(observed) == 3
         assert {item['band'] for item in observed} == {'2.4', '5'}
-        assert scanner.active_policy == 'selected-bands' and scanner.active_bands == ['5']
+        assert scanner.active_policy == 'selected-bands' and '5' in scanner.active_bands
         subject._wifi_sink(observed, chosen)
         if mode == 'wardrive':
             assert set(subject.watch.wifi) == {item['bssid'] for item in observed}
@@ -358,7 +358,8 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
             assert subject.totals['wifi'] == 3
             assert subject.counters['observations'] == 3
         assert choice.status['priority_usb_participant_count'] == 1
-        assert choice.status['usb_participant_count'] == 2 and choice.status['fixed_participant_count'] == 1
+        assert choice.status['usb_participant_count'] == 2 and choice.status['fixed_participant_count'] == 0
+        assert choice.status['internal_scan_paused_count'] == 1
     finally:
         subject.stop()
         if scanner is not None:

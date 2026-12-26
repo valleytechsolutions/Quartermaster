@@ -295,7 +295,9 @@ def test_old_helper_reports_unavailable_without_preventing_owned_scan():
 
 
 def test_emptied_share_applies_power_guard_undo_without_another_scan():
-    test = Harness([INTERNAL, radio(1, FREQUENCIES[:3])], cfg={"radio_tuning": True})
+    # The internal radio retains its indivisible fallback because USB cannot
+    # cover its complete scope. Its first receipt can therefore empty USB work.
+    test = Harness([INTERNAL, radio(1, FREQUENCIES[:2])], cfg={"radio_tuning": True})
     test.subject.proxy_class = TunedProxy
     try:
         test.settle(internal=False)

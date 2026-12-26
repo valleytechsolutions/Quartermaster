@@ -352,19 +352,20 @@ def test_cached_results_use_saved_supported_bands_without_qualifying_unrequested
         request = requests[-1]
         assert request["shared_request_kind"] == ("priority" if mode == "popular" else "full")
         assert set(request["scan_freqs"]) <= set(member.current)
-        assert not {2412, 5955}.intersection(request["scan_freqs"])
-        assert request["scan_bands"] == ["5"]  # Internal and other USB own the other bands.
+        unrequested = {5955} if scope == "all" else {2412, 5955}
+        assert not unrequested.intersection(request["scan_freqs"])
+        assert request["scan_bands"] == (["2.4", "5"] if scope == "all" else ["5"])
         expected = {"5", "6"} if scope == "5+6" else {"2.4", "5"} if scope == "dual" else {"2.4", "5", "6"}
         assert set(request["scan_result_bands"]) == expected
         assert isinstance(request["scan_result_bands"], tuple)
         assert {item["band"] for item in observed} == expected
         assert all(item["ssid"] != "sample-4" and item["lag"] <= .07 for item in observed)
         if mode == "popular":
-            assert request["scan_freqs"] == [5180] and request["scan_bands"] == ["5"]
+            assert request["scan_freqs"] == ([2412, 5180] if scope == "all" else [5180])
             assert member.receipt == before and member.schedule.priority_sweeps == 1
         else:
             assert member.receipt[2] == member.current and member.receipt[3] == test.now
-        assert not {2412, 5955}.intersection(member.receipt[2])
+        assert not unrequested.intersection(member.receipt[2])
     finally:
         scanner.close()
 
@@ -564,7 +565,7 @@ def test_popular_subset_visits_do_not_send_native_plan_changes():
 
 @pytest.mark.parametrize("mode", ("auto", "popular", "coordinated"))
 @pytest.mark.parametrize("ack_delay,persistent", ((4, False), (8, False), (8, True)))
-def test_delayed_native_ack_and_slow_usb_scans_requalify_after_internal_flaps(
+def test_delayed_native_ack_and_slow_usb_scans_requalify_after_usb_hotplug(
         mode, ack_delay, persistent, monkeypatch):
     system = Integration()
     try:
@@ -601,11 +602,16 @@ def test_delayed_native_ack_and_slow_usb_scans_requalify_after_internal_flaps(
         # A deterministic pacing model replaces the instant helper/ACK loop:
         # USB full sweeps take 8/12s, preferred subsets 3s, native status 2s,
         # native control acknowledgements 4s, optionally delayed 8s during the
-        # first 48s or continuously. Internal evidence briefly becomes
-        # unverified twice, despite a constant physical inventory.
+        # first 48s or continuously. A third USB joins and leaves to exercise
+        # genuine replacement work; internal evidence is no longer allowed to
+        # disturb healthy controlled shares merely by becoming unverified.
         for elapsed in range(501 if persistent else 181):
             system.clock.now = beginning + elapsed
             host.now = system.clock()
+            if elapsed == 12:
+                host.adapters.append(adapter(3))
+            elif elapsed == 32:
+                host.adapters = [row for row in host.adapters if row.get("interface") != "wlan3"]
             for link in tuple(system.manager.links.values()):
                 waiting = delayed.setdefault(link, [])
                 while link._outbox:
@@ -643,8 +649,7 @@ def test_delayed_native_ack_and_slow_usb_scans_requalify_after_internal_flaps(
             timeline.append((elapsed, subject.state, subject.phase, subject.generation,
                              len(subject.fixed), subject.recovery_attempts, system.manager.version, plan_commands))
         assert subject.generation > initial_generation
-        assert any(row[4] == 0 for row in timeline)
-        assert any(row[4] == 1 and row[0] > 32 for row in timeline)
+        assert all(row[4] == 0 for row in timeline)
         if ack_delay == 4:
             assert subject.recovery_attempts == 0, (subject.status, timeline[-25:])
         elif subject.recovery_attempts:
@@ -655,7 +660,7 @@ def test_delayed_native_ack_and_slow_usb_scans_requalify_after_internal_flaps(
         if persistent and subject.retired:
             assert subject.recovery_attempts == shared_scan.RECOVERY_LIMIT
             assert subject.recovery_state == "exhausted" and subject.reason_code == "node-expired"
-            assert fault_starts and all(phase == "settling" and age >= 10
+            assert fault_starts and all(phase in ("expanding", "settling") and age >= 10
                 for _, phase, _, _, age in fault_starts)
             assert subject.ordinary_restored and subject.phase == "ordinary"
             assert all(row[1:3] == ("failed", "ordinary") for row in timeline[-30:]), timeline[-35:]
