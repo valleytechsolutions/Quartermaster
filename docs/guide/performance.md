@@ -138,14 +138,19 @@ configuration, traceback text or network captures. It is never automatically upl
 
 ## ADS-B recording and upload receipts
 
-An HTTP 200 response alone no longer marks a Wardrift upload as delivered. Each CSV upload and each aircraft batch
-must return a positive integer `item_count` or an explicit `duplicate: true`. An empty/malformed receipt stays
-unconfirmed and retries. A reported error or zero accepted records is displayed as refused, with the file retained
-for inspection and manual retry. If a later aircraft batch fails, the message explains that earlier batches may
+An HTTP 200 response alone does not mark a Wardrift upload as delivered. Each upload needs a recognized receipt
+with valid counts or an explicit `duplicate: true`. Aircraft receipts can report `accepted: true` together with
+`capture.aircraft_count` and `adsb_count`. The parsed aircraft count must match the submitted batch, and reward
+credit is tracked separately, including zero. A generic `item_count` of zero does not override this confirmed
+aircraft receipt. Legacy count receipts remain supported. An empty, malformed or incomplete receipt stays
+unconfirmed. A reported error is displayed as refused, with the file retained for inspection and manual retry.
+If a later aircraft batch fails, the message explains that earlier batches may
 already be accepted. Confirmed batches are saved to the local upload list before another batch is sent; a later
 retry resumes after them. Duplicate receipts also allow a subsequent attempt to finish safely.
 
-WDGWars aircraft uploads require an explicit `ok: true` receipt. WiGLE uploads require `success: true`. An empty
+WDGWars aircraft uploads include the `networks`, `aircraft` and `meshcore_nodes` arrays in the signed request,
+with empty lists for the other record types. Imported and already-seen aircraft counts must account for the
+submitted records before the file is confirmed. WiGLE uploads require `success: true`. An empty
 response, HTML page or malformed JSON is not proof of delivery. If the local upload list cannot be saved, further
 requests pause until storage recovers, preserving the original files and any confirmed progress still in memory.
 Loss of power before a failed local save recovers can require a duplicate retry; service deduplication still matters.
