@@ -56,7 +56,7 @@ fi
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
 disk=$work/card.img
-loop='' mounted='' failed=0 booted=no starts=0 console=$work/console-0.log
+loop='' mounted='' failed=0 starts=0 console=$work/console-0.log
 failures=()
 
 running() {
@@ -91,7 +91,9 @@ show_card_journal() {
         log "The card's own journal"
         sudo -n journalctl --no-pager -o short-monotonic -D "$work/root/var/log/journal" 2>/dev/null |
             tail -n 200 || true
-        sudo -n tail -n 60 "$work/root/var/log/cloud-init-output.log" 2>/dev/null || true
+        log "The card's cloud-init logs"
+        sudo -n tail -n 200 "$work/root/var/log/cloud-init.log" \
+            "$work/root/var/log/cloud-init-output.log" 2>/dev/null || true
     fi
 }
 
@@ -111,7 +113,7 @@ cleanup() {
     stop_emulator
     if [ "$rc" != 0 ] || [ "$failed" != 0 ]; then
         [ -s "$console" ] && show_console
-        [ "$starts" -gt 0 ] && [ "$booted" = no ] && [ -f "$disk" ] && show_card_journal
+        [ "$starts" -gt 0 ] && [ -f "$disk" ] && show_card_journal
         [ "${#failures[@]}" = 0 ] || { log "Failed checks"; printf 'FAIL  %s\n' "${failures[@]}"; }
     fi
     [ -n "$mounted" ] && sudo -n umount "$mounted"
@@ -249,10 +251,21 @@ check() {
     fi
 }
 
+check_cloud_init() {
+    local when=$1 status
+    status=$(on_pi 'cloud-init status' | head -n 1) || true
+    check "$when: cloud-init" "$status" "status: done"
+    if [ "$status" != "status: done" ]; then
+        # Capture this start's cause before the restart can replace its status.
+        log "$when: cloud-init logs"
+        as_root 'tail -n 200 /var/log/cloud-init.log /var/log/cloud-init-output.log' || true
+    fi
+}
+
 checks() {
     local when=$1 unit app
     check "$when: SSH login" "$(on_pi id -un)" "$user"
-    check "$when: cloud-init" "$(on_pi 'cloud-init status' | head -n 1)" "status: done"
+    check_cloud_init "$when"
     check "$when: name" "$(on_pi hostname)" "$name"
     check "$when: card grown to its full size" \
         "$(on_pi 'df --output=size -BG / | tail -n 1' | tr -dc 0-9 |
@@ -326,7 +339,6 @@ report() {
 
 start_emulator
 settle
-booted=yes
 report "First start"
 checks "first start"
 

@@ -641,7 +641,7 @@ def test_a_failed_first_start_test_ends_with_its_failed_checks_and_never_asks_fo
     assert 'printf \'FAIL  %s\\n\' "${failures[@]}"' in script
     halt = re.search(r"^halted\(\) \{ grep -aqE '([^']+)' ", script, re.M).group(1)
     assert "sed -nE '1,/%s/p' \"$console\"" % halt in script
-    assert '[ "$starts" -gt 0 ] && [ "$booted" = no ] && [ -f "$disk" ] && show_card_journal' in script
+    assert '[ "$starts" -gt 0 ] && [ -f "$disk" ] && show_card_journal' in script
     assert not re.search(r"\bsudo (?!-n |-S -p '' )", script.replace("command -v sudo >", ""))
 
 

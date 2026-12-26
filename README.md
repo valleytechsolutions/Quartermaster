@@ -210,7 +210,9 @@ The AppStore and the one command above use stable CardputerZero builds. If you h
 
 The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.5.13 for the Pi is in the release called [Quartermaster 1.5.13 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.13). A new Pi release is marked **Pre-release** until it has been tested.
 
-It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. The easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
+It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. When available, the easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
+
+**Check image availability first.** The app package can be published before the ready images. Both images must pass their build and first-boot checks before either image or its Imager manifest is added. Check the [Pi release notes and Assets](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.13) before following the image steps below. If those files are still pending, the notes identify the last published image pair; flash that pair and then install the current Pi app package. Existing installations can update the app without reflashing.
 
 1. Install the newest [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer.
 2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.5.13/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
@@ -223,7 +225,7 @@ The [DIY guide](docs/diy.md#easiest-way-flash-a-ready-image) has every step in m
 
 **Log in.** The images log in as user `pi` with password `pi`, and SSH is on. From a computer on the same network, type `ssh pi@quartermaster.local`. Change the password right away: log in, type `passwd` and follow the prompts. A user set in Raspberry Pi Imager replaces this login.
 
-**The image files.** The release also has both images as files, each named after its HAT. You need them only to write a card without the Imager list:
+**The image files.** After the image checks pass, the release provides both files named below. You need them only to write a card without the Imager list. A filename in this guide does not mean its download has been published:
 
 | Your HAT | Its image file |
 | --- | --- |
