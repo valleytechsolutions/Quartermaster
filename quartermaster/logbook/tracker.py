@@ -339,23 +339,30 @@ class Tracker:
         if kind not in self._recent_rows or kind in self._recent_dirty:
             return
         rows = self._recent_rows[kind]
-        row = (-device.last_seen, device.order, device)
+        stamp = -device.last_seen
         old = self._recent_members.get(device.order)
         if old is not None:
-            if old[:2] == row[:2]:
+            if old[0] == stamp:
                 return
-            if row[:2] > old[:2] and self._held[kind] > len(rows):
+            if stamp > old[0] and self._held[kind] > len(rows):
                 # Moving an indexed device backwards can expose a previously
                 # excluded candidate. Refill from a snapshot on the next query.
                 self._invalidate_recent(kind)
                 return
             rows.remove(old)
             del self._recent_members[device.order]
-        if len(rows) < RECENT_CACHE_ROWS or row[:2] < rows[-1][:2]:
+        # Discovery order is unique, so tuple comparisons never reach Device.
+        # Normal forward observations belong at the front without a search.
+        row = (stamp, device.order, device)
+        if not rows or row < rows[0]:
+            rows.insert(0, row)
+        elif len(rows) < RECENT_CACHE_ROWS or row < rows[-1]:
             bisect.insort(rows, row)
-            self._recent_members[device.order] = row
-            if len(rows) > RECENT_CACHE_ROWS:
-                self._recent_members.pop(rows.pop()[1], None)
+        else:
+            return
+        self._recent_members[device.order] = row
+        if len(rows) > RECENT_CACHE_ROWS:
+            self._recent_members.pop(rows.pop()[1], None)
 
     def recent(self, limit=50, kinds=None):
         """The devices heard last, newest first, and those heard in the same moment in the order they were found.
