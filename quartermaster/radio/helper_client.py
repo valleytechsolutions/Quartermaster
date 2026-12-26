@@ -6,13 +6,16 @@ connection closes, so a crash of the app leaves no adapter in monitor mode.
 
 import errno
 import json
+import os
 import queue
 import socket
 import struct
 import threading
 import time
 
-SOCKET = "/run/quartermaster/radio.sock"
+# Desktop packages have their own systemd socket. Read the same override as
+# radiod before defaults are bound, including in isolated scan subprocesses.
+SOCKET = os.environ.get("QM_RADIO_SOCKET") or "/run/quartermaster/radio.sock"
 HEADER = struct.Struct("<IIId")
 TIMEOUT = 25.0
 MAX_ID = 2 ** 31 - 1
