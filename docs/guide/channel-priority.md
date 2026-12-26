@@ -41,10 +41,15 @@ constraints. Two radios can both show **5 + 6 GHz** while owning different indiv
 adapter cannot receive 6 GHz work. A radio selected for **5 GHz only** stays within that limit throughout
 qualification, sharing, fallback and recovery. Disabled radios remain excluded.
 
-The built-in Wi-Fi retains NetworkManager control and its internet role. A fresh matching completed scan
-is required before its ordinary channel coverage removes duplicate work from another receiver. There is
-no unconditional rule that USB adapters only scan 5 and 6 GHz. The allocation depends on available radios,
-their constraints and current evidence. Bluetooth keeps its selected controller.
+The built-in Wi-Fi retains NetworkManager control and its internet role. In the development update,
+capable controlled USB radios and nodes can share its 2.4 GHz work too. Once fresh full-share completions
+confirm replacement coverage, Quartermaster pauses its own internal scan requests. Failed or stale
+replacement coverage resumes ordinary internal scans at the next scan boundary. If controlled radios
+cannot cover the internal radio's whole enabled scope, the internal radio retains that scope as fallback
+work. NetworkManager can still perform its own background scans; this does not guarantee globally
+exclusive radio activity. See [internal scan fallback](../design/internal-scan-fallback.md).
+The allocation depends on available radios, their constraints and current evidence. Bluetooth keeps
+its selected controller.
 
 On CardputerZero, a configured Scout Cap scanner can participate through its top connector while its own
 USB socket remains empty. Its saved Wi-Fi bands constrain its share. Its separate GPS connection and

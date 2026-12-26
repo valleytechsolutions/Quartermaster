@@ -152,6 +152,16 @@ finds the corresponding saved recordings; the aircraft and LoRa screens also lin
 
 ## Reproduce the CPU measurement
 
+Development reports also distinguish internal application scanners paused behind confirmed controlled
+coverage from scanners providing fallback. `internal_background_uncontrolled` remains true when
+NetworkManager owns an internal radio, even if Quartermaster's requests are paused. These are application
+policy counters, not measurements of RF silence or successful reception.
+
+Run `python3 tools/bench_long_drive.py` for deterministic offline tracker-retention and summary-tail repair
+workloads at 30,000 and 100,000 synthetic networks. It verifies retained journal counts and records memory
+and processing measurements. It does not reproduce a physical device freeze or prove multi-hour radio
+reliability. Completed recordings, GPS and hardware settings are not opened by this benchmark.
+
 Run `python3 tools/bench_positions.py` in a Linux source checkout. It compares the old linear nearest-fix lookup with
 the new batch index on deterministic synthetic data, includes index construction, and verifies identical selected
 fixes. It measures one processing step, not over-the-air scan speed or additional unique networks. Route comparisons
