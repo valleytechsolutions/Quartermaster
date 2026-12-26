@@ -123,3 +123,40 @@ def test_summary_repair_handles_empty_or_no_complete_rows(tmp_path, monkeypatch,
     engine._mend(path)
     assert path.read_bytes() == b""
     engine._mend(tmp_path / "missing.part")
+
+
+def test_idle_part_finisher_releases_consumed_address_counts(tmp_path, monkeypatch):
+    from tests.fakes import networks
+    from tests.test_engine import ADAPTERS, closest_and_furthest, rows_of, summary_of, wait_for
+
+    class Counts(dict):
+        pass
+
+    monkeypatch.setattr(engine.Wardrive, "_housekeeping", lambda self: None)
+    drive, clock = closest_and_furthest(tmp_path)
+    original, references = drive._compacted, []
+
+    def compacted(journal):
+        kept, error = original(journal)
+        kept = Counts(kept)
+        references.append(weakref.ref(kept))
+        return kept, error
+
+    monkeypatch.setattr(drive, "_compacted", compacted)
+    try:
+        for cycle in range(2):
+            drive._wifi_sink(networks((cycle + 1) * 40)[cycle * 40:], ADAPTERS[0])
+            with drive._lock:
+                writer, drive.writer = drive.writer, None
+                writer.close()
+                drive._rotate(writer)
+            wait_for(lambda: not drive._parts.unfinished_tasks)
+            gc.collect()
+            assert len(references) == cycle + 1 and all(ref() is None for ref in references)
+            assert drive._finisher.is_alive(), "The counts must be released while the worker waits"
+            clock[0] += 60
+    finally:
+        drive.stop()
+    rows = sum(len(rows_of(path)) for path in drive.log_paths)
+    assert rows == drive.rows == 80
+    assert sum(int(row["LogRows"]) for row in summary_of(drive.log_path)) == rows

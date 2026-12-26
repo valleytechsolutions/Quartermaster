@@ -130,6 +130,7 @@ class Tracker:
         self.accuracy = accuracy or (lambda fix: None)
         self.devices = {}                  # kept in order of last sighting, oldest first
         self._recent_cache = {}            # display queries, invalidated by every sighting or removal
+        self._recent_generation = 0
         self.made = 0
         self.lock = threading.Lock()
         self.counts = {WIFI: 0, BLE: 0, BT: 0}
@@ -148,6 +149,7 @@ class Tracker:
         key = (kind, mac)
         with self.lock:
             self._recent_cache.clear()
+            self._recent_generation += 1
             device = self.devices.pop(key, None)
             new = device is None
             if new:
@@ -332,6 +334,7 @@ class Tracker:
             cached = self._recent_cache.get(key) if key is not None else None
             if cached is not None:
                 return list(cached)
+            generation = self._recent_generation
             there = len(self.devices) if kinds is None else sum(self._held.get(kind, 0) for kind in set(kinds))
             for device in reversed(self.devices.values()) if there else ():
                 if len(found) >= limit and device.last_seen != found[-1].last_seen:
@@ -340,12 +343,16 @@ class Tracker:
                     found.append(device)
                     if len(found) >= there:
                         break
-            found.sort(key=lambda d: (-d.last_seen, d.order))
-            found = found[:limit]
-            if key is not None:
-                if len(self._recent_cache) >= RECENT_CACHE_QUERIES:
-                    self._recent_cache.pop(next(iter(self._recent_cache)))
-                self._recent_cache[key] = tuple(found)
+        found.sort(key=lambda d: (-d.last_seen, d.order))
+        found = found[:limit]
+        if key is not None:
+            with self.lock:
+                # Sorting a large timestamp group must not delay observations.
+                # A concurrent sighting makes this result unsafe to cache.
+                if generation == self._recent_generation:
+                    if len(self._recent_cache) >= RECENT_CACHE_QUERIES:
+                        self._recent_cache.pop(next(iter(self._recent_cache)))
+                    self._recent_cache[key] = tuple(found)
         return found
 
     def found(self):
@@ -372,6 +379,7 @@ class Tracker:
             keys, gone = gone, [self.devices.pop(key) for key in gone]
             if gone:
                 self._recent_cache.clear()
+                self._recent_generation += 1
             for device in gone:
                 self._held[device.kind] -= 1
                 if device.part_index is not None:

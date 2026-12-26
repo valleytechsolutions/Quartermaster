@@ -1030,6 +1030,9 @@ class Wardrive:
             except Exception:
                 faults.note("Finishing a part of the log")
             finally:
+                # A worker can wait here for minutes. Finished address counts
+                # must not survive that wait or overlap the next compaction.
+                kept = exc = None
                 self._parts.task_done()
 
     def _parts_done(self):

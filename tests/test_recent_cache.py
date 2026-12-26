@@ -1,5 +1,6 @@
 """Repeated display frames must not rescan an unchanged large tracker."""
 import gc
+import threading
 import weakref
 
 from quartermaster.logbook.tracker import BLE, WIFI, RECENT_CACHE_QUERIES, Tracker
@@ -68,3 +69,35 @@ def test_late_observations_and_query_eviction_match_full_order():
     check()
     tracker.observe(BLE, "99", -50, 101, time_span=True)
     check()
+
+
+def test_cold_query_sort_allows_observations_and_does_not_cache_stale_membership():
+    tracker = Tracker()
+    old, _, _ = tracker.observe(WIFI, "old", -60, 1)
+    observed = threading.Event()
+
+    def observe():
+        tracker.observe(WIFI, "new", -60, 2)
+        observed.set()
+
+    worker = threading.Thread(target=observe)
+
+    class DuringSort:
+        def __getattr__(self, name):
+            return getattr(old, name)
+
+        @property
+        def order(self):
+            worker.start()
+            assert observed.wait(2), "Sorting held the observation lock"
+            return old.order
+
+    tracker.devices[(WIFI, "old")] = DuringSort()
+    try:
+        assert [d.mac for d in tracker.recent(1)] == ["old"]
+        assert not tracker._recent_cache
+        assert [d.mac for d in tracker.recent(1)] == ["new"]
+    finally:
+        if worker.ident is not None:
+            worker.join(3)
+    assert not worker.is_alive()
