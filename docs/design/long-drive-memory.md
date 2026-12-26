@@ -39,6 +39,35 @@ result. Evicting a cache entry only causes classification to run again if needed
 detection, remove a logged event or suppress processing of the current observation. Entry count is a
 bound on this cache, not a bound on total process RSS.
 
+## Bluetooth address handoffs
+
+Bluetooth address-rotation deduplication also links a possible successor to its predecessor. Both
+directions now use weak references. A usual one-child handoff stores a single weak reference; multiple
+live children use a weak-value collection. This preserves replay when a live predecessor reappears
+without letting a long chain retain every evicted device. Expired links do not remove the current
+device's alert or invent another observation. The regression workload submits 30,000 rotating
+addresses through the actual classifier and verifies logging admission, duplicate-alert counts,
+replay and the 4,096-record live bound.
+
+## Final summary counts
+
+An address can return after its old live record was evicted. Final summary counts must describe each
+visit rather than credit the newest record with every pending row for that address. Each extrema
+journal row therefore has a buffered private sidecar entry containing its original byte offset and
+visit ordinal. The journal and public CSV columns remain unchanged.
+
+Compaction selects the same observation offsets as before. Only selected offsets contribute to a
+transactional on-disk visit-count index, using a 1 MiB SQLite page cache and bounded update batches.
+Success is committed after output replacement and directory synchronization. Repeated completion of
+the same part is idempotent. The final summary streams its existing visit rows and reads exact counts
+from the index. Its public columns do not expose the private ordinals.
+
+Checkpoint summaries retain their provisional interpretation. Private parked rows use a versioned
+filename so older code cannot mistake their extra identity field for public summary data. Metadata
+errors do not prevent the ordinary CSV from finishing; they retain the journal and explicitly refuse
+to label the final summary complete. Successful final saving or an explicit discard removes owned
+temporary accounting files. Crash recovery continues to recover the unchanged recording journals.
+
 ## Reproduce and interpret measurements
 
 `python3 tools/bench_long_drive.py` measures tracker retention and summary-tail repair with deterministic
