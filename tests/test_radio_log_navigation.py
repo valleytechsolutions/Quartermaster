@@ -144,7 +144,7 @@ def test_failed_manual_queue_write_reports_storage_instead_of_empty_work(tmp_pat
     monkeypatch.setattr(app.uploader, "send_again", lambda name=None: 0)
     status = app.upload_status()
     status["queue_error"] = "The queue cannot be saved"
-    monkeypatch.setattr(app, "upload_status", lambda: status)
+    monkeypatch.setattr(app, "upload_status", lambda *, fresh=False: status)
     app.upload_now()
     assert app.toast_text == "Upload queue could not be saved. Check storage."
     assert not app.sent
