@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Service pending shutdown signals while awaiting radio-helper replies, preserving the original request deadline and draining the lease before restoration. Reject invalid wait durations before sending a request.
-- Let capable controlled USB radios and nodes share 2.4 GHz work as well as their enabled 5 and 6 GHz channels. Preserve internal Wi-Fi connectivity and pause only its application scan requests after fresh replacement coverage is confirmed. Resume internal scans when replacement evidence fails or expires. NetworkManager background scans remain independent.
+- Let capable controlled USB radios and nodes share 2.4 GHz work as well as their enabled 5 and 6 GHz channels. Keep internal Wi-Fi connected and scanning independently, with its overlap reported separately from controlled shares. Internal scan results do not reserve channels or qualify controlled handoffs.
 - Bound Wi-Fi, Bluetooth and monitor-frame alert classification caching together. Retain recently used results instead of clearing the whole cache, and recompute evicted classifications when needed without removing detection records.
 - Make Bluetooth address-rotation handoff links non-owning so the bounded alert table can release evicted records. Preserve live predecessor/child replay, duplicate-alert counting and per-observation logging.
 - Attribute final summary row counts to their original visits even when a part finishes after eviction or an address returns. Keep recording and public CSV formats unchanged, and report incomplete summary accounting if temporary metadata cannot be trusted.

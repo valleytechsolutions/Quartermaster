@@ -39,8 +39,10 @@ def priority_rows(found):
                            ("full_usb_participant_count", ui_message("USB full shares"))):
             if key in priority:
                 rows.append((label, str(priority[key])))
+        internal_key = "internal_scan_independent_count" if "internal_scan_independent_count" in priority else \
+                       "fixed_participant_count"  # Older saved reports used internal radios as fixed coverage.
         for key, label in (("participant_count", ui_message("Shared radios")),
-                           ("internal_scan_independent_count", ui_message("Internal radios")),
+                           (internal_key, ui_message("Internal radios")),
                            ("independent_participant_count", ui_message("Independent radios")),
                            ("uncovered_channels", ui_message("Unassigned channels")),
                            ("generation", ui_message("Plan generation"))):

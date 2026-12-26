@@ -37,3 +37,12 @@ def test_internal_shared_diagnostics_do_not_apply_to_legacy_coordinated_policy()
         "internal_background_uncontrolled": True})
     assert "internal_scan_independent_count" not in clean
     assert "internal_background_uncontrolled" not in clean
+
+
+def test_internal_radio_display_preserves_older_saved_counts_and_prefers_new_evidence():
+    from quartermaster.ui.screens.performance import priority_rows
+
+    report = {"policy": "shared", "state": "active", "fixed_participant_count": 2}
+    assert ("Internal radios", "2") in priority_rows(report)
+    report["internal_scan_independent_count"] = 0
+    assert ("Internal radios", "0") in priority_rows(report)
