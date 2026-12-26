@@ -1941,6 +1941,7 @@ def test_with_aircraft_on_a_wardrive_starts_without_wifi_or_bluetooth(tmp_path):
 
 
 def test_finishing_a_journal_keeps_where_rows_start_not_the_rows_themselves(tmp_path):
+    import gc
     import tracemalloc
 
     def peak(name, devices=1000):
@@ -1951,6 +1952,9 @@ def test_finishing_a_journal_keeps_where_rows_start_not_the_rows_themselves(tmp_
                 lines.append("aa:bb:cc:dd:%02x:%02x,%s,[ESS],2026-11-18 11:%02d:%02d,6,2437,%d,25.1,-77.3,10,4.5,,,"
                              "WIFI\n" % (i >> 8, i & 255, name, k, i % 60, rssi))
         journal.write_text("".join(lines))
+        # Compare both workloads from the same free-list/collection state.
+        # Earlier tests and the first compaction otherwise change traced peaks.
+        gc.collect()
         tracemalloc.start()
         try:
             kept = wigle.compact(journal, wigle.log_of(journal))
