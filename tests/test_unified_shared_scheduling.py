@@ -343,7 +343,15 @@ def test_cached_results_use_saved_supported_bands_without_qualifying_unrequested
     test.settle()
     source = next(row for row in test.sources() if row.get("external"))
     member = test.subject.members[source["radio_id"]]
+    # Internal scans run independently and do not reserve the dual-band USB's
+    # 2.4 GHz work. The other USB owns the controlled 6 GHz share.
+    owned = {"all": {2412, 2437, 2462, 5180, 5200, 5220, 5240, 5260, 5500},
+             "5+6": {5180, 5200, 5220, 5240, 5260, 5500},
+             "dual": {2412, 5180, 5260}}[scope]
+    assert set(member.current) == owned
     before = member.receipt
+    priority_sweeps, priority_passes = member.schedule.priority_sweeps, member.schedule.priority_passes
+    last_full = member.schedule.last_full
     requests = []
     scanner = cache_scanner(test, source, requests)
     try:
@@ -351,21 +359,33 @@ def test_cached_results_use_saved_supported_bands_without_qualifying_unrequested
         observed = scanner.scan()
         request = requests[-1]
         assert request["shared_request_kind"] == ("priority" if mode == "popular" else "full")
-        assert set(request["scan_freqs"]) <= set(member.current)
-        unrequested = {5955} if scope == "all" else {2412, 5955}
-        assert not unrequested.intersection(request["scan_freqs"])
-        assert request["scan_bands"] == (["2.4", "5"] if scope == "all" else ["5"])
+        requested = owned if mode == "auto" else {5180}
+        if mode == "popular":
+            # Settling can already complete the first revisit when a share
+            # stays unchanged. Its second revisit focuses learned 5 GHz work.
+            assert priority_passes in (0, 1)
+            if priority_passes == 0 and scope != "5+6":
+                requested = {2412, 5180}
+        assert set(request["scan_freqs"]) == requested
+        assert request["scan_bands"] == (["2.4", "5"] if 2412 in requested else ["5"])
         expected = {"5", "6"} if scope == "5+6" else {"2.4", "5"} if scope == "dual" else {"2.4", "5", "6"}
         assert set(request["scan_result_bands"]) == expected
         assert isinstance(request["scan_result_bands"], tuple)
         assert {item["band"] for item in observed} == expected
+        seen = {item["frequency"] for item in observed}
+        assert seen == {"all": {2412, 5180, 5955}, "5+6": {5180, 5955}, "dual": {2412, 5180}}[scope]
         assert all(item["ssid"] != "sample-4" and item["lag"] <= .07 for item in observed)
         if mode == "popular":
-            assert request["scan_freqs"] == ([2412, 5180] if scope == "all" else [5180])
-            assert member.receipt == before and member.schedule.priority_sweeps == 1
+            assert member.receipt == before and member.schedule.priority_sweeps == priority_sweeps + 1
+            assert member.schedule.last_full == last_full
         else:
             assert member.receipt[2] == member.current and member.receipt[3] == test.now
-        assert not unrequested.intersection(member.receipt[2])
+        # Fresh cache results may include unrequested frequencies in allowed
+        # bands, but can never add unowned frequencies to the full receipt.
+        unowned = {2412, 5180, 5955} - owned
+        assert not unowned.intersection(request["scan_freqs"])
+        assert not unowned.intersection(member.receipt[2])
+        assert set(member.receipt[2]) == owned
     finally:
         scanner.close()
 
