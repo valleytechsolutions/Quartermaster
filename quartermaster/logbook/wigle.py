@@ -27,7 +27,8 @@ LOG_GLOB = "quartermaster_*.wigle.csv"
 JOURNAL_GLOB = ".quartermaster_*.wigle.csv.part"
 SYNC_SECONDS = 5.0
 DEVICE_TREE_MODEL = Path("/proc/device-tree/model")
-DISPLAY_SIZES = {"cardputer": "320x170", "st7735-128": "128x128", "st7789-240": "240x240", "r36max": "720x720"}
+DISPLAY_SIZES = {"cardputer": "320x170", "st7735-128": "128x128", "st7789-240": "240x240", "r36max": "720x720",
+                 "typix": "1024x768"}
 _COMPANION = re.compile(r"(\.?)quartermaster_(\d{8}-\d{6})(-\d+)?\.(?:aircraft|mesh)\.json\.(gz|part)")
 
 
