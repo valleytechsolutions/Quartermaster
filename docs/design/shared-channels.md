@@ -165,9 +165,9 @@ estimating that the node is faster. Other frequencies are still allocated; this 
 
 The rule applies separately to each frequency. A USB adapter restricted to 6 GHz cannot take a learned
 5 GHz frequency away from Scout. If no eligible USB adapter supports a popular frequency, Scout or another
-capable local node can receive it. Stock-plus-Scout users therefore do not lose those channels. Fresh
-indivisible built-in fallback coverage takes precedence when controlled radios cannot replace its whole
-scope, so those frequencies are not deliberately duplicated on USB just because they appear in the profile.
+capable local node can receive it. Stock-plus-Scout users therefore do not lose those channels. Internal
+scans remain independent and can overlap these controlled shares. They do not reserve frequencies or
+replace the fresh USB/native receipts required to confirm an assignment.
 
 There is no hard-coded list claiming that particular 5 GHz channels are always popular. The existing
 profile chooses up to three frequencies per band from recent completed recordings, with its existing
