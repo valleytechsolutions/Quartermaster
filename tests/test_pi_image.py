@@ -1283,7 +1283,7 @@ def test_the_diy_guide_offers_the_ready_image_before_the_manual_route():
     version = PI_VERSION
     for text in ("releases/download/pi-v%s/quartermaster.rpi-imager-manifest) and open it" % version,
                  "Use the newest version.", "Click **Quartermaster %s**" % version, "**Skip customisation**",
-                 "**Localisation**: choose your capital city", "**Use custom file**", "**Apply & Restart**",
+                 "**Localisation**: choose a city in the country where the Pi will operate", "**Use custom file**", "**Apply & Restart**",
                  "shows no set-up pages for a file chosen this way", "`sudo nmtui`",
                  "`%s.img.xz`" % imager_os_list.image_name("st7735-128", version),
                  "`%s.img.xz`" % imager_os_list.image_name("st7789-240", version),
@@ -1294,8 +1294,9 @@ def test_the_diy_guide_offers_the_ready_image_before_the_manual_route():
                  "Some other tools, such as Win32 Disk Imager, need it unpacked first",
                  "The images of the newest Pi release are rebuilt every month",
                  "built-in `%s` account" % SERVICE_USER,
-                 "8 GB or more", "switched on from the first start", "does not choose a country for you",
-                 "leaves out 6 GHz", "`sudo raspi-config nonint do_wifi_country US`", "reminds you at each login",
+                 "8 GB or more", "enabled from the first start", "does not choose a country for you",
+                 "An unset country can leave some channels unavailable", "`sudo raspi-config nonint do_wifi_country US`", "reminds you at each login",
+                 "a self-managed radio may apply its own regulatory domain", "Setting the country does not guarantee reception",
                  "there **Next** works only after you choose a city", "It throws away what you entered on every page",
                  "On the last page, **Remote access**", "fill in the **User** page too"):
         assert text in section, text
