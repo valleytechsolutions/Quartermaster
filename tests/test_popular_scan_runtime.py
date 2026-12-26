@@ -145,12 +145,13 @@ def test_popular_full_band_still_requires_owned_lease_then_full_priority_priorit
     now = [0.0]
     plan, adapter, halt = plan_for(clock=lambda: now[0])
     phases = []
-    for expected in ('full', 'priority', 'priority', 'full'):
+    for expected, frequencies in (('full', USB['freqs']), ('priority', [5180, 5955]),
+                                  ('priority', [5180]), ('full', USB['freqs'])):
         result = plan.prepare(adapter, halt)
         phases.append(result['scan_policy'])
         assert result['scan_policy'] == 'popular-' + expected
         assert result['scan_bands'] == USB['bands']
-        assert result['scan_freqs'] == (USB['freqs'] if expected == 'full' else [5180, 5955])
+        assert result['scan_freqs'] == frequencies
         plan.succeeded(result)
         now[0] += 1
     assert plan.proxy.calls == ['open']
