@@ -77,6 +77,7 @@ LOG_INTERVAL = 30.0
 QUEUE_LIMIT = 256
 WRITE_BATCH = 32
 MAX_DEVICES = 4096
+CLASSIFICATION_CACHE_LIMIT = 8000
 MAX_WATCH, WATCH_LENGTH = 8, 32
 APPLE = ("airtag", "ibeacon", "listener")
 TAGS = ("airtag", "samsung_tag", "google_tag", "tile")
@@ -334,7 +335,7 @@ class DriveWatch:
         self.log_start = None
         self.errors = 0
         self.no_speaker = self.speaker_said = False
-        self._cache = {}
+        self._cache = OrderedDict()
         self._incidents = {}
         self._banner, self._waiting = None, []
         self.started = self.quiet_until = None
@@ -675,33 +676,42 @@ class DriveWatch:
             while len(self._clashes) > 64:
                 self._clashes.popitem(last=False)
             return
-        if len(self._cache) > 8000:
-            self._cache.clear()
         if kind == "wifi":
             address, name = str(payload["bssid"]).upper(), payload.get("ssid") or ""
             key = ("wifi", address, name)
-            result = self._cache.get(key)
-            if result is None:
-                result = self._cache[key] = recon.classify_wifi(address, name)
+            result = self._classify_cached(key, recon.classify_wifi, address, name)
             return self._consider("wifi", 0, address, name, payload.get("rssi"), result, payload)
         address, address_type = str(payload.get("address", "")).upper(), payload.get("address_type", 1)
         ad = payload.get("raw_ad") or recon.advertisement_from_properties(
             payload.get("name"), payload.get("uuids", ()), payload.get("manufacturer"), payload.get("service_data"))
         key = ("ble", address, address_type, ad)
-        result = self._cache.get(key)
-        if result is None:
-            result = self._cache[key] = recon.classify_ble(address, address_type, ad)
+        result = self._classify_cached(key, recon.classify_ble, address, address_type, ad)
         self._burst(address, result, payload)
         self._consider("ble", address_type, address, payload.get("name") or result.get("name", ""),
                        payload.get("rssi"), result, payload)
+
+    def _classify_cached(self, key, classify, *args, **kwargs):
+        """Bound all input paths without periodically discarding every hot result.
+
+        Only the alert worker owns this cache. Eviction never removes device
+        evidence or log records; the next observation is classified again.
+        """
+        result = self._cache.get(key)
+        if result is not None:
+            self._cache.move_to_end(key)
+            return result
+        result = classify(*args, **kwargs)
+        self._cache[key] = result
+        while len(self._cache) > CLASSIFICATION_CACHE_LIMIT:
+            self._cache.popitem(last=False)
+        return result
 
     def _frame(self, event):
         frame = event.get("frame") or b""
         hopping = bool(event.get("hopping"))
         key = ("frame", event.get("address"), zlib.crc32(bytes(frame[:64])), hopping)
-        result = self._cache.get(key)
-        if result is None:
-            result = self._cache[key] = recon.classify_wifi(event.get("address"), frame=bytes(frame), hopping=hopping)
+        result = self._classify_cached(key, recon.classify_wifi, event.get("address"),
+                                       frame=bytes(frame), hopping=hopping)
         address = str(result.get("address") or event.get("address") or "").upper()
         item = {"channel": event.get("channel"), "frequency": event.get("frequency")}
         self._consider("wifi", 0, address, "", event.get("rssi"), result, item, source="monitor")
