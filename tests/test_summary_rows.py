@@ -242,3 +242,65 @@ def test_current_stream_accepts_path_aliases_and_resets_ownership_state_at_rotat
         assert list(offsets) == expected_offsets and list(visits) == expected_visits
     assert history.error is None
     history.cleanup()
+
+
+def test_batched_counts_include_missing_ids_and_do_not_change_duplicate_semantics(tmp_path):
+    history = summary_rows.RowOwners()
+    history.path = tmp_path / "counts.sqlite"
+    db = history._connect()
+    db.executemany("INSERT INTO counts VALUES (?, ?)", [(1, 2), (3, 7)])
+    db.commit()
+    assert history.counts([3, 1, 3, 2]) == {3: 7, 1: 2, 2: 0}
+    assert history.counts([]) == {}
+    with pytest.raises(ValueError):
+        history.counts(range(summary_rows.BATCH_ROWS + 1))
+    history.cleanup()
+
+
+def test_final_summary_batches_preserve_parked_live_and_reappeared_visit_order(tmp_path, monkeypatch):
+    monkeypatch.setattr(engine, "MAX_TRACKED", 10)
+    drive, clock = closest_and_furthest(tmp_path)
+    heard = [dict(row, rssi=-60) for row in networks(700)]
+    drive._wifi_sink(heard, ADAPTERS[0])
+    clock[0] += 600
+    drive._tidy()
+    drive._wifi_sink([dict(heard[0], rssi=-40)], ADAPTERS[0])
+    calls, real = [], drive._summary_rows.counts
+
+    def counted(visits):
+        visits = list(visits)
+        calls.append(visits)
+        return real(visits)
+
+    monkeypatch.setattr(drive._summary_rows, "counts", counted)
+    drive.stop()
+    summary = summary_of(drive.log_path)
+    assert [row["MAC"] for row in summary] == [row["bssid"].lower() for row in heard + heard[:1]]
+    assert [row["LogRows"] for row in summary] == ["1"] * 701
+    assert [len(call) for call in calls] == [512, 189]
+    assert len(rows_of(drive.log_path)) == 701
+
+
+def test_final_batch_read_failure_preserves_previous_summary_and_error_artifacts(tmp_path, monkeypatch):
+    drive, _ = closest_and_furthest(tmp_path)
+    drive._wifi_sink(networks(3), ADAPTERS[0])
+    assert drive.checkpoint()
+    path = engine._summary_path(drive.log_path)
+    before = path.read_bytes()
+    history, real = drive._summary_rows, drive._summary_rows._connect
+
+    class FailedReads:
+        def __init__(self, db):
+            self.db = db
+        def __getattr__(self, name):
+            return getattr(self.db, name)
+        def execute(self, query, *args):
+            if query.startswith("SELECT visit, rows"):
+                raise sqlite3.OperationalError("disk I/O error")
+            return self.db.execute(query, *args)
+
+    monkeypatch.setattr(history, "_connect", lambda: FailedReads(real()))
+    drive.stop()
+    assert len(rows_of(drive.log_path)) == 3
+    assert path.read_bytes() == before and "incomplete" in drive.failed
+    assert history._db is None and history.path.exists()

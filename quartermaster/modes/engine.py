@@ -1968,6 +1968,16 @@ class Wardrive:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as out:
                 writer = csv.writer(out, lineterminator="\n")
                 writer.writerow(SUMMARY_COLUMNS)
+                pending = []
+
+                def flush_counts():
+                    if pending:
+                        counts = self._summary_rows.counts(visit for _, visit in pending)
+                        for row, visit in pending:
+                            row[10] = counts[visit]
+                            writer.writerow(row)
+                        pending.clear()
+
                 if aside.exists():
                     _mend(aside)
                     with open(aside, encoding="utf-8", newline="") as earlier:
@@ -1982,8 +1992,11 @@ class Wardrive:
                                     raise ValueError("Summary visit identity is missing")
                                 visit = int(row.pop())
                                 if final:
-                                    row[10] = self._summary_rows.count(visit)
-                                writer.writerow(row)
+                                    pending.append((row, visit))
+                                    if len(pending) >= summary_rows.BATCH_ROWS:
+                                        flush_counts()
+                                else:
+                                    writer.writerow(row)
                         else:
                             shutil.copyfileobj(earlier, out)
                 for device in self.tracker.found():
@@ -1991,8 +2004,12 @@ class Wardrive:
                         continue
                     row = _summary_row(device, self.tracker)
                     if self.extremes and final:
-                        row[10] = self._summary_rows.count(device.order)
-                    writer.writerow(row)
+                        pending.append((row, device.order))
+                        if len(pending) >= summary_rows.BATCH_ROWS:
+                            flush_counts()
+                    else:
+                        writer.writerow(row)
+                flush_counts()
                 out.flush()
                 wigle.fsync(out.fileno())
             os.replace(tmp, path)

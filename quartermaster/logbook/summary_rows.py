@@ -219,6 +219,25 @@ class RowOwners:
                 self._failed(exc)
                 raise self.error from exc
 
+    def counts(self, visits):
+        """A bounded lookup; callers keep their own output order and duplicate visits."""
+        keys = list(dict.fromkeys(visits))
+        if len(keys) > BATCH_ROWS:
+            raise ValueError("summary count lookup exceeds its batch limit")
+        with self._lock:
+            if self.error is not None:
+                raise self.error
+            found = dict.fromkeys(keys, 0)
+            if not keys or self.path is None:
+                return found
+            try:
+                query = "SELECT visit, rows FROM counts WHERE visit IN (" + ",".join("?" for _ in keys) + ")"
+                found.update(self._connect().execute(query, keys))
+                return found
+            except (OSError, sqlite3.Error) as exc:
+                self._failed(exc)
+                raise self.error from exc
+
     def cleanup(self):
         """Remove only files created by this drive, after a final summary or explicit discard."""
         self.close()
