@@ -89,7 +89,7 @@ class Ends:
 class Device:
     __slots__ = ("kind", "mac", "name", "previous_name", "security", "capabilities", "channel", "frequency", "band", "first_seen",
                  "last_seen", "sightings", "rssi", "best", "worst", "logged_best", "logged_worst", "logged_at",
-                 "logged_pos", "rows", "extra", "ignored", "order", "ends", "part", "sent", "fresh",
+                 "logged_pos", "rows", "extra", "ignored", "order", "ends", "part", "part_index", "sent", "fresh",
                  "unlocated_best", "unlocated_worst", "local_at", "local_best", "local_worst", "__weakref__")
 
     def __init__(self, kind, mac, now, order=0):
@@ -108,6 +108,7 @@ class Device:
         self.extra = None
         self.ignored = False
         self.ends = self.part = None       # with extremes: Ends of every sighting, and of those in the open log
+        self.part_index = None             # its entry in Tracker._parted; reused only within the open part
         self.sent = ()                     # the points of ends that are logged
         self.fresh = False                 # ends has changed since its chosen points were last all handed out
         self.unlocated_best = self.unlocated_worst = None
@@ -118,7 +119,7 @@ class Tracker:
     def __init__(self, relog_seconds=30.0, relog_meters=25.0, rssi_step=4, accuracy=None, extremes=False):
         self.extremes = extremes
         self.kept = 0                      # rows the open part of the log keeps, with extremes
-        self._parted = []                  # weak references: forgetting a device must release its full record
+        self._parted = []                  # live devices; evicted entries become weak references in place
         self._gone = {}
         self._fresh = {}                   # devices whose ends changed since take_extremes last looked
         self.relog_seconds = relog_seconds
@@ -149,7 +150,8 @@ class Tracker:
                 device = Device(kind, mac, now, self.made)
                 device.part = self._gone.pop(key, None)
                 if device.part is not None:
-                    self._parted.append(weakref.ref(device))
+                    device.part_index = len(self._parted)
+                    self._parted.append(device)
                 self.made += 1
                 self.counts[kind] = self.counts.get(kind, 0) + 1
                 self._held[kind] = self._held.get(kind, 0) + 1
@@ -236,7 +238,8 @@ class Tracker:
         part = device.part
         if part is None:
             part = device.part = Ends()
-            self._parted.append(weakref.ref(device))
+            device.part_index = len(self._parted)
+            self._parted.append(device)
         before = len(part.chosen())
         part.add(point)
         self.kept += len(part.chosen()) - before
@@ -261,9 +264,10 @@ class Tracker:
         """The open part of the log has ended. Returns the rows it was to keep."""
         with self.lock:
             for reference in self._parted:
-                device = reference()
+                device = reference() if isinstance(reference, weakref.ReferenceType) else reference
                 if device is not None:
                     device.part = None
+                    device.part_index = None
             kept, self._parted, self._gone, self.kept = self.kept, [], {}, 0
             return kept
 
@@ -354,6 +358,11 @@ class Tracker:
             keys, gone = gone, [self.devices.pop(key) for key in gone]
             for device in gone:
                 self._held[device.kind] -= 1
+                if device.part_index is not None:
+                    # Keep rotation's reset behavior for callers still holding a
+                    # summary record, without retaining its full data ourselves.
+                    # Reappearing addresses receive a distinct Device and index.
+                    self._parted[device.part_index] = weakref.ref(device)
             self._gone.update((key, device.part) for key, device in zip(keys, gone) if device.part is not None)
             for key in [key for key in self._fresh if key not in self.devices]:
                 del self._fresh[key]
