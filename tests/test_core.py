@@ -183,7 +183,7 @@ def test_recent_devices_of_a_rare_or_missing_kind_are_found_without_walking_ever
     tracker.devices.looked = 0
     assert tracker.recent(50, (BT,)) == [] and tracker.devices.looked == 0
     tracker.observe(BT, "AA:BB:CC:00:00:06", -60, NOW + 900, FIX)
-    assert [d.mac for d in tracker.recent(50, (BT,))] == ["AA:BB:CC:00:00:06"] and tracker.devices.looked == 1
+    assert [d.mac for d in tracker.recent(50, (BT,))] == ["AA:BB:CC:00:00:06"] and tracker.devices.looked == 0
 
 
 def test_extremes_wait_until_a_device_is_left_behind():

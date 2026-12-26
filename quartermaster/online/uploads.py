@@ -934,6 +934,29 @@ class Ledger:
                 out["source"] = dict(out["source"])
             return out
 
+    def status_entries(self, names, *, wait=True):
+        """One consistent display snapshot; a busy durable write may defer a refresh.
+
+        Sending and receipt persistence keep their existing blocking operations.
+        Only the three fields used for display counts are copied, without a
+        second copy of receipt payloads or the complete historical ledger.
+        """
+        if not self.lock.acquire(blocking=wait):
+            return None
+        try:
+            found = {}
+            for name in names:
+                services = self.data.get(name, {})
+                for service in sites(name):
+                    entry = services.get(service, {})
+                    out = {key: entry[key] for key in ("state", "detail") if key in entry}
+                    if isinstance(entry.get("manual"), dict):
+                        out["manual"] = {key: entry["manual"][key] for key in ("failures", "polls")}
+                    found[name, service] = out
+            return found, self.unsaved
+        finally:
+            self.lock.release()
+
     @staticmethod
     def _valid_source(source):
         return isinstance(source, dict) and set(source) == {"size", "mtime_ns"} and \
@@ -1524,12 +1547,20 @@ class Uploader:
                 out[service] = "rejected" if state == REJECTED else "waiting"
         return out
 
-    def status(self):
+    def poll_status(self):
+        """Refresh display counts unless a receipt is still being saved."""
+        return self.status(wait=False)
+
+    def status(self, *, wait=True):
         accounts = keys.load(self.accounts_path)
         files = [path.name for path in self.logs()]
+        snapshot = self.ledger.status_entries(files, wait=wait)
+        if snapshot is None:
+            return None
+        records, unsaved = snapshot
         services = {}
         for service in SERVICES:
-            entries = [self.ledger.entry(name, service) for name in files if service in sites(name)]
+            entries = [records[name, service] for name in files if service in sites(name)]
             states = [entry.get("state", "") for entry in entries]
             ready = keys.configured(accounts, service)
             state, detail, when = self.last.get(service, ("", "", None))
@@ -1545,7 +1576,7 @@ class Uploader:
         manual_waiting = manual_paused = 0
         for name in files:
             for service in sites(name):
-                entry = self.ledger.entry(name, service)
+                entry = records[name, service]
                 intent = entry.get("manual")
                 if isinstance(intent, dict) and entry.get("state") not in SETTLED:
                     paused = intent["failures"] >= MAX_MANUAL_FAILURES or intent["polls"] >= JOB_POLL_LIMIT or \
@@ -1554,7 +1585,7 @@ class Uploader:
                     manual_waiting += not paused
         return {"files": len(files), "services": services, "waiting": waiting, "current": self.current,
                 "current_action": self.current_action, "manual_waiting": manual_waiting, "manual_paused": manual_paused,
-                "queue_error": self.queue_error if self.ledger.unsaved else "",
+                "queue_error": self.queue_error if unsaved else "",
                 "uploading": self.current is not None,
                 "next_try": self.next_try if self.cfg.get("auto_upload", True) or self._polling or manual_waiting else None,
                 "auto": bool(self.cfg.get("auto_upload", True)), "keys": len(keys.ready(accounts))}

@@ -512,10 +512,18 @@ class App:
             self._accounts, self._accounts_stamp = accounts.load(self.accounts_path), stamp
         return self._accounts
 
-    def upload_status(self):
+    def upload_status(self, *, fresh=False):
         now = time.monotonic()
-        if self._upload_at is None or now - self._upload_at > 1.5:
-            self._upload, self._upload_at = self.uploader.status(), now
+        if fresh or self._upload_at is None or now - self._upload_at > 1.5:
+            # Once displayed, keep the last complete counts while a background
+            # receipt write owns the ledger. Slow fsync must not stop frames or
+            # keyboard handling during a drive. Initial reads remain complete.
+            refresh = getattr(self.uploader, "poll_status", self.uploader.status) \
+                if self._upload is not None and not fresh else self.uploader.status
+            current = refresh()
+            if current is not None:
+                self._upload = current
+            self._upload_at = now
         return self._upload
 
     def log_files(self, refresh=False):
@@ -1882,13 +1890,13 @@ class App:
     def upload_now(self, name=None):
         if not accounts.ready(self.accounts()):
             return self.toast(ui_message("Add a key first under Settings > Keys"), AMBER, 4)
-        if not self.upload_status()["files"]:
+        if not self.upload_status(fresh=True)["files"]:
             return self.toast(ui_message("There are no finished logs to send yet"), AMBER)
         queued = self.uploader.send_again(name)
         self.stale()
         if type(queued) is int:
             if not queued:
-                if self.upload_status().get("queue_error"):
+                if self.upload_status(fresh=True).get("queue_error"):
                     return self.toast(ui_message("Upload queue could not be saved. Check storage."), AMBER, 5)
                 return self.toast(ui_message("No uploads queued. Check log status."), AMBER)
             return self.toast(ui_message("Queued: %s") % screens.plural(queued, "upload"))

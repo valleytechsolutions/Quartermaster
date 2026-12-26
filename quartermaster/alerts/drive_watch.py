@@ -278,13 +278,17 @@ class SsidConflicts:
     def __init__(self):
         self.aps = OrderedDict()
         self.names = {}
+        self._open_counts = {}
 
     def _forget(self, bssid, ap):
         group = self.names.get(ap["ssid"])
         if group is not None:
+            if bssid in group:
+                self._open_counts[ap["ssid"]] -= int(ap["open"])
             group.discard(bssid)
             if not group:
                 del self.names[ap["ssid"]]
+                del self._open_counts[ap["ssid"]]
 
     def observe(self, networks, now):
         found = []
@@ -305,10 +309,17 @@ class SsidConflicts:
             self.aps[bssid] = ap
             self.aps.move_to_end(bssid)
             group = self.names.setdefault(ssid, set())
-            group.add(bssid)
+            if bssid not in group:
+                group.add(bssid)
+                self._open_counts[ssid] = self._open_counts.get(ssid, 0) + int(open_)
             while len(self.aps) > self.LIMIT:
                 self._forget(*self.aps.popitem(last=False))
             if ap["hits"] < 3 or now - ap["first"] < RUN_SPACING or len(group) < 2:
+                continue
+            # Most large ESS groups are entirely protected (or entirely open).
+            # No opposite-security peer means no possible conflict. Keep the
+            # original peer order when both kinds exist, including stale peers.
+            if self._open_counts[ssid] in (0, len(group)):
                 continue
             for other in group:
                 peer = self.aps[other]

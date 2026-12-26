@@ -170,10 +170,25 @@ finds the corresponding saved recordings; the aircraft and LoRa screens also lin
 
 ## Reproduce the CPU measurement
 
-Repeated recent-network display queries reuse a bounded result until another observation or tracker
-removal changes it. The cache holds at most eight queries of 64 entries each; larger requests remain
-complete and uncached. This reduces repeated display work without skipping observations or changing
-which sightings are recorded. Saving also shares common metadata within each journal part, with a
+Recent-network display queries keep a bounded candidate list for each of Wi-Fi, BLE and classic Bluetooth,
+with at most 64 entries per kind. A Bluetooth-only view therefore does not repeatedly walk every Wi-Fi
+record as new observations arrive. Timestamp ties retain discovery order; a backwards timestamp or
+removal refills an affected list when needed. Repeated queries also reuse at most eight cached results
+of 64 entries each. Larger requests remain complete and uncached. These are display indexes: they do
+not cap recording counts, discard observations or change which sightings earn saved rows.
+
+The same-name open/protected network check skips peer searches when every retained access point for
+that name has the same security class. Mixed open/protected groups retain their existing evidence,
+timing and vendor checks. This avoids unnecessary quadratic work on large ordinary network groups
+without changing the detection rules.
+
+After an initial complete upload-status read, periodic screen refreshes retain the last complete counts
+while a background receipt save holds the upload-list lock. They retry on the existing refresh cadence.
+Sending still waits for durable receipts; a deferred display refresh cannot mark an upload complete or
+trigger another submission. This protects periodic display updates from that specific storage wait,
+not from every possible storage or operating-system stall.
+
+Saving also shares common metadata within each journal part, with a
 128-string pool and a 256-character admission limit. Longer values remain complete in the output.
 The compactor still retains the metadata and extrema needed for each device; it is not constant-memory.
 After each part is accounted for, its background worker releases the temporary address-count map
