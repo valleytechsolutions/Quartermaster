@@ -1,0 +1,209 @@
+"""Private row ownership for exact final summaries without retaining device records.
+
+Journal bytes and public CSV columns are unchanged. A buffered binary sidecar
+maps each original journal offset to its visit ordinal. Only offsets selected
+by successful compaction reach the disk-backed count index.
+"""
+
+from array import array
+from bisect import bisect_left
+from collections import Counter
+import errno
+import os
+from pathlib import Path
+import sqlite3
+import struct
+import threading
+
+PAIR = struct.Struct("<QQ")
+BLOCK_ROWS = 4096
+BATCH_ROWS = 512
+
+
+def owners_path(journal):
+    return Path(journal).with_name(Path(journal).name + ".owners")
+
+
+class RowOwners:
+    """One drive's private ownership spool and bounded-cache final row counts."""
+
+    def __init__(self):
+        self.path = None
+        self.error = None
+        self._stream = None
+        self._journal = None
+        self._files = set()
+        self._records = {}
+        self._db = None
+        self._lock = threading.RLock()
+
+    def _failed(self, exc):
+        if self.error is None:
+            self.error = OSError(getattr(exc, "errno", None) or errno.EIO,
+                                 "Final summary row accounting is incomplete")
+
+    def append(self, journal, offset, visit):
+        """Record ownership before the corresponding CSV write; unused tail offsets are harmless."""
+        if self.error is not None:
+            return
+        try:
+            if not isinstance(visit, int) or visit < 0:
+                raise ValueError("missing visit ordinal")
+            journal = Path(journal)
+            if self._journal != journal:
+                self.close()
+                if self.error is not None:
+                    return
+                path = owners_path(journal)
+                fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                self._files.add(path)
+                self._stream = os.fdopen(fd, "wb", buffering=64 * 1024)
+                self._journal = journal
+                self._records[journal] = 0
+                if self.path is None:
+                    self.path = journal.with_name(journal.name + ".summary-rows.sqlite")
+            if self._stream.write(PAIR.pack(offset, visit)) != PAIR.size:
+                raise OSError(errno.EIO, "incomplete ownership write")
+            self._records[journal] += 1
+        except (OSError, ValueError, OverflowError, struct.error) as exc:
+            self._failed(exc)
+
+    def close(self, journal=None):
+        if journal is not None and self._journal != Path(journal):
+            return
+        stream, self._stream, self._journal = self._stream, None, None
+        if stream is not None:
+            try:
+                stream.close()
+            except OSError as exc:
+                self._failed(exc)
+
+    def _connect(self):
+        if self._db is None:
+            if self.path is None:
+                raise OSError(errno.EINVAL, "missing ownership index")
+            fd = os.open(str(self.path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(fd)
+            self._db = sqlite3.connect(str(self.path), check_same_thread=False)
+            self._db.execute("PRAGMA cache_size = -1024")
+            self._db.execute("PRAGMA temp_store = FILE")
+            self._db.execute("CREATE TABLE counts (visit INTEGER PRIMARY KEY, rows INTEGER NOT NULL)")
+            self._db.execute("CREATE TABLE parts (name TEXT PRIMARY KEY)")
+            self._db.commit()
+        return self._db
+
+    @staticmethod
+    def _read(journal, records):
+        offsets, visits = array("Q"), array("Q")
+        path = owners_path(journal)
+        # A truncated journal can legitimately leave unused ownership records.
+        # Bound allocation by the number this drive actually appended, rather
+        # than trusting a damaged file's size or the journal's salvaged length.
+        if path.stat().st_size != records * PAIR.size:
+            raise OSError(errno.EINVAL, "ownership sidecar length is invalid")
+        with path.open("rb") as stream:
+            while data := stream.read(PAIR.size * BLOCK_ROWS):
+                if len(data) % PAIR.size:
+                    raise OSError(errno.EINVAL, "ownership sidecar is truncated")
+                for offset, visit in PAIR.iter_unpack(data):
+                    if offsets and offset <= offsets[-1]:
+                        raise OSError(errno.EINVAL, "ownership offsets are out of order")
+                    offsets.append(offset)
+                    visits.append(visit)
+        return offsets, visits
+
+    def compact(self, journal, compact):
+        """Call compact(selected_offset, commit) with transactional visit counting.
+
+        A metadata failure never prevents the CSV from being finished. It
+        makes the final summary explicitly incomplete and retains the journal.
+        The commit callback must run after CSV replacement and directory sync,
+        before the original journal is removed.
+        """
+        self.close(journal)
+        with self._lock:
+            if self.error is not None:
+                return compact(None, lambda: False)
+            try:
+                offsets, visits = self._read(journal, self._records[Path(journal)])
+                db = self._connect()
+                done = db.execute("SELECT 1 FROM parts WHERE name = ?", (Path(journal).name,)).fetchone()
+                db.execute("BEGIN")
+            except (OSError, sqlite3.Error, ValueError, OverflowError, KeyError) as exc:
+                self._failed(exc)
+                return compact(None, lambda: False)
+            waiting = Counter()
+
+            def flush():
+                if waiting:
+                    db.executemany("INSERT INTO counts VALUES (?, ?) ON CONFLICT(visit) DO UPDATE "
+                                   "SET rows = rows + excluded.rows", waiting.items())
+                    waiting.clear()
+
+            def selected(offset):
+                if done or self.error is not None:
+                    return
+                try:
+                    at = bisect_left(offsets, offset)
+                    if at == len(offsets) or offsets[at] != offset:
+                        raise OSError(errno.EINVAL, "selected row has no visit owner")
+                    waiting[visits[at]] += 1
+                    if len(waiting) >= BATCH_ROWS:
+                        flush()
+                except (OSError, sqlite3.Error, ValueError, OverflowError) as exc:
+                    self._failed(exc)
+
+            def commit():
+                if self.error is not None:
+                    rollback()
+                    return False
+                try:
+                    flush()
+                    db.execute("INSERT OR IGNORE INTO parts VALUES (?)", (Path(journal).name,))
+                    db.commit()
+                    return True
+                except (sqlite3.Error, OSError, ValueError, OverflowError) as exc:
+                    self._failed(exc)
+                    rollback()
+                    return False
+
+            def rollback():
+                try:
+                    db.rollback()
+                except sqlite3.Error as exc:
+                    self._failed(exc)
+
+            try:
+                return compact(selected, commit)
+            except BaseException:
+                rollback()
+                raise
+
+    def count(self, visit):
+        with self._lock:
+            if self.error is not None:
+                raise self.error
+            if self.path is None:
+                return 0
+            try:
+                found = self._connect().execute("SELECT rows FROM counts WHERE visit = ?", (visit,)).fetchone()
+                return found[0] if found else 0
+            except (OSError, sqlite3.Error) as exc:
+                self._failed(exc)
+                raise self.error from exc
+
+    def cleanup(self):
+        """Remove only files created by this drive, after a final summary or explicit discard."""
+        self.close()
+        with self._lock:
+            if self._db is not None:
+                self._db.close()
+                self._db = None
+            paths = set(self._files)
+            if self.path is not None:
+                paths.update((self.path, Path(str(self.path) + "-journal")))
+            for path in paths:
+                path.unlink(missing_ok=True)
+            self._files.clear()
+            self._records.clear()
+

@@ -164,7 +164,7 @@ def _named(line, ssid, auth):
     return out.getvalue()
 
 
-def compact(journal, path, names=None):
+def compact(journal, path, names=None, *, selected=None):
     """Write the strongest and the weakest row of each device in a journal to a log, in the order they were seen.
 
     One pass over the journal keeps where each row that may still be chosen starts, and a second reads only those.
@@ -173,6 +173,8 @@ def compact(journal, path, names=None):
     disk. A valid header-only journal writes nothing. Invalid headers or observation content with no parseable
     rows raise an error so the caller retains the original. Existing salvage of valid rows among damaged ones
     is unchanged. Returns the number of rows written for each (type, mac).
+    An optional selected callback receives each original byte offset written;
+    its caller must roll back side effects if compaction subsequently fails.
     """
     found, header, offset, same = {}, [], 0, {}
     unparsed = False
@@ -222,6 +224,8 @@ def compact(journal, path, names=None):
             for _, _, at, ssid, auth in kept:
                 source.seek(at)
                 out.write(_named(source.readline().decode("utf-8", "replace"), ssid, auth).encode("utf-8"))
+                if selected is not None:
+                    selected(at)
             out.flush()
             fsync(out.fileno())
         os.replace(tmp, path)

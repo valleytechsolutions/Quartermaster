@@ -15,6 +15,7 @@ import time
 from quartermaster.aircraft import adsb, hackrf
 from quartermaster.alerts.drive_watch import DriveWatch
 from quartermaster.logbook import recovery, unlocated, wigle
+from quartermaster.logbook.summary_rows import RowOwners
 from quartermaster.logbook.gnss import STALE_SECONDS, gps_epoch
 from quartermaster.logbook.positions import FixIndex
 from quartermaster.logbook.timed_position import LATEST, OLDEST, TimedPositions, finite, observation_time, timed
@@ -128,11 +129,13 @@ def _summary_path(log):
     return log.with_name(log.name.replace(".wigle.csv", ".summary.csv"))
 
 
-def _compact(journal, names=None):
+def _compact(journal, names=None, selected=None, finished=None):
     """Finish a log from its journal and remove the journal. Returns the rows in the log of each (type, mac)."""
-    kept = wigle.compact(journal, wigle.log_of(journal), names)
+    kept = wigle.compact(journal, wigle.log_of(journal), names, **({"selected": selected} if selected else {}))
     if kept:
         _settle(journal.parent)
+    if finished is not None and not finished():
+        return kept  # CSV is complete; retain the original when accounting could not be committed.
     try:
         journal.unlink(missing_ok=True)
     except OSError:
@@ -200,7 +203,7 @@ def _recover(logs, names):
 
 def _record(device):
     return {"mac": device.mac, "name": device.name, "capabilities": device.capabilities,
-            "channel": device.channel, "frequency": device.frequency, "mfgr": device.extra}
+            "channel": device.channel, "frequency": device.frequency, "mfgr": device.extra, "visit": device.order}
 
 
 class _ScoutSession:
@@ -384,6 +387,7 @@ class Wardrive:
         self.removed = []
         self._taken = set()
         self._aside = None
+        self._summary_rows = RowOwners()
         self.rows = 0
         self._finishing = 0
         self._fixes = deque(maxlen=FIX_HISTORY)
@@ -969,12 +973,14 @@ class Wardrive:
 
         A journal that cannot be compacted stays, and the next start finishes it.
         """
+        self._summary_rows.close(writer.path)
         self.tracker.reset_part()
         self._finished(writer.path, *self._compacted(writer.path))
 
     def _compacted(self, journal):
         try:
-            return _compact(journal, self._names), None
+            return self._summary_rows.compact(journal, lambda selected, finished:
+                                              _compact(journal, self._names, selected, finished)), None
         except OSError as exc:
             return {}, exc
 
@@ -982,6 +988,8 @@ class Wardrive:
         """Count the rows of a finished part. Call this with the lock held."""
         if exc is not None:
             self._write_failed(exc)
+        if self._summary_rows.error is not None:
+            self._write_failed(self._summary_rows.error, "summary")
         self.rows += sum(kept.values())
         self.tracker.add_rows(kept)
         if not kept:
@@ -991,6 +999,7 @@ class Wardrive:
     def _rotate(self, writer):
         """A part has reached the rotation size: it is finished away from the lock, so that no scan waits on it.
         Call this with the lock held."""
+        self._summary_rows.close(writer.path)
         waiting = self.tracker.reset_part()
         self._finishing += waiting
         self._parts.put((writer.path, waiting))
@@ -1270,6 +1279,7 @@ class Wardrive:
                     self._stopped = time.monotonic()
                     self.state = "stopped"
             self._release_radios()
+            self._summary_rows.close()
             if self._own_wifi_names:
                 self.wifi_names.close(timeout=0.0)
             _writing.discard(os.path.realpath(str(self.logs)))
@@ -1350,6 +1360,10 @@ class Wardrive:
                        summary.with_name("." + summary.name), summary.with_name("." + summary.name + ".part")]
         if self._aside is not None:
             doomed.append(self._aside)
+        try:
+            self._summary_rows.cleanup()
+        except OSError:
+            left = True
         doomed += list(self._summaries)
         doomed += self.local_paths
         for side in (self.aircraft, self.mesh):
@@ -1405,7 +1419,7 @@ class Wardrive:
         except (OSError, ValueError) as exc:
             self._write_failed(exc, "mesh log")
 
-    def _append(self, row, epoch):
+    def _append(self, row, epoch, visit=None):
         with self._lock:
             if self.state != "running":
                 return False
@@ -1429,6 +1443,10 @@ class Wardrive:
                     except OSError as exc:
                         # Keep collecting where file writes still work, but never hide the durability failure.
                         self._write_failed(exc, "log folder")
+                if self.extremes:
+                    self._summary_rows.append(self.writer.path, self.writer.size, visit)
+                    if self._summary_rows.error is not None:
+                        self._write_failed(self._summary_rows.error, "summary")
                 self.writer.write_row(row)
                 if not self.extremes:
                     self.rows += 1
@@ -1511,11 +1529,12 @@ class Wardrive:
         for device, point in self.tracker.take_extremes():
             row = wigle.WigleWriter.row(device.kind, _record(device), point[0], wigle.point_fix(point), point[3])
             if row is not None:
+                self._summary_rows.append(writer.path, writer.size, device.order)
                 writer.write_row(row)
 
     def _log(self, kind, record, rssi, fix, epoch):
         row = wigle.WigleWriter.row(kind, record, rssi, fix, epoch)
-        return row is not None and self._append(row, epoch)
+        return row is not None and self._append(row, epoch, record.get("visit"))
 
     def _flush_extremes(self, idle_before=None):
         """Give every device's exact strongest and weakest sighting a row of its own, in the part it is counted in."""
@@ -1911,7 +1930,8 @@ class Wardrive:
             _mend(self._aside)
             fd = os.open(str(self._aside), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             with os.fdopen(fd, "a", encoding="utf-8", newline="") as out:
-                csv.writer(out, lineterminator="\n").writerows(_summary_row(d, self.tracker) for d in devices)
+                csv.writer(out, lineterminator="\n").writerows(
+                    _summary_row(d, self.tracker) + ([d.order] if self.extremes else []) for d in devices)
         except OSError as exc:
             self._write_failed(exc, "summary")
 
@@ -1921,11 +1941,19 @@ class Wardrive:
         log = self._local_log or self.log_path
         if log is None:
             self._old_summaries(None)
+            if final:
+                try:
+                    self._summary_rows.cleanup()
+                except OSError as exc:
+                    self._write_failed(exc, "summary")
+                    return False
             return True
         path = _summary_path(log)
         tmp, aside = path.with_name("." + path.name), self._aside or path.with_name("." + path.name + ".part")
         saved = False
         try:
+            if final and self.extremes and self._summary_rows.error is not None:
+                raise self._summary_rows.error
             fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as out:
                 writer = csv.writer(out, lineterminator="\n")
@@ -1933,8 +1961,23 @@ class Wardrive:
                 if aside.exists():
                     _mend(aside)
                     with open(aside, encoding="utf-8", newline="") as earlier:
-                        shutil.copyfileobj(earlier, out)
-                writer.writerows(_summary_row(d, self.tracker) for d in self.tracker.found() if not d.ignored)
+                        if self.extremes:
+                            for row in csv.reader(earlier):
+                                if len(row) != len(SUMMARY_COLUMNS) + 1:
+                                    raise ValueError("Summary visit identity is missing")
+                                visit = int(row.pop())
+                                if final:
+                                    row[10] = self._summary_rows.count(visit)
+                                writer.writerow(row)
+                        else:
+                            shutil.copyfileobj(earlier, out)
+                for device in self.tracker.found():
+                    if device.ignored:
+                        continue
+                    row = _summary_row(device, self.tracker)
+                    if self.extremes and final:
+                        row[10] = self._summary_rows.count(device.order)
+                    writer.writerow(row)
                 out.flush()
                 wigle.fsync(out.fileno())
             os.replace(tmp, path)
@@ -1953,6 +1996,11 @@ class Wardrive:
                 pass
         if final and saved:
             self._old_summaries(path)
+            try:
+                self._summary_rows.cleanup()
+            except OSError as exc:
+                self._write_failed(exc, "summary")
+                return False
         return saved
 
     def _old_summaries(self, kept):
