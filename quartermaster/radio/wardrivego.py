@@ -125,7 +125,7 @@ class Relay:
 
     @property
     def pending_connection(self):
-        """The subscribed connection waiting for approval, or None."""
+        """An opaque session token for the subscription waiting for approval, or None."""
         with self._changed:
             return self._pending_connection
 
@@ -146,6 +146,8 @@ class Relay:
             self._revision += 1
             self._snapshot = None  # Stop accepting sweeps before asynchronous teardown.
             self._write_pending = None
+            self._backlog.clear()
+            self._backlog_path, self._next_row = None, 0
             self._pending_connection = None
             self._sharing = False
             self._status = 'Starting' if enabled else 'Stopping' if self._thread else 'Off'
@@ -163,7 +165,8 @@ class Relay:
 
     def wait(self, timeout=None):
         with self._changed:
-            return self._changed.wait_for(lambda: self._thread is None, timeout)
+            return self._changed.wait_for(
+                lambda: self._thread is None and self._writer_thread is None, timeout)
 
     def flush(self, timeout=None):
         """Wait until the queued snapshot has been written. For tests."""
@@ -178,12 +181,16 @@ class Relay:
         applies it only if that connection is still the pending one, so a
         late answer can never approve a different, later client.
         """
-        snapshot = self.snapshot
-        if snapshot is None or connection is None:
-            return False
+        with self._changed:
+            snapshot = self._snapshot
+            if snapshot is None or connection is None or connection != self._pending_connection:
+                return False
+            revision, subscriber = connection
+            if revision != self._revision:
+                return False
         try:
             write_snapshot(snapshot.parent / 'approval.json',
-                           {'connection': connection, 'approved': bool(approved)})
+                           {'connection': subscriber, 'approved': bool(approved)})
         except Exception:
             faults.note('Answering Wardrive Go sharing')
             return False
@@ -226,11 +233,13 @@ class Relay:
         self._snapshot, self._thread, self._status = None, None, status
         self._pending_connection, self._sharing = None, False
         self._write_pending = None
+        self._backlog.clear()
+        self._backlog_path, self._next_row = None, 0
         self._changed.notify_all()
         if changed:
             self._tell()
 
-    def _poll_worker(self, directory):
+    def _poll_worker(self, directory, revision):
         """Read the worker's status file; update pending/sharing/status."""
         try:
             data = json.loads((directory / 'status.json').read_text(encoding='utf-8'))
@@ -239,8 +248,10 @@ class Relay:
         if not isinstance(data, dict):
             return
         pending = data.get('connection') if data.get('pending') else None
-        if not isinstance(pending, int):
+        if type(pending) is not int or pending < 1:
             pending = None
+        else:
+            pending = (revision, pending)
         sharing = bool(data.get('streaming') and data.get('approved'))
         if pending is not None:
             status = 'Approve'
@@ -251,6 +262,8 @@ class Relay:
         else:
             status = 'Waiting'
         with self._changed:
+            if revision != self._revision or not self._enabled:
+                return
             if (self._pending_connection, self._sharing, self._status) == (pending, sharing, status):
                 return
             self._pending_connection, self._sharing, self._status = pending, sharing, status
@@ -281,13 +294,15 @@ class Relay:
                             break
                         self._changed.wait(.2 if started else .05)
                     if started and revision == self._revision:
-                        self._poll_worker(directory)
+                        self._poll_worker(directory, revision)
             finally:
                 with self._changed:
                     self._snapshot = None
                     self._pending_connection = None
                     self._sharing = False
                     self._write_pending = None
+                    self._backlog.clear()
+                    self._backlog_path, self._next_row = None, 0
                     self._changed.notify_all()
                 self._tell()
                 if process.poll() is None:
@@ -297,6 +312,10 @@ class Relay:
                     except subprocess.TimeoutExpired:
                         process.kill()
                         process.wait()
+                # The supervisor may wait for file I/O; the settings and scan threads never do. Keep this
+                # runtime alive until its current write closes, before removing it or starting a replacement.
+                with self._changed:
+                    self._changed.wait_for(lambda: not self._writing)
 
     def publish(self, networks, **filters):
         """Queue a sweep for sharing and return at once.
@@ -344,8 +363,10 @@ class Relay:
     def _write_loop(self):
         while True:
             with self._changed:
-                while self._write_pending is None:
-                    self._changed.wait()
+                if self._write_pending is None:
+                    self._writer_thread = None
+                    self._changed.notify_all()
+                    return
                 snapshot, data = self._write_pending
                 self._write_pending = None
                 self._writing = True

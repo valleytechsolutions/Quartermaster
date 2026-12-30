@@ -465,7 +465,8 @@ def test_unapproved_recipient_gets_nothing_until_approved(tmp_path, monkeypatch)
                     # Answer through the approval file, as the app does.
                     relay = Relay()
                     relay._snapshot = live
-                    assert relay.approve(bridge.connection, True)
+                    relay._pending_connection = (relay._revision, bridge.connection)
+                    assert relay.approve(relay.pending_connection, True)
                     await asyncio.sleep(.05)
                     write_snapshot(live, {'first': cycle, 'rows': [(time.monotonic(), dict(
                         MAC='02:00:00:00:00:01', SSID='Bench', Frequency=5180, Channel=36,
@@ -501,7 +502,7 @@ def test_approval_prompt_before_gps_fix_and_cancel_denies(tmp_path):
     live = tmp_path / 'live.json'
     app.wardrive_go._snapshot = live
     try:
-        app.wardrive_go._pending_connection = 7
+        app.wardrive_go._pending_connection = (app.wardrive_go._revision, 7)
         app.step(0)
         assert isinstance(app.screen, screens.Confirm)
         assert app.screen.title == 'Share with Wardrive Go?'
@@ -512,7 +513,7 @@ def test_approval_prompt_before_gps_fix_and_cancel_denies(tmp_path):
         # A later connection asks again; cancelling denies that connection.
         app.wardrive_go._pending_connection = None
         app.step(0)
-        app.wardrive_go._pending_connection = 8
+        app.wardrive_go._pending_connection = (app.wardrive_go._revision, 8)
         app.step(0)
         assert isinstance(app.screen, screens.Confirm)
         press(app, 'ESC')
