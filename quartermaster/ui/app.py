@@ -764,6 +764,14 @@ class App:
             lambda: self._wardrive_go_answer(pending, True),
             on_cancel=lambda: self._wardrive_go_answer(pending, False))
 
+    def sharing_mark(self):
+        """The word and color that every screen shows while Wardrive Go receives sightings or waits for an answer."""
+        if self.wardrive_go.sharing:
+            return ui_message("SHARE"), GREEN
+        if self.wardrive_go.pending_connection is not None:
+            return ui_message("APPROVE?"), AMBER
+        return None
+
     def _wardrive_go_answer(self, connection, approved):
         if self.wardrive_go.approve(connection, approved):
             self.toast(ui_message("Sharing Wi-Fi with Wardrive Go") if approved else ui_message("Wardrive Go sharing denied"),
@@ -2357,10 +2365,9 @@ class App:
                 parts.append(self.recording(c, ui_message("GPS WAIT"), AMBER))
             else:
                 parts.append(self.recording(c, clock(self.drive.elapsed())))
-        if self.wardrive_go.sharing:
-            parts.append(self.counted(c, None, ui_message("SHARE"), GREEN))
-        elif self.wardrive_go.pending_connection is not None:
-            parts.append(self.counted(c, None, ui_message("APPROVE?"), AMBER))
+        mark = self.sharing_mark()
+        if mark is not None:
+            parts.append(self.counted(c, None, *mark))
         return parts
 
     def gauge(self, c, battery, room):

@@ -4,6 +4,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
+from quartermaster.ui import gfx
+from tests.test_ui import Display, make_app
 from tools import build_deb
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,3 +32,31 @@ def test_worker_loads_the_bundled_library_as_an_isolated_script():
 
 def test_packages_ask_for_no_new_dependency():
     assert "dbus-next" not in build_deb.DEPENDS
+
+
+@pytest.mark.parametrize("profile, width, height", [("cardputer", 320, 170), ("st7735-128", 128, 128),
+                                                    ("st7789-240", 240, 240)])
+def test_every_display_shows_when_sharing_is_active(tmp_path, monkeypatch, profile, width, height):
+    monkeypatch.setattr(Display, "profile", profile, raising=False)
+    monkeypatch.setattr(Display, "width", width, raising=False)
+    monkeypatch.setattr(Display, "height", height, raising=False)
+    app = make_app(tmp_path)
+    drawn, put = [], gfx.Canvas.put
+
+    def record(canvas, xy, text, *args, **kwargs):
+        drawn.append(str(text))
+        return put(canvas, xy, text, *args, **kwargs)
+    monkeypatch.setattr(gfx.Canvas, "put", record)
+    assert app.start_wardrive(ask=False)
+    try:
+        app.compose()
+        assert "SHARE" not in drawn
+        app.wardrive_go._sharing = True
+        app.compose()
+        assert "SHARE" in drawn
+        app.wardrive_go._sharing = False
+        drawn.clear()
+        app.compose()
+        assert "SHARE" not in drawn
+    finally:
+        app.shutdown()

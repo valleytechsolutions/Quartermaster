@@ -59,7 +59,7 @@ class SquareUI:
     def canvas(self):
         return Canvas((self.size, self.size))
 
-    def heading(self, c, title, battery=None):
+    def heading(self, c, title, battery=None, sharing=None):
         c.rect((0, 0, self.size - 1, self.top - 1), fill=SURFACE)
         room = self.size - 8
         inset = 4 if self.handheld else 10 if self.large else 8
@@ -74,6 +74,11 @@ class SquareUI:
             reading = "%d%%" % level
             c.text_right(right, (self.top - self.small.size) // 2 - 1, reading, self.small, color)
             room = right - c.text_width(reading, self.small) - inset - 3
+        if sharing:
+            word, color = sharing
+            right = inset + room
+            c.text_right(right, (self.top - self.small.size) // 2 - 1, word, self.small, color)
+            room -= c.text_width(word, self.small) + 3
         face = self.small if not self.large and c.text_width(title, self.bold) > room else self.bold
         if not self.handheld:
             c.rect((2, 4, inset - 4, self.top - 5), fill=GOLD)
@@ -694,7 +699,7 @@ class SquareUI:
         list: up and down move through them, so nothing takes the whole screen."""
         screen.skip_headers(1)
         key, _, _, detail = screen.items[screen.index]
-        self.heading(c, ui_message("Settings"), app.hw.battery)
+        self.heading(c, ui_message("Settings"), app.hw.battery, app.sharing_mark())
         color = MUTED
         if locked := screen.locked(app, key):
             detail, color = ui_message("Stop %s to change this.") % locked, AMBER
@@ -980,13 +985,14 @@ class SquareUI:
             screen.render(source, app)
             return splash.fit_square(source.image, self.size)
         c = self.canvas()
-        self.heading(c, getattr(screen, "short_title", "") or screen.title or "Quartermaster", app.hw.battery)
+        self.heading(c, getattr(screen, "short_title", "") or screen.title or "Quartermaster", app.hw.battery,
+                     app.sharing_mark())
         foot = "OK select · K3 actions"
         if self.mode == "controls":
             self.controls(c)
             foot = "K2 back · K3 home"
         elif self.mode == "actions":
-            self.heading(c, ui_message("Actions"), app.hw.battery)
+            self.heading(c, ui_message("Actions"), app.hw.battery, app.sharing_mark())
             self.rows(c, [label for label, _ in self.actions], self.index)
             foot = "OK select · K2 back" if self.handheld else "K2 back · K3 home"
         elif self.mode == "pan":
