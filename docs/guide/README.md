@@ -7,8 +7,8 @@ The visible [Top connector](top-connector.md) page separates connector routing f
 Saved preferences, including Monitor On/Off, are preserved; Auto and Monitor Off remain the defaults for a new installation. Long-drive hardware acceptance is still required. Interface translations and the native HackRF receiver retain their separate acceptance limits. The [HackRF host-tools guide](hackrf-host-tools.md) covers One and Pro setup. The [Scout GPIO guide](../Scout-GPIO-Flow.md) covers the existing FLOW2 path. The separate [Pingequa Companion path](../Scout-Companion.md) includes Python SYNC-2W v4 support and source for an explicitly built, verified native worker; migration remains experimental and explicit.
 
 Its screenshots use rendered sample data. The installation pages link to the platform-specific downloads.
-CardputerZero and Waveshare DIY have separate packages and downloads. The DIY images remain marked
-**Pre-release** while physical image acceptance continues. Scout Cap support is experimental and specific to CardputerZero.
+CardputerZero and Waveshare DIY have separate packages and downloads. The 1.5.17 DIY release
+is a full release, and both ready images passed emulated boot checks. Scout Cap support is experimental and specific to CardputerZero.
 
 The AppStore and the one command install stable CardputerZero builds. Store publication can take time after a GitHub release. Check **Settings > About** for your installed version and the [changelog](../../CHANGELOG.md) for its features. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 

@@ -64,7 +64,7 @@ and the hardware checks that remain open.
 
 Quartermaster runs on the M5Stack CardputerZero and on a Raspberry Pi with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix) for ROCKNIX.
 
-Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.17 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.17) is the stable application release and keeps the **Latest** badge. The [1.5.17 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17) is marked **Pre-release** while physical image acceptance continues. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
+Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.17 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.17) is the stable application release and keeps the **Latest** badge. The [1.5.17 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17) is a full release. The app was run on a Raspberry Pi, and both ready images passed emulated boot checks. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
 
 The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
@@ -198,7 +198,7 @@ Use the installation instructions for your device. See [Which Quartermaster do I
 
 Quartermaster is on the CardputerZero AppStore. Open the AppStore app on the Cardputer and search for **Quartermaster**, or enter the share code **WARD**.
 
-Updates come through the AppStore app too. It lists the apps with a newer version, and key **7** updates them.
+From 1.5.17 on, update inside Quartermaster: open **Settings > Check for updates**, press **OK**, then choose **Install**. The AppStore works too: it lists the apps with a newer version, and key **7** updates them. A version older than 1.5.17 needs the AppStore or the command below once.
 
 On **Gh0st OS**, [download the CardputerZero app (.deb)](https://github.com/valleytechsolutions/Quartermaster/releases/latest/download/quartermaster.deb) to install it directly on Stable. To use the native Store, press **R** to refresh, then **S** and search for **WARD**. Choose version **1.2.5-1** or later. [Gh0st OS installation instructions](https://github.com/valleytechsolutions/Quartermaster/wiki/CardputerZero-installation#install-on-gh0st-os)
 

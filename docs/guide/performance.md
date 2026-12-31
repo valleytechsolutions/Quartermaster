@@ -4,7 +4,7 @@
 
 Quartermaster **1.5.6** includes these controls and diagnostics, along with
 [recording recovery and responsive log details](recording-recovery.md). The CardputerZero application and
-Waveshare DIY images have separate releases; the DIY images remain prereleases while physical acceptance continues.
+Waveshare DIY images have separate releases.
 
 ## Turn USB monitor mode on or off
 

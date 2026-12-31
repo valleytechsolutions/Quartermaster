@@ -3,8 +3,7 @@
 [Back to the guide](README.md)
 
 Quartermaster **1.5.6** includes these improvements to save handling and the log-details screen. Radio settings
-and recording formats keep their existing behavior. CardputerZero and Waveshare DIY have separate packages;
-the DIY images remain prereleases while physical acceptance continues.
+and recording formats keep their existing behavior. CardputerZero and Waveshare DIY have separate packages.
 
 ## When a save fails
 

@@ -37,7 +37,7 @@ The same steps work in both directions, on a CardputerZero already set up for Sc
 
 - Installing an update from inside the app. The first real one will be the version after 1.5.17.
 - Reception with a physical RTL-SDR Blog V4L.
-- The DIY package, its images and the `country=` setting on a real Pi. They were checked in emulation.
+- Flashing a DIY image and using the `country=` setting on a real Pi. Both were checked in emulation. The 1.5.17 app itself was run on a Raspberry Pi.
 - Drives past 25,000 networks.
 
 ### Validation
