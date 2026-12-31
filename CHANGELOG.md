@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.18
+
+- **Keep scans moving on a slow card.** Recorded data is still confirmed to storage, but Wi-Fi scans no longer wait for that confirmation. If storage falls too far behind, recording pauses new entries and reports it, as before.
+- **Hold the Scout Cap connection through short stalls.** Readings from Scout wait in a short queue while recording is busy. If the whole device stalls for more than two seconds, readings too old to place are skipped and counted instead of closing the connection. A lost connection is retried over a longer period.
+- **Show a long drive as one entry in Logs.** Logs are still saved in parts of up to 8 MB, because the upload sites limit file size. After the drive is saved, its parts share one entry: the report covers the whole drive, Upload sends every part, and Delete removes every part. Parts left without a performance report, for example after a crash, stay separate.
+- **Finish log parts with less memory.** Closing a full part uses about half the memory in tests, and the final summary is written faster. The performance report now times each step of the save.
+- **Say plainly when a Wi-Fi scan times out.** The notice names the adapter and says that the scan took too long, instead of showing the command.
+- **Say that updates install inside the app.** Check for updates points to Settings > Home Wi-Fi when the device is offline, and its description no longer sends you to the store.
+
+### Not yet tested on real hardware
+
+- Skipping old Scout readings after a stall, and the single entry in Logs. Both passed automated tests only.
+- 100,000 networks in one drive on this version. Saving a large drive still takes a while: about 15 seconds after 51,863 rows.
+- The DIY package and images on a real Pi.
+
+### Validation
+
+Two CardputerZero devices ran a preview of this version without the two changes named above. One recorded 51,863 rows in 27 minutes with two USB adapters and the built-in Wi-Fi. The other recorded 14,349 rows in 15 minutes with a Scout Cap. Both drives saved completely, with no storage pause and no overheating slowdown. Scout disconnected once, about 80 seconds into its drive, and reconnected about two seconds later; the skipped-readings change was made after that. These were indoor tests with simulated networks, not a drive.
+
 ## 1.5.17
 
 - **Remember Scout and LoRa selection.** On supported Scout-prepared CardputerZero hosts, Switch cap activates and remembers the fitted cap. Quartermaster shows the transition, closes its hardware owners, performs the checked handover and reopens without a system reboot. After a normal reboot, the app opens its normal menu with header use paused. The remembered choice remains available in Hardware and Switch cap for explicit activation; a Cardputer with no cap can continue normally using its independent radios and USB GPS. A verified selection continues across app restarts in the same boot. Interrupted or unrecognized state pauses header use with its actual reason. Physical cap replacement still follows the hardware's power-off instructions.

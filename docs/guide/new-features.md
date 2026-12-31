@@ -2,11 +2,12 @@
 
 [Back to the guide](README.md)
 
-This page has short directions for what was added to Quartermaster in December 2026, versions 1.5.0 to 1.5.17. Each part says which device it is for and links to the page with the details. Your version is in **Settings > About**, the last line of **Settings**.
+This page has short directions for what was added to Quartermaster in December 2026, versions 1.5.0 to 1.5.18. Each part says which device it is for and links to the page with the details. Your version is in **Settings > About**, the last line of **Settings**.
 
 **On a DIY Pi**, the joystick moves and selects, **K2** goes back, and holding **K3** opens the actions that have a letter key on the CardputerZero. See [DIY controls](../diy.md#controls).
 
-- [Get 1.5.17](#get-1517)
+- [Get 1.5.18](#get-1518)
+- [See a long drive as one log](#see-a-long-drive-as-one-log)
 - [Update from inside the app](#update-from-inside-the-app)
 - [Change between the Scout and LoRa caps](#change-between-the-scout-and-lora-caps)
 - [Turn on 6 GHz on a DIY Pi](#turn-on-6-ghz-on-a-diy-pi)
@@ -22,17 +23,30 @@ This page has short directions for what was added to Quartermaster in December 2
 - [Change the language or turn the screen](#change-the-language-or-turn-the-screen)
 - [Get help from Diagnostics](#get-help-from-diagnostics)
 
-## Get 1.5.17
+## Get 1.5.18
 
-Versions before 1.5.17 can check for updates but cannot install them. Update once in the usual way. After that, use [Check for updates](#update-from-inside-the-app). An app update keeps your settings and logs.
+From 1.5.17, use [Check for updates](#update-from-inside-the-app). Older versions can check for updates but cannot install them, so update once as shown below. An app update keeps your settings and logs. A DIY Pi is offered a new version in the app only once its release is no longer marked **Pre-release** on GitHub.
 
 | Your device | What to do once |
 | --- | --- |
 | CardputerZero | Open the AppStore, find Quartermaster (share code **WARD**) and update it. On Gh0st OS, open Store, press **R** to refresh, then **7** to update. [All the ways to install](install.md) |
-| DIY Pi | Install the 1.5.17 Pi package over the old one, or write the new SD image. Writing an image erases the card, so copy your logs first. [DIY guide](../diy.md) |
+| DIY Pi | Install the 1.5.18 Pi package over the old one, or write the new SD image. Writing an image erases the card, so copy your logs first. [DIY guide](../diy.md) |
 | RaspyJack | Update RaspyJack, then open Quartermaster from its menu and accept the update. [RaspyJack steps](raspyjack.md) |
 
 Never install the DIY package on a CardputerZero, or the CardputerZero package on a Pi.
+
+## See a long drive as one log
+
+**CardputerZero, DIY Pi and RaspyJack, from 1.5.18**
+
+A long drive is still saved as several files of up to 8 MB, because the upload sites limit file size. **Logs** now shows them as one entry.
+
+1. Stop and save the drive.
+2. Open **Logs** and choose the drive. Its report covers every part.
+3. **Upload** sends every part, and the entry shows how many each site has.
+4. **Delete** removes every part of that drive, after you confirm.
+
+Parts left by a crash, without a performance report, stay separate entries. [How logs are saved](files.md)
 
 ## Update from inside the app
 
