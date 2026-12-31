@@ -10,7 +10,10 @@ This page is for the CardputerZero. The DIY version for a Raspberry Pi is instal
 2. Search for **Quartermaster**, or enter the share code **WARD**.
 3. Install it.
 
-To update later, open the AppStore app again. It lists the apps that have a newer version. Press **7** to update them.
+To update later, you have two choices:
+
+- **Inside Quartermaster, from 1.5.17:** open **Settings > Check for updates**, press **OK**, then choose **Install**. The app reopens by itself. [All the steps](#install-after-confirmation)
+- **In the AppStore:** open it again. It lists the apps that have a newer version. Press **7** to update them. Versions before 1.5.17 need this once.
 
 **"Not found" (404) right after a new release.** This has been seen on a CardputerZero when a new version had just come out. Wait a few minutes and try again. (This is the AppStore, not Quartermaster. Quartermaster's own update check says "Could not check. Try again later." when it gets no proper answer.)
 

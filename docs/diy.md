@@ -6,7 +6,7 @@ The [LG290P USB GPS guide](guide/lg290p.md) covers ordinary GNSS reception and e
 
 New [Wi-Fi availability diagnostics](guide/six-ghz.md) show whether Linux has enabled or disabled 6 GHz, the OS Wi-Fi country and the source of those rules. The OS country is separate from Quartermaster's Country setting. These checks do not change the country, driver, scan plan or NetworkManager state. Enabled channels are not proof of reception.
 
-Both Waveshare displays keep their compact list menus, live Wi-Fi and Bluetooth totals, detailed views and alerts. Saved settings are preserved, Auto remains the default selection, and USB Monitor remains Off by default. Native wireless coordination requires matching candidate hub and leaf firmware and fresh receipts; older wireless nodes remain independent. CardputerZero Scout GPIO support is not included in DIY. The DIY images remain prereleases while physical display and hardware acceptance continues. Interface language packs and native HackRF reception retain their acceptance limits.
+Both Waveshare displays keep their compact list menus, live Wi-Fi and Bluetooth totals, detailed views and alerts. Saved settings are preserved, Auto remains the default selection, and USB Monitor remains Off by default. Native wireless coordination requires matching candidate hub and leaf firmware and fresh receipts; older wireless nodes remain independent. CardputerZero Scout GPIO support is not included in DIY. The ready images passed emulated boot checks; screens, GPS and radios still depend on your own hardware. Interface language packs and native HackRF reception retain their acceptance limits.
 
 This guide is for the DIY version of Quartermaster, which runs on a Raspberry Pi with a Waveshare LCD HAT. If you have an M5Stack CardputerZero, you need the other version: install it from the CardputerZero AppStore (share code **WARD**), and follow the [README](../README.md) and the [user guide](guide/README.md). To tell the two versions apart, see [How the DIY version differs from the CardputerZero](#how-the-diy-version-differs-from-the-cardputerzero).
 
@@ -549,7 +549,7 @@ Both versions are Quartermaster, made from the same code, with the same screens 
 | How to install | From the CardputerZero AppStore (share code **WARD**), or with the one command in the [README](../README.md) | With a ready SD card image for your HAT, or with the Pi package on Raspberry Pi OS |
 | Package | `quartermaster`, downloaded as `quartermaster.deb` | `quartermaster-pi`, downloaded as `quartermaster-pi_1.5.17_all.deb` |
 | Releases on GitHub | Their tags start with `v`. The newest one has GitHub's **Latest** badge. | Their tags start with `pi-v`, such as [pi-v1.5.17](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17), and their names end in "for Raspberry Pi". They never have the **Latest** badge. A new Pi release is marked **Pre-release** until it has been tested. |
-| Updates | From the AppStore | From the newest Pi release: its package or its image |
+| Updates | **Settings > Check for updates**, or the AppStore | **Settings > Check for updates**, or the newest Pi release: its package or its image |
 | GPS | A USB GPS, the Cap LoRa-1262, a Grove GPS or gpsd | A USB GPS or gpsd |
 | LoRa mesh and LoRaWAN | With the Cap LoRa-1262 | None |
 | Battery | Built in | Only with a power supply that reports a battery to Linux |

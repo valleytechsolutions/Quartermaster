@@ -38,7 +38,7 @@ Never install the DIY package on a CardputerZero, or the CardputerZero package o
 
 **CardputerZero, DIY Pi and RaspyJack, from 1.5.17**
 
-1. Stop and save any wardrive. Connect the device to Wi-Fi and to power.
+1. Stop and save any wardrive. Connect the device to power. If it is not on your home Wi-Fi yet, open **Settings > Home Wi-Fi**, choose your network and enter its password.
 2. Open **Settings > Check for updates**.
 3. If a newer version is ready, press **OK**, then choose **Install**.
 4. Wait. It can take a few minutes, and a DIY screen can stay dark until the app reopens. Do not switch the device off.
