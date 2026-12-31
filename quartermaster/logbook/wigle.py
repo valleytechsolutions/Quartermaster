@@ -12,8 +12,10 @@ import io
 import os
 from pathlib import Path
 import re
+import struct
 import threading
 import time
+import zlib
 
 from quartermaster import APP_NAME, __version__
 from quartermaster.logbook.tracker import Ends
@@ -193,10 +195,22 @@ class Turns:
                 time.sleep(self.PAUSE)
 
 
+# A full part names tens of thousands of devices. Choosing the rows of a share of them at a time
+# keeps finishing it from needing more memory than the rest of the drive.
+SHARE_BYTES = 2 * 1024 * 1024
+_PLACE = struct.Struct(">QQ")
+
+
+def _share(raw, shares):
+    """Which share of the devices a row belongs to: the same one for every row of an address."""
+    return zlib.crc32(raw.split(b",", 1)[0].strip(b'"')) % shares
+
+
 def compact(journal, path, names=None, *, selected=None, turns=None):
     """Write the strongest and the weakest row of each device in a journal to a log, in the order they were seen.
 
-    One pass over the journal keeps where each row that may still be chosen starts, and a second reads only those.
+    A pass over the journal keeps where each row that may still be chosen starts, and a last one reads only those.
+    A large journal is passed over once for each share of its devices, so that they are never all held at once.
     Both rows of a device carry the last name and capabilities known for it: names(type, mac, ssid, auth) gives the
     ones to write, or None to leave the device out. The log appears under its name only once it is whole and on
     disk. A valid header-only journal writes nothing. Invalid headers or observation content with no parseable
@@ -205,51 +219,62 @@ def compact(journal, path, names=None, *, selected=None, turns=None):
     An optional selected callback receives each original byte offset written;
     its caller must roll back side effects if compaction subsequently fails.
     """
-    found, header, offset, same, text = {}, [], 0, {}, {}
-    unparsed = False
-    with open(journal, "rb") as source:
-        for seq, raw in enumerate(source):
-            at, offset = offset, offset + len(raw)
-            line = raw.decode("utf-8", "replace")
-            if seq < 2:
-                header.append(line)
-                continue
+    header, unparsed, parsed = [], False, False
+    # kept holds sortable places in the log: the time, then where the row is in the journal.
+    kept, counts, renamed = [], {}, {}
+    shares = max(1, -(-os.stat(journal).st_size // SHARE_BYTES))
+    for share in range(shares):
+        found, offset, same, text = {}, 0, {}, {}
+        with open(journal, "rb") as source:
+            for seq, raw in enumerate(source):
+                at, offset = offset, offset + len(raw)
+                if seq < 2:
+                    if not share:
+                        header.append(raw.decode("utf-8", "replace"))
+                    continue
+                if turns is not None:
+                    turns()
+                if shares > 1 and _share(raw, shares) != share:
+                    continue
+                row = _fields(raw.decode("utf-8", "replace"))
+                if row is None:
+                    unparsed = True
+                    continue
+                key = (same.setdefault(row[13], row[13]), row[0])
+                entry = found.get(key)
+                if entry is None:
+                    entry = found[key] = [Ends(), _shared_text(row[1], text), _shared_text(row[2], text), False]
+                elif row[1] != entry[1] or row[2] != entry[2]:
+                    entry[3] = True  # Its rows differ, so each one kept is written with the last name.
+                    if row[1]:
+                        entry[1] = _shared_text(row[1], text)
+                    if row[2]:
+                        entry[2] = _shared_text(row[2], text)
+                entry[0].add((int(row[6]), seq, at, same.setdefault(row[3], row[3]), None,
+                              same.setdefault(row[10], row[10])))
+        parsed = parsed or bool(found)
+        if len(header) < 2:
+            break
+        # Release each device as its rows are chosen, before the next share is read.
+        while found:
             if turns is not None:
                 turns()
-            row = _fields(line)
-            if row is None:
-                unparsed = True
-                continue
-            key = (same.setdefault(row[13], row[13]), row[0])
-            entry = found.get(key)
-            if entry is None:
-                entry = found[key] = [Ends(), "", ""]
-            entry[0].add((int(row[6]), seq, at, same.setdefault(row[3], row[3]), None,
-                          same.setdefault(row[10], row[10])))
-            if row[1] and row[1] != entry[1]:
-                entry[1] = _shared_text(row[1], text)
-            if row[2] and row[2] != entry[2]:
-                entry[2] = _shared_text(row[2], text)
+            (kind, mac), (ends, ssid, auth, mixed) = found.popitem()
+            if names:
+                known = names(kind, mac, ssid, auth)
+                if known is None:
+                    continue
+                mixed = mixed or known != (ssid, auth)
+                ssid, auth = known
+            chosen = ends.chosen()
+            counts[(kind, mac)] = len(chosen)
+            for point in chosen:
+                kept.append(point[3].encode("utf-8", "replace") + b"\0" + _PLACE.pack(point[1], point[2]))
+                if mixed:
+                    renamed[point[2]] = ssid, auth
     if len(header) < 2 or not header[0].startswith("WigleWifi-1.6,") or \
-            header[1] != ",".join(COLUMNS) + "\n" or unparsed and not found:
+            header[1] != ",".join(COLUMNS) + "\n" or unparsed and not parsed:
         raise OSError(errno.EINVAL, "Recording journal is invalid; original kept")
-    kept, counts = [], {}
-    # Conversion must not retain every set of extrema alongside the completed
-    # row plan. Preserve callback order with a small key snapshot, then release
-    # each entry as its offsets are transferred. Long drives can compact a part
-    # while the next part is still collecting on the same low-memory host.
-    for kind, mac in list(found):
-        if turns is not None:
-            turns()
-        ends, ssid, auth = found.pop((kind, mac))
-        if names:
-            known = names(kind, mac, ssid, auth)
-            if known is None:
-                continue
-            ssid, auth = known
-        chosen = ends.chosen()
-        counts[(kind, mac)] = len(chosen)
-        kept.extend((point[3], point[1], point[2], ssid, auth) for point in chosen)
     if not kept:
         return {}
     kept.sort()
@@ -258,9 +283,13 @@ def compact(journal, path, names=None, *, selected=None, turns=None):
         fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as out, open(journal, "rb") as source:
             out.write("".join(header).encode("utf-8"))
-            for _, _, at, ssid, auth in kept:
+            for place in kept:
+                at = _PLACE.unpack_from(place, len(place) - _PLACE.size)[1]
                 source.seek(at)
-                out.write(_named(source.readline().decode("utf-8", "replace"), ssid, auth).encode("utf-8"))
+                line = source.readline().decode("utf-8", "replace")
+                if at in renamed:
+                    line = _named(line, *renamed[at])
+                out.write(line.encode("utf-8"))
                 if selected is not None:
                     selected(at)
                 if turns is not None:
