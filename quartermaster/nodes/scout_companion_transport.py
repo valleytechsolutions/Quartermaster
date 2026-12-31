@@ -38,6 +38,7 @@ NATIVE_WORKER_SELF_TEST_BANNER = "SELF-TEST PASS"
 MAX_RECORDS = 64
 MAX_MESSAGE = 4096
 WORKER_TIMEOUT = 8.0
+RECORD_SECONDS = 2.0         # an older record can no longer be placed, so it is dropped and counted
 
 
 class ClosedByHost(OSError):
@@ -212,7 +213,7 @@ class CompanionPort:
         self.closed = False
         self.failure_reason = ""
         self.empty_polls = self.received = 0
-        self.unplaced = 0
+        self.unplaced = self.expired = 0
         self._records = deque()
         self._lock = threading.Lock()
         self._available = threading.Event()
@@ -243,6 +244,8 @@ class CompanionPort:
                     _require(type(at) in (int, float) and math.isfinite(at) and
                              0 <= at <= self.monotonic(), "Invalid worker record clock")
                     with self._lock:
+                        if len(self._records) >= MAX_RECORDS:
+                            self._drop_expired()
                         _require(len(self._records) < MAX_RECORDS, "Scout consumer is not keeping up")
                         self._records.append((line, at))
                         self._available.set()
@@ -266,6 +269,13 @@ class CompanionPort:
                     self.process.terminate()
                 except OSError:
                     pass
+
+    def _drop_expired(self):
+        """Call this with the lock held. A board that stood still loses those records, not its connection."""
+        oldest = self.monotonic() - RECORD_SECONDS
+        while self._records and self._records[0][1] < oldest:
+            self._records.popleft()
+            self.expired += 1
 
     def _check(self):
         if self.cancelled():
@@ -330,6 +340,7 @@ class CompanionPort:
         self._available.wait(.05)
         self._check()
         with self._lock:
+            self._drop_expired()
             if not self._records:
                 self.empty_polls += 1
                 self._available.clear()
@@ -337,10 +348,6 @@ class CompanionPort:
             line, at = self._records.popleft()
             if not self._records:
                 self._available.clear()
-        if self.monotonic() - at > 2.0:
-            self.failure_reason = "reply-interrupted"
-            self.close()
-            raise OSError("Scout consumer backlog expired")
         self.received += 1
         if native_fields(line)[1] in (b"W", b"B"):
             self.unplaced += 1
@@ -366,7 +373,7 @@ class CompanionPort:
     def status_snapshot(self):
         return dict(self._status, received=self.received, empty_polls=self.empty_polls,
                     host_counter_scope="connection", failure_reason=self.failure_reason,
-                    queued=len(self._records), unplaced=self.unplaced, placement="unverified")
+                    queued=len(self._records), unplaced=self.unplaced, expired=self.expired, placement="unverified")
 
     def close(self):
         with self._close_lock:
