@@ -156,7 +156,8 @@ def _fields(line):
 
 
 def _named(line, ssid, auth):
-    row = _fields(line)
+    """A row compact() has already accepted, with its device's last name and capabilities."""
+    row = next(csv.reader((line,))) if '"' in line else line[:-1].split(",")
     if (row[1], row[2]) == (ssid, auth):
         return line
     row[1], row[2] = ssid, auth

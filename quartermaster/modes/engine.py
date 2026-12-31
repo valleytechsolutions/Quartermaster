@@ -6,6 +6,8 @@ import csv
 import errno
 import gc
 import functools
+import io
+import itertools
 import os
 from pathlib import Path
 import queue
@@ -140,6 +142,31 @@ def _summary_row(d, tracker):
         best, worst = chosen[0], chosen[-1]
     return [d.mac.lower(), d.kind, wigle._text(d.name), d.security, d.channel or "", d.frequency or "", d.band,
             _utc(d.first_seen), _utc(d.last_seen), d.sightings, rows, *_extreme(best), *_extreme(worst)]
+
+
+_ROWS_AT = SUMMARY_COLUMNS.index("LogRows")
+_AFTER_ROWS = len(SUMMARY_COLUMNS) - _ROWS_AT
+
+
+def _aside_rows(lines):
+    """Set-aside summary lines as (front, back, visit): the row count between front and back is still to come.
+
+    The columns from the count on hold only numbers and times, so an ordinary line is cut from its end
+    without parsing the name. Any other line goes through the parser, which also finds a damaged one.
+    """
+    plain = len(SUMMARY_COLUMNS)
+    for line in lines:
+        if line.count(",") == plain and '"' not in line and line.endswith("\n"):
+            front, _, *back, visit = line[:-1].rsplit(",", _AFTER_ROWS + 1)
+            yield front, ",".join(back), int(visit)
+            continue
+        for row in csv.reader(itertools.chain((line,), lines)):
+            if len(row) != plain + 1:
+                raise ValueError("Summary visit identity is missing")
+            text = io.StringIO()
+            csv.writer(text, lineterminator="\n").writerow(row[:_ROWS_AT])
+            yield text.getvalue()[:-1], ",".join(row[_ROWS_AT + 1:-1]), int(row[-1])
+            break
 
 
 def _settle(folder):
@@ -1494,8 +1521,9 @@ class Wardrive:
         except Exception:
             faults.note("Reading final monitor measurements")
         self._stop_sources()
+        steps = {"radios_seconds": time.monotonic() - began}
         try:
-            self._save_stop(save, began, monitor_stats)
+            self._save_stop(save, began, monitor_stats, steps)
         finally:
             with self._lock:
                 if self.state != "stopped":
@@ -1518,10 +1546,15 @@ class Wardrive:
                 self.wifi_names.close(timeout=0.0)
             _writing.discard(os.path.realpath(str(self.logs)))
 
-    def _save_stop(self, save, began, monitor_stats):
+    def _save_stop(self, save, began, monitor_stats, steps):
+        def step(name):
+            # What this step took is the time no earlier step has claimed.
+            steps[name] = max(0.0, time.monotonic() - began - sum(steps.values()))
+
         if save:
             self._flush_extremes()
         self._parts_done()
+        step("earlier_parts_seconds")
         with self._lock:
             try:
                 if self.writer is not None:
@@ -1545,13 +1578,15 @@ class Wardrive:
             self.state = "stopped"
         if save:
             self._release_radios()
+            step("last_part_seconds")
             with self._saving:
                 self._write_summary()
+            step("summary_seconds")
             self._write_aircraft()
             self._write_mesh()
             self.performance.finish()
             try:
-                self._write_performance(time.monotonic() - began, monitor_stats)
+                self._write_performance(time.monotonic() - began, monitor_stats, steps)
             except Exception:
                 faults.note("Finishing drive performance")
         else:
@@ -1563,12 +1598,14 @@ class Wardrive:
                 # is fenced and the discarded contribution has been removed.
                 self._release_radios()
 
-    def _write_performance(self, save_seconds, monitor_stats):
+    def _write_performance(self, save_seconds, monitor_stats, steps=None):
         """A report about the whole drive beside each finished Wi-Fi log, never an upload candidate."""
         found = self.performance.snapshot()
         found.update(save_seconds=save_seconds, rows=self.rows, parts=len(self.log_paths),
                      skipped_no_fix=self.skipped_no_fix, monitor_enabled=bool(self.cfg.get("deep_scan")),
                      storage_pressure=self.storage_pressure_status(), alert_detection=self.alert_detection_status())
+        if steps:
+            found["save_steps"] = dict(steps)
         monitor = performance.monitor_snapshot(monitor_stats)
         if monitor is not None:
             found["monitor"] = monitor
@@ -2345,8 +2382,11 @@ class Wardrive:
                     if pending:
                         counts = self._summary_rows.counts(visit for _, visit in pending)
                         for row, visit in pending:
-                            row[10] = counts[visit]
-                            writer.writerow(row)
+                            if isinstance(row, list):
+                                row[_ROWS_AT] = counts[visit]
+                                writer.writerow(row)
+                            else:
+                                out.write("%s,%d,%s\n" % (row[0], counts[visit], row[1]))
                         pending.clear()
 
                 if aside.exists():
@@ -2358,17 +2398,16 @@ class Wardrive:
                                 for line in _without_visits(earlier):
                                     out.write(line)
                                     turns()
-                            for row in csv.reader(earlier):
-                                if not visits:
+                            if not visits:
+                                for row in csv.reader(earlier):
                                     if final or len(row) != len(SUMMARY_COLUMNS):
                                         raise ValueError("Legacy summary visit identity is missing")
                                     writer.writerow(row)
-                                    continue
-                                if len(row) != len(SUMMARY_COLUMNS) + 1:
-                                    raise ValueError("Summary visit identity is missing")
-                                pending.append((row, int(row.pop())))
-                                if len(pending) >= summary_rows.BATCH_ROWS:
-                                    flush_counts()
+                            else:
+                                for front, back, visit in _aside_rows(earlier):
+                                    pending.append(((front, back), visit))
+                                    if len(pending) >= summary_rows.BATCH_ROWS:
+                                        flush_counts()
                         else:
                             shutil.copyfileobj(earlier, out)
                 for device in self.tracker.found():
