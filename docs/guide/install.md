@@ -37,7 +37,7 @@ Restart the Cardputer once after the first install. The install gives your user 
 
 Then open **Quartermaster** from the launcher.
 
-## What the 1.5.17 update preserves
+## What the 1.5.18 update preserves
 
 Use the package for your platform. An ordinary package upgrade retains saved settings, recordings and upload credentials, including your Channel priority and Monitor selection. It does not flash nodes, migrate Scout firmware or change the host's Wi-Fi country. Scout's experimental Companion migration remains a separate CardputerZero-only procedure.
 
@@ -77,7 +77,7 @@ When no installable package is verified, the check can still show these earlier 
 | "X is ready. Open the Store, press R to refresh, then 7 to update." | The same on Gh0st OS. Its Store lists a new version only after a refresh. |
 | "X is on GitHub. It reaches the AppStore after review." | Only GitHub has it so far. Use the one command above, or wait. |
 | "You have the latest version (X)." | Nothing to do. |
-| "Could not check. Is Wi-Fi connected?" | The Cardputer is not online. |
+| "Could not check. Join Wi-Fi in Settings > Home Wi-Fi." | The Cardputer is not online. |
 | "Could not check. Try again later." | A site did not answer properly. |
 
 Press **OK** to check again when no install action is offered. On the Cardputer, **R** checks again while an install action is shown.
@@ -98,15 +98,15 @@ Your logs and settings stay where they are. See [Files and logs](files.md).
 
 The AppStore and the one command above are only for the CardputerZero. The command always fetches the CardputerZero package from the release with GitHub's **Latest** badge, so do not run it on a Pi.
 
-The DIY version comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v` and their names end in "for Raspberry Pi". They never have the **Latest** badge. A new Pi release is marked **Pre-release** until it has been tested. The release [Quartermaster 1.5.17 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17) lists the available downloads. The app package can appear before the image pair; use image files only after both builds and boot checks have passed and the assets are published. If images are pending, follow the release notes for the last published pair and update its app package. The release assets are:
+The DIY version comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v` and their names end in "for Raspberry Pi". They never have the **Latest** badge. A new Pi release is marked **Pre-release** until it has been tested. The release [Quartermaster 1.5.18 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) lists the available downloads. The app package can appear before the image pair; use image files only after both builds and boot checks have passed and the assets are published. If images are pending, follow the release notes for the last published pair and update its app package. The release assets are:
 
-- a ready SD card image for each HAT: `quartermaster-pi-1.5.17-waveshare-1.44inch-lcd-hat.img.xz` and `quartermaster-pi-1.5.17-waveshare-1.3inch-lcd-hat.img.xz`,
+- a ready SD card image for each HAT: `quartermaster-pi-1.5.18-waveshare-1.44inch-lcd-hat.img.xz` and `quartermaster-pi-1.5.18-waveshare-1.3inch-lcd-hat.img.xz`,
 - `quartermaster.rpi-imager-manifest`, a small file that opens Raspberry Pi Imager with both images in its list,
-- the Pi package `quartermaster-pi_1.5.17_all.deb` and its checksums, for a card you already use.
+- the Pi package `quartermaster-pi_1.5.18_all.deb` and its checksums, for a card you already use.
 
 ### Flash a ready image (easiest)
 
-Flash the image for your HAT with Raspberry Pi Imager. In Imager's list, choose "Quartermaster 1.5.17 for the Waveshare 1.44inch LCD HAT (128×128)" or "Quartermaster 1.5.17 for the Waveshare 1.3inch LCD HAT (240×240)". The [DIY guide](../diy.md#easiest-way-flash-a-ready-image) has every step.
+Flash the image for your HAT with Raspberry Pi Imager. In Imager's list, choose "Quartermaster 1.5.18 for the Waveshare 1.44inch LCD HAT (128×128)" or "Quartermaster 1.5.18 for the Waveshare 1.3inch LCD HAT (240×240)". The [DIY guide](../diy.md#easiest-way-flash-a-ready-image) has every step.
 
 - The Pi starts Quartermaster by itself. The first start takes a few minutes, and the Pi may restart once. You do not need to restart it yourself.
 - The image logs in as user `pi` with password `pi`, and SSH is on. From a computer on the same network, type `ssh pi@quartermaster.local`. A user set in Raspberry Pi Imager replaces this login.
@@ -126,7 +126,7 @@ Without an installable package, you can see one of these:
 | --- | --- |
 | "X is ready. Install the Pi package from GitHub." | A newer Pi release is out. |
 | "Your Pi version (X) is up to date." | Nothing to do. |
-| "Could not check. Is Wi-Fi connected?" | The Pi is not online. |
+| "Could not check. Join Wi-Fi in Settings > Home Wi-Fi." | The Pi is not online. |
 | "Could not find a Raspberry Pi release with an installer." | GitHub did not give a Pi release with its package. Try again later. |
 
 Press **OK** on a check result to check again, or on a verified release to open the install confirmation.

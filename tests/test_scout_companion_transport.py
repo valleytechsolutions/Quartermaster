@@ -231,8 +231,8 @@ def test_records_never_guess_gps_from_arrival_and_queue_expiry_is_explicit(monke
     assert found == line and meta["position_unknown"] is True
     assert "observation_age_at_monotonic" not in meta
     port._records.append((line, 1.0))
-    with pytest.raises(OSError, match="backlog"):
-        port.read_node_record()
+    port._available.set()
+    assert port.read_node_record() == (b"", None) and port.expired == 1 and not port.closed
     assert not port._records
 
 

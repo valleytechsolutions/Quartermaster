@@ -6,6 +6,8 @@ import csv
 import errno
 import gc
 import functools
+import io
+import itertools
 import os
 from pathlib import Path
 import queue
@@ -42,6 +44,9 @@ FIX_SECONDS = 40
 FIX_APART = 0.09
 FIX_HISTORY = 440
 UPKEEP_SECONDS = 4.0
+# How often it is seen whether rows are due on disk. They are put there by a thread of their own: a card can take
+# from milliseconds to seconds to confirm a write, and a scan that waits for it starts its next sweep that much later.
+SETTLE_SECONDS = 1.0
 # On a low battery everything heard is put on disk this often, on top of the rows that go there every few seconds.
 # A save that takes long is made less often, so that saving takes no more than 1/LOW_BATTERY_SHARE of the time.
 LOW_BATTERY_SECONDS = 20.0
@@ -139,6 +144,31 @@ def _summary_row(d, tracker):
             _utc(d.first_seen), _utc(d.last_seen), d.sightings, rows, *_extreme(best), *_extreme(worst)]
 
 
+_ROWS_AT = SUMMARY_COLUMNS.index("LogRows")
+_AFTER_ROWS = len(SUMMARY_COLUMNS) - _ROWS_AT
+
+
+def _aside_rows(lines):
+    """Set-aside summary lines as (front, back, visit): the row count between front and back is still to come.
+
+    The columns from the count on hold only numbers and times, so an ordinary line is cut from its end
+    without parsing the name. Any other line goes through the parser, which also finds a damaged one.
+    """
+    plain = len(SUMMARY_COLUMNS)
+    for line in lines:
+        if line.count(",") == plain and '"' not in line and line.endswith("\n"):
+            front, _, *back, visit = line[:-1].rsplit(",", _AFTER_ROWS + 1)
+            yield front, ",".join(back), int(visit)
+            continue
+        for row in csv.reader(itertools.chain((line,), lines)):
+            if len(row) != plain + 1:
+                raise ValueError("Summary visit identity is missing")
+            text = io.StringIO()
+            csv.writer(text, lineterminator="\n").writerow(row[:_ROWS_AT])
+            yield text.getvalue()[:-1], ",".join(row[_ROWS_AT + 1:-1]), int(row[-1])
+            break
+
+
 def _settle(folder):
     """A file's new name lasts through a power cut only once its folder is on disk as well."""
     wigle.sync_folder(folder)
@@ -148,9 +178,10 @@ def _summary_path(log):
     return log.with_name(log.name.replace(".wigle.csv", ".summary.csv"))
 
 
-def _compact(journal, names=None, selected=None, finished=None):
+def _compact(journal, names=None, selected=None, finished=None, turns=None):
     """Finish a log from its journal and remove the journal. Returns the rows in the log of each (type, mac)."""
-    kept = wigle.compact(journal, wigle.log_of(journal), names, **({"selected": selected} if selected else {}))
+    options = {key: value for key, value in (("selected", selected), ("turns", turns)) if value}
+    kept = wigle.compact(journal, wigle.log_of(journal), names, **options)
     if kept:
         _settle(journal.parent)
     if finished is not None and not finished():
@@ -348,6 +379,8 @@ class Wardrive:
         self._scanning = []
         self._staged = threading.Lock()
         self._sky_waiting = False
+        self._settling = self._folder_due = False   # whether a thread puts rows on disk; whether a new name waits
+        self._ended = []    # parts handed over whose last rows may still wait for the disk
         self.deep_class, self.deep = deep, None
         self.alerts, self.player = alerts, player
         self.watch = None
@@ -576,7 +609,9 @@ class Wardrive:
             self._listen_mesh()
         if self.nodes is not None and not self.lora_only:
             self._later(plan["nodes"], self._attach_nodes)
-        self._threads = [threading.Thread(target=self._housekeeping, daemon=True, name="wardrive-housekeeping")]
+        self._threads = [threading.Thread(target=self._housekeeping, daemon=True, name="wardrive-housekeeping"),
+                         threading.Thread(target=self._keep_settling, args=(self._stop,), daemon=True,
+                                          name="wardrive-disk")]
         if self.cfg.get("ble", True):
             source = self.cfg.get("ble_source", "auto")
             assignments = radio_choices.bluetooth_options(self.cfg)
@@ -914,22 +949,53 @@ class Wardrive:
     def _sync(self, force=False):
         """Rows wait in memory for the next one. Where nothing new is heard, that row may never come."""
         began = time.monotonic()
+        self._settle_rows(force)
         with self._lock:
-            try:
-                if self.writer is not None:
-                    self.writer.sync(force=force)
-            except OSError as exc:
-                self._refused(exc)
-            if self._local_writer is not None:
-                try:
-                    self._local_writer.sync(force=force)
-                except OSError as exc:
-                    self._local_refused(exc)
             for side, name in ((self.aircraft, "aircraft"), (self.mesh, "mesh")):
                 error = getattr(side, "write_error", None)
                 if error is not None:
                     self._write_failed(error, name + " log")
         self.performance.sync(time.monotonic() - began)
+
+    def _settle_rows(self, force=False):
+        """Put waiting rows on disk without holding up whoever logs the next ones. Returns whether any were."""
+        done = False
+        for name, refused in (("writer", self._refused), ("_local_writer", self._local_refused)):
+            writer = getattr(self, name)
+            if writer is None:
+                continue
+            try:
+                done = writer.settle(self._lock, force) or done
+            except OSError as exc:
+                with self._lock:
+                    # A file given up or finished meanwhile has met the same error there.
+                    if getattr(self, name) is writer:
+                        refused(exc)
+        for writer in list(self._ended):    # one part can wait here while the one before it is finished
+            try:
+                done = writer.settle(self._lock, force) or done
+            except OSError:
+                pass    # closing the part meets the same error, and says so
+        return done
+
+    def _keep_settling(self, stop):
+        self._settling = True
+        try:
+            while not stop.wait(SETTLE_SECONDS):
+                began = time.monotonic()
+                try:
+                    if self._settle_rows():
+                        self.performance.sync(time.monotonic() - began)
+                    if self._folder_due:
+                        self._folder_due = False
+                        _settle(self.logs)
+                except OSError as exc:
+                    with self._lock:
+                        self._write_failed(exc, "log folder")
+                except Exception:
+                    faults.note("Putting the log on disk")
+        finally:
+            self._settling = False
 
     def checkpoint(self, keep=False):
         """Put everything heard so far on disk now: the strongest and weakest sighting of every device, every row
@@ -1041,9 +1107,11 @@ class Wardrive:
         self._finished(writer.path, *self._compacted(writer.path))
 
     def _compacted(self, journal):
+        behind = threading.current_thread() is self._finisher
+        turns = wigle.Turns(self._stop.is_set) if behind else None
         try:
             return self._summary_rows.compact(journal, lambda selected, finished:
-                                              _compact(journal, self._names, selected, finished)), None
+                                              _compact(journal, self._names, selected, finished, turns)), None
         except OSError as exc:
             return {}, exc
 
@@ -1065,7 +1133,7 @@ class Wardrive:
         self._summary_rows.close(writer.path)
         waiting = self.tracker.reset_part()
         self._finishing += waiting
-        self._parts.put((writer.path, waiting))
+        self._parts.put((writer, waiting))
         if self._finisher is None:
             self._finisher = threading.Thread(target=self._finish_parts, daemon=True, name="wardrive-parts")
             try:
@@ -1081,7 +1149,9 @@ class Wardrive:
             try:
                 if item is None:
                     return
-                journal, waiting = item
+                writer, waiting = item
+                journal = writer.path
+                self._close_part(writer)
                 kept, exc = self._compacted(journal)
                 with self._lock:
                     self._finishing -= waiting
@@ -1091,8 +1161,22 @@ class Wardrive:
             finally:
                 # A worker can wait here for minutes. Finished address counts
                 # must not survive that wait or overlap the next compaction.
-                kept = exc = None
+                kept = exc = writer = item = None
                 self._parts.task_done()
+
+    def _close_part(self, writer):
+        """Close a part handed over with its last rows still on their way to the disk."""
+        if writer.file.closed:
+            return
+        try:
+            try:
+                writer.close()
+            finally:
+                self._ended.remove(writer)
+        except OSError as exc:
+            writer.abandon(exc)
+            with self._lock:
+                self._write_failed(exc)
 
     def _parts_done(self):
         """Wait until every part handed over has been finished."""
@@ -1437,8 +1521,9 @@ class Wardrive:
         except Exception:
             faults.note("Reading final monitor measurements")
         self._stop_sources()
+        steps = {"radios_seconds": time.monotonic() - began}
         try:
-            self._save_stop(save, began, monitor_stats)
+            self._save_stop(save, began, monitor_stats, steps)
         finally:
             with self._lock:
                 if self.state != "stopped":
@@ -1461,10 +1546,15 @@ class Wardrive:
                 self.wifi_names.close(timeout=0.0)
             _writing.discard(os.path.realpath(str(self.logs)))
 
-    def _save_stop(self, save, began, monitor_stats):
+    def _save_stop(self, save, began, monitor_stats, steps):
+        def step(name):
+            # What this step took is the time no earlier step has claimed.
+            steps[name] = max(0.0, time.monotonic() - began - sum(steps.values()))
+
         if save:
             self._flush_extremes()
         self._parts_done()
+        step("earlier_parts_seconds")
         with self._lock:
             try:
                 if self.writer is not None:
@@ -1488,13 +1578,15 @@ class Wardrive:
             self.state = "stopped"
         if save:
             self._release_radios()
+            step("last_part_seconds")
             with self._saving:
                 self._write_summary()
+            step("summary_seconds")
             self._write_aircraft()
             self._write_mesh()
             self.performance.finish()
             try:
-                self._write_performance(time.monotonic() - began, monitor_stats)
+                self._write_performance(time.monotonic() - began, monitor_stats, steps)
             except Exception:
                 faults.note("Finishing drive performance")
         else:
@@ -1506,12 +1598,14 @@ class Wardrive:
                 # is fenced and the discarded contribution has been removed.
                 self._release_radios()
 
-    def _write_performance(self, save_seconds, monitor_stats):
+    def _write_performance(self, save_seconds, monitor_stats, steps=None):
         """A report about the whole drive beside each finished Wi-Fi log, never an upload candidate."""
         found = self.performance.snapshot()
         found.update(save_seconds=save_seconds, rows=self.rows, parts=len(self.log_paths),
                      skipped_no_fix=self.skipped_no_fix, monitor_enabled=bool(self.cfg.get("deep_scan")),
                      storage_pressure=self.storage_pressure_status(), alert_detection=self.alert_detection_status())
+        if steps:
+            found["save_steps"] = dict(steps)
         monitor = performance.monitor_snapshot(monitor_stats)
         if monitor is not None:
             found["monitor"] = monitor
@@ -1625,15 +1719,22 @@ class Wardrive:
                     path = self._local_log if not self.log_paths and self._local_log is not None else \
                         wigle.new_log_path(self.logs, epoch, self._taken)
                     destination = wigle.journal_path(path) if self.extremes else path
-                    self.writer = wigle.WigleWriter(destination, hardware.os_release(),
+                    # The first file of a drive is on disk before the drive relies on it. A later part need not
+                    # hold up a scan for that: the rows before it are safe, and its own are due within seconds.
+                    settled = not self._settling or not self.log_paths
+                    self.writer = wigle.WigleWriter(destination, hardware.os_release(), settled=settled,
                                                     display_profile=self.display_profile)
+                    self.writer.settler = self._settling
                     if self.extremes:
                         self._taken.add(path.name)
                     if path not in self._made:
                         self._made.append(path)
                     self.log_paths.append(path)
                     try:
-                        _settle(self.logs)
+                        if settled:
+                            _settle(self.logs)
+                        else:
+                            self._folder_due = True
                     except OSError as exc:
                         # Keep collecting where file writes still work, but never hide the durability failure.
                         self._write_failed(exc, "log folder")
@@ -1687,6 +1788,7 @@ class Wardrive:
             if self._local_writer is None:
                 path = unlocated.row_path(self._local_log, len(self.local_paths))
                 self._local_writer = unlocated.Writer(path)
+                self._local_writer.settler = self._settling
                 self.local_paths.append(path)
                 _settle(self.logs)
             self._local_writer.write_row(unlocated.Writer.row(device, rssi, epoch))
@@ -1712,7 +1814,11 @@ class Wardrive:
         if self.writer is not None and self.writer.size >= ROTATE_BYTES:
             self._ends_to(self.writer)
             writer = self.writer
-            writer.close()
+            if self._settling:
+                writer.file.flush()     # what is refused is refused here; the part's own thread waits for the disk
+                self._ended.append(writer)
+            else:
+                writer.close()
             try:
                 self._rotate(writer)
             finally:
@@ -2260,7 +2366,7 @@ class Wardrive:
             return True
         path = _summary_path(log)
         tmp, aside = path.with_name("." + path.name), self._aside or path.with_name("." + path.name + ".part")
-        saved = False
+        saved, turns = False, wigle.Turns(self._stop.is_set)
         try:
             if self._aside_error is not None:
                 raise self._aside_error
@@ -2276,29 +2382,32 @@ class Wardrive:
                     if pending:
                         counts = self._summary_rows.counts(visit for _, visit in pending)
                         for row, visit in pending:
-                            row[10] = counts[visit]
-                            writer.writerow(row)
+                            if isinstance(row, list):
+                                row[_ROWS_AT] = counts[visit]
+                                writer.writerow(row)
+                            else:
+                                out.write("%s,%d,%s\n" % (row[0], counts[visit], row[1]))
                         pending.clear()
 
                 if aside.exists():
                     _mend(aside)
                     with open(aside, encoding="utf-8", newline="") as earlier:
                         if self.extremes:
-                            for row in csv.reader(earlier):
-                                if not aside.name.endswith(".part.visits-v1"):
+                            visits = aside.name.endswith(".part.visits-v1")
+                            if visits and not final:
+                                for line in _without_visits(earlier):
+                                    out.write(line)
+                                    turns()
+                            if not visits:
+                                for row in csv.reader(earlier):
                                     if final or len(row) != len(SUMMARY_COLUMNS):
                                         raise ValueError("Legacy summary visit identity is missing")
                                     writer.writerow(row)
-                                    continue
-                                if len(row) != len(SUMMARY_COLUMNS) + 1:
-                                    raise ValueError("Summary visit identity is missing")
-                                visit = int(row.pop())
-                                if final:
-                                    pending.append((row, visit))
+                            else:
+                                for front, back, visit in _aside_rows(earlier):
+                                    pending.append(((front, back), visit))
                                     if len(pending) >= summary_rows.BATCH_ROWS:
                                         flush_counts()
-                                else:
-                                    writer.writerow(row)
                         else:
                             shutil.copyfileobj(earlier, out)
                 for device in self.tracker.found():
@@ -2311,6 +2420,8 @@ class Wardrive:
                             flush_counts()
                     else:
                         writer.writerow(row)
+                        if not final:
+                            turns()
                 flush_counts()
                 out.flush()
                 wigle.fsync(out.fileno())
@@ -2355,6 +2466,19 @@ def deauth_words(burst):
         text = "Disconnect burst: %d frames in 3 s from %s; %d to everyone" % (
             burst["count"], burst["sender"], burst["bcast"])
     return text + (", ch %s" % burst["channel"] if burst.get("channel") else "")
+
+
+def _without_visits(lines):
+    """Set-aside summary lines as the summary holds them: the same text, less the visit number that ends each.
+
+    A summary saved during a drive repeats every line of the drive so far, so they are not parsed and built again.
+    """
+    for line in lines:
+        columns = line.count(",") if '"' not in line else len(next(csv.reader((line,)))) - 1
+        text, _, visit = line.rstrip("\r\n").rpartition(",")
+        if columns != len(SUMMARY_COLUMNS) or not visit.isdigit():
+            raise ValueError("Summary visit identity is missing")
+        yield text + "\n"
 
 
 def _mend(path):

@@ -150,7 +150,8 @@ prompts.
 For a previously verified GPIO connection interrupted during Wardrive or Recon, see
 [automatic recovery and its limits](Scout-GPIO-Flow.md#automatic-recovery-of-a-previously-connected-scout).
 The host can attempt a bounded fresh-session recovery while other radios and GPS keep their existing
-settings. Recovery is bounded to two attempts per active recording; verified Companion worker exits and
+settings. Recovery is bounded per active recording: five attempts over about three minutes on Companion, two on the older
+GPIO link; verified Companion worker exits and
 liveness expiry can qualify, while a failed first connection does not. The older FLOW2 transport retains
 its mandatory quiet lease wait. Manual **Recover C5** still requires saving and stopping the activity first.
 

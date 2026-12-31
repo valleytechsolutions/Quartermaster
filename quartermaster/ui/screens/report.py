@@ -4,6 +4,7 @@ import os
 import threading
 
 from quartermaster.system.language import join_messages, message as ui_message
+from quartermaster.logbook import drives
 from quartermaster.modes import report
 from quartermaster.system import faults
 from quartermaster.ui.gfx import (AMBER, BAND_COLOR, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GOLD_INK, GREEN, MUTED,
@@ -83,26 +84,27 @@ class LogReport(Details):
                 # Reading a log takes the processor for a few seconds, and the scan comes first.
                 return ui_message("The scan comes first"), (ui_message("The report is read when no %s is running, so that nothing slows it.")
                                                 % (ui_message("wardrive") if app.wardriving else ui_message("Recon")))
+            paths = [part["path"] for part in drives.parts(self.entry)]
             try:
-                key = stamp(path)
+                key = tuple(stamp(part) for part in paths)
             except OSError as exc:
                 self.failed = exc.strerror or str(exc)
                 return ui_message("This log could not be read"), self.failed
             if key in _kept:
                 self.show(_kept[key])
                 return None
-            self.worker = threading.Thread(target=self.read, args=(app, path, key), daemon=True, name="log-report")
+            self.worker = threading.Thread(target=self.read, args=(app, paths, key), daemon=True, name="log-report")
             self.worker.start()
         return ui_message("Reading the log…"), ui_message("Counting what was found on this drive.")
 
-    def read(self, app, path, key):
+    def read(self, app, paths, key):
         try:
             os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
         except (AttributeError, OSError):
             pass
         found, failed = None, ""
         try:
-            found = report.analyze(path, cancelled=lambda: self.gone or app.wardriving or app.recon_running)
+            found = report.analyze(paths, cancelled=lambda: self.gone or app.wardriving or app.recon_running)
         except report.Cancelled:
             pass
         except OSError as exc:

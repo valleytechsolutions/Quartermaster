@@ -10,7 +10,7 @@ from tests.test_ui import make_app, press
 
 
 def offer(platform='cardputer'):
-    return dict(platform=platform, version='1.5.18', sha256='a' * 64)
+    return dict(platform=platform, version='99.0.0', sha256='a' * 64)
 
 
 def test_update_confirmation_and_actual_handoff_preserve_saved_settings_and_gps(tmp_path, monkeypatch):
@@ -24,14 +24,14 @@ def test_update_confirmation_and_actual_handoff_preserve_saved_settings_and_gps(
     press(app, 'ENTER')
     assert isinstance(app.screen, screens.Confirm) and app.running and app._update_target is None
     press(app, 'Y')
-    assert app._update_target == ('cardputer', '1.5.18') and not app.running
+    assert app._update_target == ('cardputer', '99.0.0') and not app.running
     assert app.cfg == before and app.gps.snapshot() == gps
     calls = []
     monkeypatch.setattr(client, 'handoff', lambda *args: calls.append(args))
     monkeypatch.setattr(selfupdate, 'restart', lambda **kwargs: None)
     app.shutdown()
     handoff_update_request(app, SimpleNamespace(is_alive=lambda: False))
-    assert calls == [('cardputer', '1.5.18', 'cardputer', None)]
+    assert calls == [('cardputer', '99.0.0', 'cardputer', None)]
     assert app.cfg == before
 
 
@@ -66,7 +66,7 @@ def test_incomplete_shutdown_never_invokes_package_installer(tmp_path, monkeypat
     from quartermaster.__main__ import handoff_update_request
     from quartermaster.ui import scout_gpio
     app = make_app(tmp_path)
-    app._update_target = ('cardputer', '1.5.18')
+    app._update_target = ('cardputer', '99.0.0')
     monkeypatch.setattr(client, 'handoff', lambda *a: pytest.fail('Cleanup failure must not start installer'))
     if failure == 'shutdown':
         def refuse():
@@ -96,7 +96,7 @@ def test_confirmed_update_uses_installed_platform_and_preserves_display(tmp_path
     app._update_restart = (display, '/etc/quartermaster/aio.json' if platform == 'pi' else None)
     monkeypatch.setattr(client, 'installed_platform', lambda: platform)
     assert app.update_request(app.update_offer)
-    assert app._update_target == (platform, '1.5.18')
+    assert app._update_target == (platform, '99.0.0')
 
 
 def test_handheld_or_stale_offer_cannot_authorize_installation(tmp_path, monkeypatch):
@@ -141,7 +141,7 @@ def test_updates_render_on_both_diy_displays(tmp_path, monkeypatch, size, displa
     app.update = ('github', 'A new release is available.')
     app.push(screens.Updates())
     text = words(on_hat(app, monkeypatch))
-    assert '1.5.18' in text and 'install' in text and app.compose().size == (size, size)
+    assert '99.0.0' in text and 'install' in text and app.compose().size == (size, size)
     app.compose().save(tmp_path / ('update-ready-%d.png' % size))
     assert app.confirm_update()
     text = words(on_hat(app, monkeypatch))
@@ -157,7 +157,7 @@ def test_actual_linked_diy_handoff_keeps_hat_after_cleanup_and_checks_gps(monkey
     from quartermaster.__main__ import restart_linked_app
     from quartermaster.system import selfupdate
     calls = []
-    app = SimpleNamespace(_update_target=('pi', '1.5.18'), _update_restart=('st7789-240', None))
+    app = SimpleNamespace(_update_target=('pi', '99.0.0'), _update_restart=('st7789-240', None))
     first, peer = socket.socketpair()
     with first as original, peer:
         display = SimpleNamespace(link=original)
@@ -172,7 +172,7 @@ def test_actual_linked_diy_handoff_keeps_hat_after_cleanup_and_checks_gps(monkey
         monkeypatch.setattr(client, 'handoff', handoff)
         monkeypatch.setattr(selfupdate, 'restart', lambda **kwargs: calls.append('reopen'))
         restart_linked_app(app, SimpleNamespace(is_alive=lambda: alive), display, cleanup)
-    assert calls == (['cleanup'] if alive else ['cleanup', ('handoff', ('pi', '1.5.18', 'st7789-240', None)), 'reopen'])
+    assert calls == (['cleanup'] if alive else ['cleanup', ('handoff', ('pi', '99.0.0', 'st7789-240', None)), 'reopen'])
     assert 'QUARTERMASTER_HAT_FD' not in os.environ
 
 
@@ -183,5 +183,5 @@ def test_the_display_can_keep_a_clear_update_message_while_the_app_is_closed(tmp
     monkeypatch.setattr(Display, 'width', size[0], raising=False)
     monkeypatch.setattr(Display, 'height', size[1], raising=False)
     from tests.test_ui import make_app
-    frame = make_app(tmp_path).update_handoff_frame('1.5.18')
+    frame = make_app(tmp_path).update_handoff_frame('99.0.0')
     assert frame.size == size and len(frame.convert('RGB').getcolors(1 << 16)) > 2

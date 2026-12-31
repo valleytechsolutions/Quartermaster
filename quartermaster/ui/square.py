@@ -760,7 +760,7 @@ class SquareUI:
         x = 5 + (c.text((5, y), tag, self.small, color) + 8 if tag else 0)
         x += c.text((x, y), screens.size_text(active["size"]), self.small, GOLD) + 8
         if not active["active"]:
-            marks = app.uploader.marks(active["name"], app.accounts()).values()
+            marks = screens.drive_marks(app, active, app.accounts()).values()
             if "rejected" in marks:
                 c.text((x, y), ui_message("refused"), self.small, RED)
             elif "waiting" in marks:

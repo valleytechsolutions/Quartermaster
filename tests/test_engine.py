@@ -576,10 +576,10 @@ def test_the_last_rows_reach_the_disk_without_waiting_for_the_next_row(tmp_path,
         time.sleep(0.01)
     assert len(rows_of(drive.log_path)) == 30 and drive.error == ""
 
-    def full(force=False):
+    def full(lock, force=False):
         raise OSError(28, "No space left on device")
     with monkeypatch.context() as patch:
-        patch.setattr(drive.writer, "sync", full)
+        patch.setattr(drive.writer, "settle", full)
         deadline = time.monotonic() + 5
         while not drive.error and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -683,6 +683,7 @@ def test_rows_that_fail_when_the_next_part_of_a_log_starts_are_said(tmp_path, mo
 def test_only_rows_that_are_in_a_log_are_counted(tmp_path, later):
     drive, heard = quiet_drive(tmp_path), networks(40)
     drive._wifi_sink(heard[:10], ADAPTERS[0])
+    drive.writer.settler = False    # no other thread puts the rows on disk: the next row does
     on_a_card(drive.writer, room=0)
     later(5)
     drive._wifi_sink(heard[10:15], ADAPTERS[0])
@@ -729,6 +730,7 @@ def test_a_card_that_does_not_keep_what_it_took_counts_as_a_failed_write(tmp_pat
         drive._sync()
         assert errors == [] and (drive.error, drive.failed) == ("", "") and len(whole(drive.log_path)) == rows
     drive._wifi_sink(heard[10:14], ADAPTERS[0])
+    drive.writer.settler = False
     later(5)
     drive._wifi_sink(heard[14:20], ADAPTERS[0])
     assert len(whole(drive.log_path)) == 15 and drive.rows == 20
@@ -782,6 +784,7 @@ def test_a_row_that_reached_the_log_while_the_card_said_no_is_counted(tmp_path, 
     for error in (OSError(28, "No space left on device"), OSError(122, "Disk quota exceeded")):
         drive, heard = quiet_drive(tmp_path / str(error.errno)), networks(12)
         drive._wifi_sink(heard[:10], ADAPTERS[0])
+        drive.writer.settler = False
         on_a_card(drive.writer, room=10, error=error, then=1 << 20)
         later(5)
         drive._wifi_sink(heard[10:11], ADAPTERS[0])

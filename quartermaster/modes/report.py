@@ -7,6 +7,7 @@ stretches, so a log written once a second still has one.
 """
 
 import calendar
+from itertools import chain
 import time
 
 from quartermaster.logbook import wigle
@@ -94,7 +95,7 @@ def grade(score):
 
 
 def analyze(path, cancelled=None):
-    """Read one WiGLE log and return its report as a dictionary.
+    """Read one WiGLE log, or the parts of one drive in order, and return its report as a dictionary.
 
     cancelled() is asked every so often; when it says yes the read ends with Cancelled. A file that cannot be
     opened raises OSError. Rows that are damaged are counted in "skipped" and left out. Speeds are those while moving.
@@ -111,7 +112,7 @@ def analyze(path, cancelled=None):
     last = None                     # the last fix the route went through: (epoch, lat, lon)
     distance = moving = 0.0
     speeds, window = [], [0.0, 0]   # window: the distance and seconds driven since the last speed was taken
-    for row in wigle.rows(path):
+    for row in chain.from_iterable(map(wigle.rows, path if isinstance(path, (list, tuple)) else (path,))):
         rows += 1
         if cancelled is not None and not rows % CHECK_ROWS and cancelled():
             raise Cancelled()
