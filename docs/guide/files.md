@@ -29,7 +29,7 @@ On a long drive, memory pressure is measured against the combined detailed Wi-Fi
 
 If an identity returns after retirement, it creates another live visit. The live counter and summary therefore describe visits rather than an exact lifetime count of distinct identities. Existing per-part endpoint selection and saved observations are preserved. If storage cannot safely retire accepted records, further recording admissions pause and the app reports omitted-observation counts while scanning, GPS and alerts continue. See [dense-recording memory](../design/dense-recording-memory.md) and [Performance](performance.md) for limits and recovery behavior.
 
-A log is split into parts at 8 MB, so that every site accepts it. Each new part is a new file, named after the time of its first row. A `-1`, `-2` and so on is only added when that name is already taken, for example when two files start in the same second.
+A log is split into parts at 8 MB, so that every site accepts it. After the drive is saved, **Logs** shows those parts as one entry: its report covers the whole drive, **Upload** sends every part and **Delete** removes every part. A part whose performance report is missing, for example after a crash, stays a separate entry. Each new part is a new file, named after the time of its first row. A `-1`, `-2` and so on is only added when that name is already taken, for example when two files start in the same second.
 
 ## Remembered Wi-Fi names
 

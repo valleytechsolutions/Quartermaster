@@ -8,7 +8,7 @@ from quartermaster.ui.screens.base import (TOP, WHITE, Details, ListMixin, Modal
 from quartermaster.ui.screens.dialogs import Confirm, Picker, TextInput
 from quartermaster.ui.screens.hardware import Hardware, sky_ready
 from quartermaster.ui.screens.home import Home, Splash
-from quartermaster.ui.screens.logs import SITE_SHORT, STAMP, LogDetail, Logs, line_count, log_epoch, upload_mark
+from quartermaster.ui.screens.logs import SITE_SHORT, STAMP, LogDetail, Logs, drive_marks, line_count, log_epoch, upload_mark
 from quartermaster.ui.screens.nodes import (BOARD_NAMES, BOOT_HELP, CHIP_LIGHTS, FOREIGN, LIGHTS, Flashing,
                                             FlashTargets, NodeDetail, Nodes, Pairing, board_name, boot_help,
                                             bundled_firmware, channels_text, default_name, flash_targets, foreign,
@@ -24,7 +24,7 @@ from quartermaster.ui.screens.wardrive import SECURITY_COLOR, Summary, Wardrive,
 __all__ = [
     "TOP", "WHITE", "Details", "ListMixin", "Modal", "Screen", "empty_state", "fmt_rssi", "plural", "size_text", "when",
     "Confirm", "Picker", "TextInput", "Home", "Splash", "SECURITY_COLOR", "Summary", "Wardrive", "gps_help", "gps_text",
-    "gps_wait", "Hardware", "sky_ready", "SITE_SHORT", "STAMP", "LogDetail", "Logs", "line_count", "log_epoch",
+    "gps_wait", "Hardware", "sky_ready", "SITE_SHORT", "STAMP", "LogDetail", "Logs", "drive_marks", "line_count", "log_epoch",
     "upload_mark", "LogReport", "FIELD_SERVICE", "Keys", "PhoneSetup", "Uploads", "test_line", "HomeWifi",
     "IgnoreList", "MySounds", "Settings", "entry_kind",
     "supported_alerts", "BOARD_NAMES", "BOOT_HELP", "CHIP_LIGHTS", "FOREIGN", "LIGHTS", "Flashing", "FlashTargets",
