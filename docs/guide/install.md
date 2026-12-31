@@ -74,7 +74,7 @@ When no installable package is verified, the check can still show these earlier 
 | "X is ready. Open the Store, press R to refresh, then 7 to update." | The same on Gh0st OS. Its Store lists a new version only after a refresh. |
 | "X is on GitHub. It reaches the AppStore after review." | Only GitHub has it so far. Use the one command above, or wait. |
 | "You have the latest version (X)." | Nothing to do. |
-| "Could not check. Is Wi-Fi connected?" | The Cardputer is not online. |
+| "Could not check. Join Wi-Fi in Settings > Home Wi-Fi." | The Cardputer is not online. |
 | "Could not check. Try again later." | A site did not answer properly. |
 
 Press **OK** to check again when no install action is offered. On the Cardputer, **R** checks again while an install action is shown.
@@ -123,7 +123,7 @@ Without an installable package, you can see one of these:
 | --- | --- |
 | "X is ready. Install the Pi package from GitHub." | A newer Pi release is out. |
 | "Your Pi version (X) is up to date." | Nothing to do. |
-| "Could not check. Is Wi-Fi connected?" | The Pi is not online. |
+| "Could not check. Join Wi-Fi in Settings > Home Wi-Fi." | The Pi is not online. |
 | "Could not find a Raspberry Pi release with an installer." | GitHub did not give a Pi release with its package. Try again later. |
 
 Press **OK** on a check result to check again, or on a verified release to open the install confirmation.

@@ -27,7 +27,7 @@ from tests.test_uploads import KEYS
 
 
 def offline():
-    return updates_check.OFFLINE, None, "Could not check. Is Wi-Fi connected?"
+    return updates_check.OFFLINE, None, "Could not check. Join Wi-Fi in Settings > Home Wi-Fi."
 
 
 def make_app(tmp_path, fix=FIX, hw=None, splash=False, keys=None, manager=None, flasher_class=flasher.Flasher,
@@ -1884,7 +1884,7 @@ def test_check_for_updates_asks_in_the_background_and_says_what_to_do(tmp_path, 
     deadline = time.monotonic() + 5
     while app.update[0] == "busy" and time.monotonic() < deadline:
         time.sleep(0.005)
-    assert "Could not check. Is Wi-Fi connected?" in screen_text(app, drawn)
+    assert "Could not check. Join Wi-Fi in Settings > Home Wi-Fi." in screen_text(app, drawn)
 
 
 def test_the_hardware_check_lists_the_ports_an_esp32_c5_board_may_be_on(tmp_path, monkeypatch):

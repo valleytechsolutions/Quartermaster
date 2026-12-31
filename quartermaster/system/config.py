@@ -191,8 +191,7 @@ SECTIONS = [
     ]),
     (ui_message("KEYS AND ABOUT"), [
         ("diagnostics", ui_message("Diagnostics"), None, ui_message("Drive performance and a support report without keys, network names or locations.")),
-        ("check_updates", ui_message("Check for updates"), None, ui_message("Asks the AppStore and GitHub for a newer version. Nothing "
-         "is downloaded.")),
+        ("check_updates", ui_message("Check for updates"), None, ui_message("Finds a newer version and installs it after you confirm.")),
         ("keys", ui_message("Keys"), None, ui_message("Your upload keys. They send your logs. The WiGLE and WDGWars keys also read your "
          "stats.")),
         ("about", ui_message("About"), None, ui_message("The version, who made Quartermaster, its license, the thanks and the tips.")),

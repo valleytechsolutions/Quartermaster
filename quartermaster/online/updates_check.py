@@ -16,7 +16,7 @@ TIMEOUT = 6.0
 LARGEST = 4 << 20
 
 LATEST, STORE, GITHUB, OFFLINE, UNKNOWN = "latest", "store", "github", "offline", "unknown"
-OFFLINE_TEXT = "Could not check. Is Wi-Fi connected?"
+OFFLINE_TEXT = "Could not check. Join Wi-Fi in Settings > Home Wi-Fi."
 UNKNOWN_TEXT = "Could not check. Try again later."
 _VERSION = re.compile(r"(?:(\d+):)?[vV]?(\d+(?:\.\d+)*)(?:-(\d+(?:\.\d+)*))?")
 

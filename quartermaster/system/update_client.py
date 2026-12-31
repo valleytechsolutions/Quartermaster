@@ -92,7 +92,7 @@ def invoke(platform, target):
         if not run.stdout.strip() and run.returncode and any(message in run.stderr for message in (
                 b'sudo: a password is required', b'is not allowed to execute', b'is not in the sudoers file')):
             return failure('This account has no permission to install updates. ' +
-                           ('Install the Pi package by hand.' if platform == 'pi' else 'Use the AppStore.'), uncertain=False, restart_safe=True)
+                           ('Install the Pi package by hand.' if platform == 'pi' else 'Use the AppStore or the GitHub package.'), uncertain=False, restart_safe=True)
         result = clean(json.loads(run.stdout))
         if result['success'] and (run.returncode or result.get('version') != target):
             return failure()
