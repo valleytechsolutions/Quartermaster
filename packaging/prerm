@@ -6,7 +6,7 @@ fi
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
     if [ -f /usr/lib/systemd/system/quartermaster@.service ]; then
         systemctl stop 'quartermaster@*.service' || true
-        systemctl disable quartermaster@.service || true
+        systemctl disable quartermaster@.service quartermaster-update-resume.service || true
     fi
     systemctl disable --now quartermaster-radio.socket quartermaster-radio.service || true
 fi

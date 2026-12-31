@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Runtime child only. Never replace the SPI0 controller or its LCD child.
+// The reviewed bcm2835 fallback reads this child's cs-gpios before its
+// default lookup table. Explicit active-low keeps SX1262 CS high while idle.
+/dts-v1/;
+/plugin/;
+
+/ {
+    compatible = "brcm,bcm2835";
+    fragment@0 {
+        target-path = "/soc/spi@7e204000/spidev@1";
+        __overlay__ {
+            cs-gpios = <&gpio 7 1>;
+            status = "okay";
+        };
+    };
+};

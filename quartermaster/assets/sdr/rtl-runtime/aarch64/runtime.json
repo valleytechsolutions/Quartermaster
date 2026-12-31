@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "upstream": "https://github.com/osmocom/rtl-sdr",
+  "source_commit": "797f8143266d983c56d8f35d2d442527529dd8a5",
+  "version": "2.0.3",
+  "architecture": "aarch64",
+  "rpath": "$ORIGIN/../lib",
+  "source_archive_sha256": "b8fcf0a681de349e363a48d7bddc2763a0aa41f224a6ec4352cc03de3c5a4eeb",
+  "library_sha256": "a0a67162f912e1b5cf588557a56b256d6519876023a8d4bfb4dd0170cf491e87",
+  "tools": {
+    "rtl_test": {
+      "sha256": "b6d702436709dd9ee8c37eaef3bf0212e656e61efadbb3d90f46239928e874a1",
+      "library": "lib/librtlsdr.so.0"
+    },
+    "rtl_fm": {
+      "sha256": "fbaf4fac6cf8812a3ee418d1fde7e4309d5bf16d638328be527dba7f960cfb3f",
+      "library": "lib/librtlsdr.so.0"
+    },
+    "rtl_adsb": {
+      "sha256": "64cc7a2a4720941bfd6896db99f7712eb131a46fe067a20be1e77bd351f6677b",
+      "library": "lib/librtlsdr.so.0"
+    },
+    "rtl_power": {
+      "sha256": "a4580b4eb0518188820165eef4e011732fb62b31331232020c782e2c5826d10d",
+      "library": "lib/librtlsdr.so.0"
+    }
+  },
+  "glibc_required": "2.34",
+  "compiler": "aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0",
+  "verification": "emulated",
+  "radio_tested": false
+}

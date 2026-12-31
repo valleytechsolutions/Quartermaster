@@ -1,6 +1,6 @@
 [Unit]
 Description=Quartermaster Waveshare handheld for %i
-After=NetworkManager.service bluetooth.service
+After=NetworkManager.service bluetooth.service quartermaster-update-resume.service
 
 [Service]
 User=%i

@@ -1,7 +1,11 @@
 # Quartermaster user guide
 
-This guide covers Quartermaster 1.5.9 on the M5Stack CardputerZero and the shared application features. Interface translations and the native HackRF receiver are optional previews with their own acceptance limits.
-It includes upload recovery, Scout recovery and optional radio-assignment fixes. Saved settings are retained, and USB monitor mode remains Off by default.
+This guide covers Quartermaster 1.5.17 on the M5Stack CardputerZero and the shared application features. The update adds remembered [Scout/LoRa switching](switch-cap.md), confirmed [in-app updates](install.md), compact long-drive bookkeeping, Bluetooth replay protection, [FM/AM receiver selection](listen-receivers.md), SDR tuning-failure handling and stale USB reply rejection. It retains [ADSBee USB reception](adsbee.md), the [upload destination picker](uploads.md), GPS and automatic recovery. [Controlled channel assignments](channel-priority.md) respect capability and selected-band limits; internal Wi-Fi continues scanning independently. Saved settings and Monitor selection are preserved. See the [changelog](../../CHANGELOG.md) for behavior and physical acceptance limits.
+
+The visible [Top connector](top-connector.md) page separates connector routing from Scout connection checks. [Performance guidance](performance.md) explains memory bounds, storage-pressure reporting and grouped-alert overflow. Experimental receivers and DIY images retain their separate physical acceptance requirements.
+
+Saved preferences, including Monitor On/Off, are preserved; Auto and Monitor Off remain the defaults for a new installation. Long-drive hardware acceptance is still required. Interface translations and the native HackRF receiver retain their separate acceptance limits. The [HackRF host-tools guide](hackrf-host-tools.md) covers One and Pro setup. The [Scout GPIO guide](../Scout-GPIO-Flow.md) covers the existing FLOW2 path. The separate [Pingequa Companion path](../Scout-Companion.md) includes Python SYNC-2W v4 support and source for an explicitly built, verified native worker; migration remains experimental and explicit.
+
 Its screenshots use rendered sample data. The installation pages link to the platform-specific downloads.
 CardputerZero and Waveshare DIY have separate packages and downloads. The DIY images remain marked
 **Pre-release** while physical image acceptance continues. Scout Cap support is experimental and specific to CardputerZero.
@@ -15,39 +19,52 @@ A few words used everywhere in this guide:
 - **Wardrive:** a drive (or walk) where Quartermaster records the Wi-Fi networks and Bluetooth devices it hears, with their GPS positions.
 - **Adapter:** a Wi-Fi radio. The Cardputer has one built in. You can plug in more on USB.
 - **Log:** the file a wardrive makes. Upload sites such as WiGLE read it.
-- **GPS fix:** the moment your GPS knows where you are. Nothing is logged without one.
+- **GPS fix:** the moment your GPS knows where you are. Uploadable WiGLE rows require a usable fix. Optional [local recording](local-recordings.md) can preserve unlocated observations separately.
 
 ## Start here
 
 1. [Install and update](install.md)
 2. [First start and the GPS](first-start.md)
 3. [The wardrive screen and keys](wardrive.md)
+4. [New features, step by step](new-features.md)
 
 ## Everything else
 
+- [LG290P USB GPS](lg290p.md): receiver recognition, serial speed and ordinary GNSS versus RTK fixes.
+
+- [Top connector](top-connector.md): USB board, GPIO accessories, Scout GPIO and C5 Serial on CardputerZero.
 - [Settings](settings.md): every setting, what it does and its default, and the four themes.
 - [Languages](languages.md): separate packs, regional Chinese variants, text rendering, English fallback and translation review.
 - [Wi-Fi adapters](wifi-adapters.md): which ones work, 6 GHz, "driver CD" adapters and firmware.
+- [6 GHz availability on Linux](six-ghz.md): OS Wi-Fi country, enabled and disabled channels, driver limits and DIY setup.
 - [Power and USB hubs](power.md): how much power radios need, signs of trouble, Power guard.
 - [Valleytech top-port USB board](top-port-usb.md): wiring, the 10 µF capacitor and how Quartermaster enables the extra socket.
 - [CardConverter V2 integration](cardconverter-v2.md): C5 Flipper adapter work, the UART routing review and planned acceptance checks.
 - [BabelFin comparison and bench checks](babelfin.md): matching 18-pin routes, different auxiliary sockets and read-only host diagnostics.
 - [PALPack USB scanner and GPIO GPS](palpack.md): CardputerZero-only draft settings, wiring review and bench acceptance.
 - [Getting the most networks](more-networks.md): what helps, what does not, and how to compare two drives.
+- [Channel priority and radio coordination](channel-priority.md): optional learned-channel revisits, full sweeps, coverage tradeoffs and how to return to Auto.
 - [Drive performance and diagnostics](performance.md): monitor Off/On controls, measurements and support export.
 - [Recording durability and recovery](recording-recovery.md): recording protections for interrupted saves and large log details.
+- [Local recordings without GPS](local-recordings.md): opt-in summaries and observation rows, missing-position handling and local file controls.
 - [Deep scan and the radio helper](deep-scan.md)
 - [Drive Alerts and Recon](alerts.md): warnings about cameras, trackers and more.
+- [Detection sources and confidence](detection-review.md): reviewed signatures, attribution and the limits of vendor evidence.
 - [Nodes](nodes.md): extra ESP32-C5, C3, C6 and S3 scanners, plugged in or wireless.
 - [PINGEQUA Scout Cap](../Scout-Cap.md): board and firmware links, factory connection checks, experimental USB nodes, GPIO trial setup and acceptance limits.
+- [Pingequa Companion integration](../Scout-Companion.md): the separate opt-in GPIO transport, native hub controls, firmware-family boundaries and remaining observation-timing and hardware checks. Existing Scout installations remain on their working profile.
 - [Scout GPIO identification trial](../Scout-GPIO-Trial.md): optional one-boot setup and rollback for the exact tested CardputerZero profile.
 - [Biscuit node](biscuit.md): scan 6 GHz for a Biscuit, Biscuit Pro or Biscuit Ultra.
 - [JCMK node](jcmk.md): scan 6 GHz for an ESP32 Dual Band Wardriver in Core mode.
 - [Aircraft and LoRa mesh](aircraft-and-lora.md): ADS-B, Meshtastic, MeshCore and LoRaWAN.
+- [Optional RTL-SDR V4/V4L host tools](rtl-host-tools.md): matched tools and library, explicit selection and rollback without replacing system drivers.
+- [FM and AM listening](listen-receivers.md): receiver selection, airband and AM broadcast, HF limits and HackRF validation status.
 - [Uploads](uploads.md): WiGLE, WDGWars and Wardrift keys, and the phone setup page.
 - [Stats](stats.md): your own numbers and ranks on WiGLE, WDGWars and Wardrift.
 - [Files and logs](files.md): where everything is kept.
 - [Troubleshooting](troubleshooting.md): every Hardware screen message, and common problems.
+- [CardputerZero framebuffer startup on Kali](framebuffer-startup.md): the display buffer correction, diagnostic command and validation limits.
+- [Quartermaster in RaspyJack](raspyjack.md): install, update and open it from the RaspyJack menu.
 - [Build a DIY Quartermaster](../diy.md): a Raspberry Pi with a Waveshare joystick screen, the same parts as Raspyjack.
 - [License and credits](license.md)
 
@@ -60,8 +77,8 @@ Both versions are Quartermaster, made from the same code. They run on different 
 | Device | The M5Stack CardputerZero, with its 320×170 screen and its keyboard | A Raspberry Pi Zero W or WH, Zero 2 W or WH, 3B, 3B+ or 4B, with a Waveshare 1.44inch LCD HAT (128×128) or a Waveshare 1.3inch LCD HAT (240×240) |
 | Controls | The keys of the Cardputer | The joystick and the buttons **K1**, **K2** and **K3** on the HAT, or a USB keyboard |
 | How to install | From the CardputerZero AppStore (share code **WARD**), or with the one command in [Install and update](install.md) | With a ready SD card image for your HAT, or with the Pi package. See [Install and update](install.md#on-a-diy-raspberry-pi). |
-| Package | `quartermaster`, downloaded as `quartermaster.deb` | `quartermaster-pi`, downloaded as `quartermaster-pi_1.5.9_all.deb` |
-| Releases on GitHub | Stable tags start with `v`. The newest stable build has GitHub's **Latest** badge. Previews are marked **Pre-release**. | Their tags start with `pi-v`, such as [pi-v1.5.9](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.9), and their names end in "for Raspberry Pi". They never have the **Latest** badge. |
+| Package | `quartermaster`, downloaded as `quartermaster.deb` | `quartermaster-pi`, downloaded as `quartermaster-pi_1.5.17_all.deb` |
+| Releases on GitHub | Stable tags start with `v`. The newest stable build has GitHub's **Latest** badge. Previews are marked **Pre-release**. | Their tags start with `pi-v`, such as [pi-v1.5.17](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17), and their names end in "for Raspberry Pi". They never have the **Latest** badge. |
 | Cap LoRa-1262 (Meshtastic, MeshCore and LoRaWAN) and a Grove GPS | Yes | No |
 | The **About** screen says | "for the CardputerZero" | "Raspberry Pi DIY" |
 

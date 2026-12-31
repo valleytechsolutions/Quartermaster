@@ -96,6 +96,9 @@ class Home(Screen):
             fix = app.gps.snapshot()
             if fix.get("valid"):
                 return ui_message("GPS fix"), GREEN
+            from quartermaster.ui.screens.wardrive import header_gps_paused
+            if header_gps_paused(app):
+                return ui_message("Header paused"), AMBER
             return (ui_message("No GPS"), AMBER) if fix.get("source", "none") == "none" else (ui_message("GPS searching"), AMBER)
         if label == "Settings":
             return ui_message("Scan and log"), MUTED

@@ -321,6 +321,8 @@ class GPS:
         return [port for port in ports if self._uart_allowed(port["path"])] if self.uart_guard is not None else ports
 
     def _uart_allowed(self, path):
+        if not self.allow_uart and not _USB_PORT.search(os.path.realpath(path)):
+            return False
         if self.uart_guard is None or _USB_PORT.search(os.path.realpath(path)):
             return True
         allowed = self.uart_guard()

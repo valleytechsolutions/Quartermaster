@@ -2,6 +2,10 @@
 
 [Back to the guide](README.md)
 
+The [December 19 passive detection review](detection-review.md) lists additional
+vendor signatures, their confidence limits, and ambiguous rules deliberately left
+out. These additions use existing categories and do not turn on Monitor mode.
+
 Quartermaster can warn you about cameras, trackers and other gear it hears. There are two ways:
 
 - **Drive Alerts** run during a normal wardrive, from what the wardrive already hears. They use no radio of their own and never change your logs. The one exception is LoRaWAN: when **LoRaWAN networks** is on, the Cap LoRa-1262 adds a 30-second LoRaWAN turn to its listening, which leaves a little less time for Meshtastic and MeshCore.
@@ -101,6 +105,8 @@ You can add your own MP3 or WAV files and pick them as tones, up to 20 sounds. E
 - **Or add one from your phone.** Open **Settings > Keys**, then **Set up from a phone or PC**. Under **Alert sounds**, choose the file, give it a name and press **Add sound**.
 
 In **Alert me about**, your sounds come after the built-in tones, just before **Silent**. **Settings > My alert sounds** lists them and the kinds that play each one. **OK** plays it, **A** opens the setup page and **D** deletes it. Kinds that played a deleted sound go back to their default tone. Only add sounds you have the right to use.
+
+If a custom sound cannot be prepared in time, the alert uses a short built-in beep at the selected Tone volume. The custom selection stays saved. Playback does not wait behind background preparation of that same file. Failed files are retried after a 60-second cooldown; replacing the file permits another attempt immediately. Silent, quiet mode and the system mute still apply. Diagnostic exports include counts of custom decode failures and fallback requests, without file names. A fallback request can come from preparation as well as playback, so that counter is not a count of audible alerts.
 
 - **Settings > Alert tones** turns off Drive Alerts audio. Alerts still show on screen.
 - **Settings > Tone volume** applies to previews, Drive Alerts and Recon. Choose Loud, Kinda loud, Medium (the default), Quiet or Silent. Silent keeps the on-screen alerts. The system speaker volume and mute still apply.

@@ -72,7 +72,7 @@ def test_handheld_entry_opens_selected_hat_and_closes_it_on_exit(profile, monkey
         assert gps.candidates() == ports
         find_ports.assert_called_once_with(cardputer=False)
         assert updates is updates_check.check_pi and not splash and intro is None
-        instance = Mock(logs_dir=tmp_path)
+        instance = Mock(logs_dir=tmp_path, _update_target=None)
         seen.append(instance)
         return instance
 
@@ -96,9 +96,10 @@ def test_pi_update_checks_only_releases_with_a_pi_artifact():
     cardputer = release("v2.0.0", "quartermaster.deb")
     missing = release("pi-v2.0.0", "quartermaster-pi_1.9.0_all.deb")
     draft = release("pi-v3.0.0", "quartermaster-pi_3.0.0_all.deb", draft=True)
-    pi = release("pi-v1.3.0", "quartermaster-pi_1.3.0_all.deb", prerelease=True)
-    older = release("pi-v1.2.5", "quartermaster-pi_1.2.5_all.deb", prerelease=True)
-    assert updates_check.check_pi("1.2.5", github(cardputer, missing, draft))[0] == updates_check.UNKNOWN
+    preview = release("pi-v1.4.0", "quartermaster-pi_1.4.0_all.deb", prerelease=True)
+    pi = release("pi-v1.3.0", "quartermaster-pi_1.3.0_all.deb", prerelease=False)
+    older = release("pi-v1.2.5", "quartermaster-pi_1.2.5_all.deb", prerelease=False)
+    assert updates_check.check_pi("1.2.5", github(cardputer, missing, draft, preview))[0] == updates_check.UNKNOWN
     assert updates_check.check_pi("1.2.5", github(cardputer, older, pi, missing))[:2] == (updates_check.GITHUB, "1.3.0")
     assert updates_check.check_pi("1.3.0", github(pi))[0] == updates_check.LATEST
 
@@ -110,15 +111,21 @@ def test_pi_installer_contains_both_profiles_and_an_unprivileged_launcher(tmp_pa
     assert "Package: quartermaster-pi\n" in meta and "Conflicts: quartermaster\n" in meta
     assert "python3-luma.lcd" in meta and "python3-gpiozero" in meta
     depends = subprocess.check_output(["dpkg-deb", "-f", str(deb), "Depends"], text=True).strip().split(", ")
+    assert "python3 (>= 3.11)" in depends
+    assert "adduser" in depends  # Both packages create the helper's nonlogin identity.
+    assert {"python3-libgpiod", "python3-spidev", "python3-gpiozero", "python3-lgpio",
+            "python3-rpi-lgpio | python3-rpi.gpio"} <= set(depends)
     assert {"firmware-realtek", "firmware-mediatek", "firmware-atheros"} <= set(depends)
     assert "gh0st-wifi" not in meta
+    assert "wireless-regdb" in depends  # Without the country rules Linux keeps every 6 GHz channel off.
     stage = tmp_path / "unpack"
     subprocess.run(["dpkg-deb", "--raw-extract", str(deb), str(stage)], check=True)
     launcher = stage / "usr/bin/quartermaster"
     assert launcher.stat().st_mode & 0o111
     assert 'quartermaster --display "$display" "$@"' in launcher.read_text()
     assert (stage / "etc/quartermaster/display").read_text().strip() == "st7735-128"
-    assert (stage / "DEBIAN/conffiles").read_text().strip() == "/etc/quartermaster/display"
+    assert (stage / "DEBIAN/conffiles").read_text().splitlines() == [
+        "/etc/quartermaster/display", "/etc/sudoers.d/quartermaster-updates"]
     assert (stage / "usr/lib/quartermaster/app/quartermaster/ui/hat.py").is_file()
     for name in ("ui/orientation.py", "ui/hg_screen.py", "system/hg_hat.py"):
         assert (stage / "usr/lib/quartermaster/app/quartermaster" / name).is_file()
@@ -148,6 +155,15 @@ def test_pi_installer_contains_both_profiles_and_an_unprivileged_launcher(tmp_pa
     assert not (stage / "usr/share/APPLaunch").exists()
     assert (stage / "usr/lib/quartermaster/app/quartermaster/ui/hat_link.py").is_file()
     assert not (stage / "usr/lib/tmpfiles.d/quartermaster.conf").exists()
+    assert (doc / "pi5-aio-hat.md").read_text(encoding="utf-8") == \
+        (build_deb.HERE / "docs/pi5-aio-hat.md").read_text(encoding="utf-8")
+    assert not (stage / "etc/quartermaster/pi-aio.json").exists()
+    planner = stage / "usr/lib/quartermaster/app/tools/pi_aio_setup.py"
+    planned = subprocess.run([sys.executable, "-I", str(planner), "--display", "st7789-240"],
+                             cwd=tmp_path, capture_output=True, text=True, timeout=10, check=True)
+    report = json.loads(planned.stdout)
+    assert report["activation_allowed"] is False
+    assert report["profile_template"]["selected"] is False
 
 
 @pytest.mark.parametrize("ending", ["\n", ""])
@@ -172,7 +188,25 @@ def maintainer_script(tmp_path, name, app_dir, *args):
     tools = tmp_path / "tools"
     tools.mkdir(exist_ok=True)
     added = tmp_path / "usermod.log"
-    for command, body in (("getent", '[ "$1" = passwd ] && echo "kal:x:1000:1000::/home/kal:/bin/sh"\nexit 0'),
+    helper_user, helper_group = tmp_path / "helper-passwd", tmp_path / "helper-group"
+    adduser_log = tmp_path / "adduser.log"
+    getent = '''files=no
+if [ "$1" = -s ]; then files=yes; shift 2; fi
+case "$1:$2" in
+ passwd:quartermaster-radio-helper)
+  if [ "$files" = no ] && [ -f "%(dynamic)s" ]; then cat "%(dynamic)s"; exit 0; fi
+  [ -f "%(user)s" ] && cat "%(user)s"; exit $? ;;
+ group:quartermaster-radio-helper) [ -f "%(group)s" ] && cat "%(group)s"; exit $? ;;
+ passwd:) echo "kal:x:1000:1000::/home/kal:/bin/sh"; [ ! -f "%(user)s" ] || cat "%(user)s" ;;
+ group:*) exit 0 ;;
+ *) exit 1 ;;
+esac
+''' % {"user": helper_user, "group": helper_group, "dynamic": tmp_path / "helper-nss-only"}
+    adduser = '''printf '%%s\\n' "$*" >> "%s"
+printf '%%s\\n' 'quartermaster-radio-helper:x:123:123::/nonexistent:/usr/sbin/nologin' > "%s"
+printf '%%s\\n' 'quartermaster-radio-helper:x:123:' > "%s"
+''' % (adduser_log, helper_user, helper_group)
+    for command, body in (("getent", getent), ("adduser", adduser),
                           ("usermod", 'echo "$2" >> "%s"' % added), ("addgroup", "exit 0"), ("systemctl", "exit 0"),
                           ("udevadm", "exit 0"), ("systemd-tmpfiles", "exit 0")):
         (tools / command).write_text("#!/bin/sh\n%s\n" % body)
@@ -186,6 +220,49 @@ def maintainer_script(tmp_path, name, app_dir, *args):
     groups = added.read_text().split() if added.exists() else []
     added.unlink(missing_ok=True)
     return groups
+
+
+def test_helper_account_is_created_once_without_login_home_or_extra_groups(tmp_path):
+    app_dir = tmp_path / "app"
+    maintainer_script(tmp_path, "postinst", app_dir, "configure")
+    expected = ("--system --group --no-create-home --home /nonexistent "
+                "--shell /usr/sbin/nologin quartermaster-radio-helper")
+    assert (tmp_path / "adduser.log").read_text().splitlines() == [expected]
+    maintainer_script(tmp_path, "postinst", app_dir, "configure")
+    assert (tmp_path / "adduser.log").read_text().splitlines() == [expected]
+    # A retained system identity must not be deleted or have its UID recycled by uninstall.
+    maintainer_script(tmp_path, "prerm", app_dir, "remove")
+    assert (tmp_path / "helper-passwd").is_file()
+
+
+@pytest.mark.parametrize("uid,gid,home,shell,group", [
+    (0, 123, "/nonexistent", "/usr/sbin/nologin", "quartermaster-radio-helper:x:123:"),
+    (1000, 123, "/nonexistent", "/usr/sbin/nologin", "quartermaster-radio-helper:x:123:"),
+    (123, 0, "/nonexistent", "/usr/sbin/nologin", "quartermaster-radio-helper:x:0:"),
+    (123, 123, "/home/other", "/usr/sbin/nologin", "quartermaster-radio-helper:x:123:"),
+    (123, 123, "/nonexistent", "/bin/sh", "quartermaster-radio-helper:x:123:"),
+    (123, 123, "/nonexistent", "/usr/sbin/nologin", "quartermaster-radio-helper:x:124:"),
+    (123, 123, "/nonexistent", "/usr/sbin/nologin", "quartermaster-radio-helper:x:123:other"),
+])
+def test_helper_account_collision_stops_install_without_adopting_or_modifying_it(tmp_path, uid, gid, home, shell, group):
+    account = "quartermaster-radio-helper:x:%s:%s::%s:%s\n" % (uid, gid, home, shell)
+    (tmp_path / "helper-passwd").write_text(account)
+    (tmp_path / "helper-group").write_text(group + "\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        maintainer_script(tmp_path, "postinst", tmp_path / "app", "configure")
+    assert (tmp_path / "helper-passwd").read_text() == account
+    assert not (tmp_path / "adduser.log").exists() and not (tmp_path / "usermod.log").exists()
+
+
+@pytest.mark.parametrize("existing", ["helper-group", "helper-nss-only"])
+def test_helper_group_or_dynamic_name_alone_cannot_be_adopted(tmp_path, existing):
+    entry = ("quartermaster-radio-helper:x:123:" if existing == "helper-group" else
+             "quartermaster-radio-helper:x:64165:64165::/nonexistent:/usr/sbin/nologin")
+    (tmp_path / existing).write_text(entry + "\n")
+    with pytest.raises(subprocess.CalledProcessError):
+        maintainer_script(tmp_path, "postinst", tmp_path / "app", "configure")
+    assert not (tmp_path / "helper-passwd").exists()
+    assert not (tmp_path / "adduser.log").exists() and not (tmp_path / "usermod.log").exists()
 
 
 def test_the_pi_package_gives_only_the_groups_it_uses_and_compiles_its_modules_once_installed(tmp_path):

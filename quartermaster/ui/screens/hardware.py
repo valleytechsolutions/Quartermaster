@@ -4,15 +4,16 @@ import os
 import re
 
 from quartermaster.system.language import message as ui_message
-from quartermaster.system.language import join_messages
-from quartermaster.aircraft import adsb, hackrf
+from quartermaster.system.language import count_message, join_messages
+from quartermaster.aircraft import adsb, adsbee, hackrf
 from quartermaster.lora import mesh, sx1262
-from quartermaster.system import hardware, powerguard, radio_choices
+from quartermaster.nodes.esp32 import NOT_PLUGGED
+from quartermaster.system import hardware, powerguard, radio_choices, wifi_health
 from quartermaster.ui.gfx import (AMBER, BAND_COLOR, BG, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, LINE,
                                   MUTED, SURFACE, TEXT, W, font)
 from quartermaster.ui.screens.base import TOP, Screen, plural
 from quartermaster.ui.screens.nodes import board_name, channels_text, default_name, link_text, old_firmware
-from quartermaster.ui.screens.wardrive import gps_help, gps_text, quiet_usb_estimate
+from quartermaster.ui.screens.wardrive import gps_help, gps_text, header_gps_paused, quiet_usb_estimate
 
 
 class Hardware(Screen):
@@ -20,17 +21,23 @@ class Hardware(Screen):
     VISIBLE = 5
 
     def __init__(self):
+        # top remains the selected card for the one-card DIY display and its controls.
         self.top = 0
+        self.offset = 0
 
     def selectable_radio(self, app):
-        """Hardware shows Wi-Fi capabilities without opening a band assignment picker."""
+        """Choose the focused physical host radio; activity guards live in the picker."""
         cards = self.cards(app)
         card = cards[min(self.top, len(cards) - 1)] if cards else {}
         radio = card.get("radio")
-        return radio if radio and "interface" not in radio else None
+        return radio
 
     def hints(self, app):
-        hints = [("OK", ui_message("Choose"))] if self.selectable_radio(app) is not None else []
+        cards = self.cards(app)
+        card = cards[min(self.top, len(cards) - 1)] if cards else {}
+        hints = [("OK", ui_message("Choose"))] if card.get('radio') is not None else []
+        if card.get('switch_cap'):
+            hints = [("OK", ui_message("Switch cap"))]
         if sky_ready(app)[0]:
             hints.append(("A", ui_message("Aircraft")))
         return hints + [("F/X", ui_message("Scroll")), ("Esc", ui_message("Back"))]
@@ -49,6 +56,10 @@ class Hardware(Screen):
             scanning = {a["interface"]: a for a in app.recon.radio_status()}
             if app.recon.deep is not None:
                 deep = app.recon.deep.status()
+        source = app.drive if status is not None else app.recon if app.recon_running else None
+        get_priority = getattr(source, "_channel_priority_status", None)
+        priority = get_priority() if callable(get_priority) else {}
+        priority = priority if isinstance(priority, dict) else {}
         monitor = (deep or {}).get("monitor")
         guard = (status or {}).get("power") or {}
         parked = set(guard.get("parked") or ()) | set((deep or {}).get("paused") or ())
@@ -72,23 +83,78 @@ class Hardware(Screen):
                     "right": adapter["band_label"], "radio": adapter}
             if adapter["interface"] in parked:
                 card.update(detail=ui_message("Paused to save USB power"), detail_color=AMBER, right="")
+            elif adapter["interface"] in (status or {}).get("wifi_recovery_blocked", ()):
+                card.update(detail=ui_message("Recovery") + ": " + ui_message("Waiting"),
+                            detail_color=AMBER, bands=(), right="")
             elif adapter["interface"] in joining:
                 card.update(detail=ui_message("Starts listening in a moment"), right="")
             elif live and live.get("error"):
-                card.update(bands=(), detail=live["error"], detail_color=AMBER, right="")
+                from quartermaster.ui.screens.radio_assignments import scan_error_words
+                card.update(bands=(), detail=scan_error_words(live["error"]), detail_color=AMBER, right="")
+            elif wifi_health.words(adapter.get("wifi_health", {})):
+                # Inventory can observe a new block while the worker is still
+                # finishing its previous scan. Old success is not current health.
+                from quartermaster.ui.screens.radio_assignments import scan_error_words
+                card.update(bands=(), detail=scan_error_words(wifi_health.words(adapter["wifi_health"])),
+                            detail_color=AMBER, right="")
             elif live:
-                card["right"] = plural(live.get("sweeps") or 0, "sweep")
+                card["right"] = count_message(live.get("sweeps") or 0, "%d scan return", "%d scan returns")
+                if live.get("active_policy") in ("auto-highband", "selected-bands", "popular-full", "popular-priority",
+                                                 "popular-pending", "shared-idle", "shared-pending", "shared-waiting"):
+                    card["bands"] = live.get("active_bands", ())
+                if live.get("active_policy") == "shared-idle":
+                    card.update(detail=ui_message("No channels assigned"), bands=(), right="")
+                elif live.get("active_policy") in ("shared-pending", "shared-waiting"):
+                    from quartermaster.ui.channel_priority import phase_words
+                    progress = phase_words(priority) if priority.get("policy") == "shared" and priority.get("phase") in (
+                        "preparing", "expanding", "settling", "recovering", "restoring") else ui_message("Applying channel shares")
+                    card.update(detail=progress, bands=(), right="")
+                elif live.get("scan_outcome") == "aborted":
+                    card.update(detail=ui_message("Last scan aborted; any results kept"), detail_color=AMBER,
+                                bands=(), right="")
+                elif live.get("scan_outcome") == "deadline":
+                    card.update(detail=ui_message("Last scan wait expired; any results kept"), detail_color=AMBER,
+                                bands=(), right="")
             elif not adapter["bands"]:
                 card.update(detail=ui_message("No usable bands reported"), detail_color=AMBER, right="")
             if deep is not None and not card.get("detail"):
                 card.update(self.deep_words(adapter, deep, monitor))
             assigned = radio_choices.choice(app.cfg, adapter)
             if assigned != "auto":
-                card["bands"] = live.get("bands", ()) if live else ()
-                if not card.get("detail"):
-                    card.update(detail=radio_choices.label(assigned) + (ui_message(" · normal scans") if assigned != "off" else ""),
-                                right="")
+                if assigned == "off":
+                    card["bands"] = ()
+                    if not card.get("detail"):
+                        card.update(detail=ui_message("Disabled for wardrive and Recon"), right="")
+                else:
+                    # Requested bands are not evidence of an active scan. Pending,
+                    # failed and recovery states retain their own explanations.
+                    active = live and not card.get("detail")
+                    card["bands"] = (live.get("active_bands", live.get("bands", ()) if assigned == "all" else ())
+                                     if active else ())
+                    if not card.get("detail") and not card["bands"]:
+                        from quartermaster.ui.screens.radio_assignments import assignment_words
+                        card.update(detail=ui_message("Requested: %s") % assignment_words(radio_choices.label(assigned)),
+                                    right=ui_message("Waiting") if status is not None or app.recon_running else "")
+            if not card.get("detail") and assigned != "off":
+                from quartermaster.ui.wifi_availability import hint
+                unavailable = hint(adapter)
+                if unavailable:
+                    card.update(detail=unavailable, detail_color=AMBER, availability_hint=True)
             cards.append(card)
+        if app.cfg.get("wifi_channel_priority", "auto") in ("auto", "popular", "coordinated", "shared"):
+            from quartermaster.ui.channel_priority import hardware_detail, phase_words, recovery_badge, shared_operational, state_words
+            interface = priority.get("interface", "")
+            interface = interface if isinstance(interface, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", interface) else ""
+            active = shared_operational(priority) if priority.get("policy") == "shared" else priority.get("state") == "active"
+            explained = active or bool(priority.get("failure_phase")) or priority.get("policy") in ("coordinated", "shared") or \
+                priority.get("reason") == "Preparing popular channels; ordinary scans continue"
+            cards.append({"tag": "WIFI", "color": GOLD, "title": ui_message("Channel priority") +
+                          (" · " + interface if interface else ""),
+                          "right": recovery_badge(priority) or (phase_words(priority) if active and not (
+                              priority.get("policy") == "shared" and priority.get("independent_participant_count")) else ""),
+                          "detail": hardware_detail(priority) if source and explained else state_words(priority.get("state")) if source else
+                                    ui_message("Starts with the next wardrive or Recon."),
+                          "detail_color": GOLD if active else AMBER if source else MUTED})
         shown = {a["interface"] for a in app.hw.adapters}
         if deep is not None and monitor is not None and monitor.get("interface") not in shown:
             cards.append(self.monitor_card(monitor, deep, scanning.get(monitor.get("interface"))))
@@ -99,10 +165,16 @@ class Hardware(Screen):
         if card is not None:
             cards.append(card)
         cards.extend(self.power_cards(app, guard))
-        from quartermaster.ui.scout_gpio import hardware_card
-        scout = hardware_card(app)
-        if scout is not None:
-            cards.append(scout)
+        remembered = getattr(app, '_cap_remembered_profile', None)
+        if getattr(app, '_cap_startup_reason', '') and remembered in ('scout', 'lora'):
+            from quartermaster.ui.cap_switch import NAMES
+            cards.append(dict(tag='CAP', color=GOLD, title=ui_message("Remembered cap: %s") % NAMES[remembered],
+                              detail=ui_message("Header paused. OK: Switch cap"), right='', switch_cap=True))
+        if getattr(app, "cardputer", False) is True:
+            from quartermaster.ui.scout_gpio import hardware_card
+            scout = hardware_card(app)
+            if scout is not None:
+                cards.append(scout)
         known = app.nodes.known()
         blocks = getattr(app.hw, "gh0st_bt_blocks", None)
         if not app.hw.adapters and not any(node["connected"] for node in known):
@@ -113,7 +185,7 @@ class Hardware(Screen):
         for node in app.nodes.found():
             cards.append({"tag": "NEW", "color": GOLD, "title": ui_message("New node found  ") + default_name(node),
                           "detail": ui_message("Add it under Node > My nodes.")})
-        for card in (self.aircraft_card(app, status), self.lora_card(app, status)):
+        for card in (self.aircraft_card(app, status), self.unselected_adsbee_card(app), self.lora_card(app, status)):
             if card is not None:
                 cards.append(card)
         fix = app.gps.snapshot()
@@ -125,6 +197,8 @@ class Hardware(Screen):
             title, detail = source, gps_text(fix) if fix.get("valid") else ui_message("No fix yet. It needs a view of the sky.")
         elif plugged:
             title, detail = plugged[0]["label"] + ui_message(" found"), ui_message("Waiting for it to send a position.")
+        elif header_gps_paused(app):
+            title, detail = ui_message("Header GPS is paused"), gps_help(app)
         else:
             title, detail = ui_message("No GPS found"), gps_help(app)
         cards.append({"tag": "GPS", "color": GREEN if fix.get("valid") else AMBER, "title": title, "detail": detail,
@@ -270,6 +344,10 @@ class Hardware(Screen):
         if tuning and tuning.get("eased"):
             words = {"detail": (words["detail"] + "  ·  " if words.get("detail") else "") +
                      ui_message("Tuning undone to save USB power"), "detail_color": AMBER}
+        elif tuning and tuning.get("state") in ("pending", "unsupported", "declined"):
+            words = {"detail": ui_message("Radio tuning") + ": " +
+                     (ui_message("Waiting") if tuning["state"] == "pending" else ui_message("Unavailable")),
+                     "detail_color": AMBER}
         elif tuning and not tuning.get("error"):
             tx = tuning.get("txpower")
             limit = tuning.get("limit")
@@ -311,28 +389,53 @@ class Hardware(Screen):
         return None
 
     @staticmethod
+    def unselected_adsbee_card(app):
+        """Expose cached passive discovery without changing or opening the selected source."""
+        if app.cfg.get("adsb_source") == "adsbee" or not getattr(app.hw, "adsbees", []):
+            return None
+        return {"tag": "USB", "color": MUTED, "title": ui_message("Aircraft (ADSBee USB)"),
+                "right": ui_message("Not selected"), "detail": adsbee_selection_hint(), "detail_color": MUTED}
+
+    @staticmethod
     def aircraft_card(app, status):
-        """The RTL-SDR stick, when aircraft are on in Settings or one is plugged in. On Auto, while one is plugged
-        in or the wardrive listens with it."""
+        """The selected aircraft source, with no serial or SDR opened by the screen."""
         selected_hackrf = app.cfg.get("adsb_source") == "hackrf"
-        plugged = getattr(app.hw, "hackrfs" if selected_hackrf else "sdr", [])
+        selected_adsbee = app.cfg.get("adsb_source") == "adsbee"
+        plugged = getattr(app.hw, "adsbees" if selected_adsbee else "hackrfs" if selected_hackrf else "sdr", [])
+        node_status = aircraft_node_status(app)
+        node_source = bool(node_status.get("present"))
         on = app.cfg.get("adsb", "auto")
         live = status.get("adsb") if status is not None else None
-        if not selected_hackrf and not plugged and (on is False or on == "auto" and live is None):
+        if not (selected_hackrf or selected_adsbee or node_source) and not plugged and \
+                (on is False or on == "auto" and live is None):
             return None
-        card = {"tag": "SDR", "color": GOLD, "title": ui_message("Aircraft (HackRF experimental)") if selected_hackrf else
+        card = {"tag": "USB" if selected_adsbee else "SDR", "color": GOLD,
+                "title": ui_message("Aircraft (ADSBee USB)") if selected_adsbee else ui_message("Aircraft (HackRF)") if selected_hackrf else
                 ui_message("Radio for aircraft (RTL-SDR)")}
+        if node_source and not plugged:
+            card.update(tag="NODE", title=join_messages(" · ", (ui_message("Aircraft"), "ADSBee",
+                                                               ui_message("wireless"))))
         detail = ""
         if on is False:
             state = adsb.OFF
         elif live is not None:
             state = live["state"]
-            detail = live.get("detail", "") if selected_hackrf else ""
+            detail = live.get("detail", "") if selected_hackrf or selected_adsbee or node_source else ""
+        elif selected_adsbee:
+            ready, detail = adsbee_ready(app)
+            state = adsb.READY if ready else adsb.NO_DONGLE
+            if ready:
+                detail = ui_message("Ready: decoded aircraft over USB. GPS stays separate.")
         elif selected_hackrf:
             ready, detail = hackrf_ready(app)
             state = adsb.READY if ready else adsb.NO_TOOLS if plugged else adsb.NO_DONGLE
             if ready:
                 detail = ui_message("Ready: 1090 MHz, 2.4 MS/s. Extra CPU and USB load.")
+        elif node_source:
+            state = adsb.SYSTEM if getattr(app.hw, "sky_use", "") == adsb.SYSTEM else \
+                adsb.READY if node_status.get("ready") else adsb.STARTING if node_status.get("sources") else adsb.FAILED
+            if state != adsb.SYSTEM:
+                detail = node_status["detail"] or ui_message("Ready")
         elif not plugged:
             state = adsb.NO_DONGLE
         elif getattr(app.hw, "sky_use", "") == adsb.SYSTEM:
@@ -342,6 +445,8 @@ class Hardware(Screen):
         else:
             state = getattr(app.hw, "sky_use", "") or adsb.READY
         card["detail"] = detail or (adsb.PI_WORDS if app.square else adsb.WORDS)[state]
+        if selected_adsbee:
+            card["detail"] = _adsbee_words(card["detail"])
         view = (ui_message("K3: Aircraft") if app.square else ui_message("A: viewer")) if sky_ready(app)[0] else ""
         if state in (adsb.RUNNING, adsb.SYSTEM):
             count = ui_message("%d aircraft") % live["aircraft"] if live is not None else ""
@@ -349,7 +454,7 @@ class Hardware(Screen):
         elif state == adsb.OFF:
             card.update(color=FAINT, detail_color=FAINT, right=view)
         elif state != adsb.READY:
-            card.update(color=AMBER, edge=AMBER, detail_color=AMBER)
+            card.update(color=AMBER, edge=AMBER, detail_color=AMBER, right=view)
         else:
             card["right"] = view
         return card
@@ -357,19 +462,22 @@ class Hardware(Screen):
     @staticmethod
     def lora_card(app, status):
         """The Cap LoRa-1262: on On always, on Off and Auto once it was found."""
-        if app.square:
+        aio = getattr(app, "pi_aio", None) is not None
+        if app.square and not aio:
             return None
         cap, on = app.cap, app.cfg.get("lora", "auto")
         live = status.get("lora") if status is not None else None
-        if live is None and not cap.found and on is not True:
+        if live is None and not cap.found and on is not True and not aio:
             return None
         country = app.cfg.get("country", "US")
-        title = ui_message("%s for mesh nodes") % cap.label if getattr(cap, "kind", "cap") == "stick" else \
+        title = "AIO SX1262 for mesh nodes" if aio else ui_message("%s for mesh nodes") % cap.label if getattr(cap, "kind", "cap") == "stick" else \
             ui_message("Cap LoRa-1262 for mesh nodes")
         card = {"tag": "LORA", "color": GOLD, "title": title,
                 "right": sx1262.region_name(country)}
         if on is False:
             return dict(card, color=FAINT, detail=mesh.WORDS[sx1262.OFF], detail_color=FAINT, right="")
+        if aio and getattr(cap, "setup_reason", ""):
+            return dict(card, color=AMBER, detail=cap.setup_reason, detail_color=AMBER, right="")
         if live is not None and live["state"] == mesh.LISTENING:
             return dict(card, detail=live["detail"], detail_color=GREEN, right=plural(live["packets"], "packet"))
         if live is not None:
@@ -382,6 +490,11 @@ class Hardware(Screen):
             return dict(card, detail=ui_message("Ready. It listens in the next wardrive."))
         else:
             state = cap.state
+        if getattr(cap, "kind", "cap") == "cap" and getattr(app, "cardputer", False):
+            from quartermaster.ui.lora_cap import blocked
+            code, reason = blocked(app)
+            if code:
+                return dict(card, detail=reason, color=AMBER, edge=AMBER, detail_color=AMBER, right="")
         card.update(detail=mesh.WORDS.get(state, mesh.WORDS[mesh.FAILED]), right="")
         if state != sx1262.CHECKING:
             card.update(color=AMBER, edge=AMBER, detail_color=AMBER)
@@ -391,15 +504,28 @@ class Hardware(Screen):
     def node_card(node):
         if node["wireless"] and not node["port"]:
             return Hardware.wireless_card(node)
-        card = {"tag": "NODE", "color": GOLD, "title": "%s  %s" % (node["name"], board_name(node))}
+        title = node["name"]
+        label = board_name(node) if node["connected"] or node.get("board") else ""
+        if label and not re.search(r"(?<!\w)" + re.escape(label) + r"(?!\w)", title, re.IGNORECASE):
+            title += "  " + label
+        saved_offline = node.get("configured") and not node["connected"]
+        card = {"tag": "NODE", "color": GOLD, "title": title}
+        if saved_offline:
+            card["right"] = ui_message("Saved")
         if node["hub"] and node["connected"] and not node["error"] and not node["updating"]:
             count = plural(node["wireless_nodes"], ui_message("wireless node"))
             card.update(tag="HUB", detail=ui_message("Hub for %s. It does not scan.") % count, right=ui_message("firmware ") + node["firmware"])
             return card
         if node["updating"]:
             card.update(detail=ui_message("Being updated"), detail_color=GOLD)
+        elif not node["connected"] and node.get("transport", "").startswith("scout-gpio-"):
+            interrupted = bool(node["error"] and node["error"] != NOT_PLUGGED)
+            color = AMBER if interrupted else FAINT
+            card.update(color=color, detail=ui_message("Connection interrupted") if interrupted else
+                        ui_message("Disconnected"), detail_color=color)
         elif not node["connected"]:
-            card.update(color=FAINT, detail=ui_message("Not plugged in"), detail_color=FAINT)
+            card.update(color=FAINT, detail=ui_message("Disconnected") if saved_offline else
+                        ui_message("Not plugged in"), detail_color=FAINT)
         elif node["error"]:
             card.update(color=AMBER, edge=AMBER, detail=node["error"], detail_color=AMBER)
         elif node["in_use"]:
@@ -427,10 +553,15 @@ class Hardware(Screen):
     def render(self, c, app):
         cards = self.cards(app)
         self.top = max(0, min(self.top, len(cards) - 1))
-        for i, card in enumerate(cards[self.top:self.top + self.VISIBLE]):
+        self.offset = max(0, min(self.offset, max(0, len(cards) - self.VISIBLE)))
+        if self.top < self.offset:
+            self.offset = self.top
+        elif self.top >= self.offset + self.VISIBLE:
+            self.offset = self.top - self.VISIBLE + 1
+        for i, card in enumerate(cards[self.offset:self.offset + self.VISIBLE]):
             y = TOP - 2 + i * 27
             c.rect((4, y, W - 9, y + 25), fill=SURFACE,
-                   outline=GOLD if i == 0 and card.get("radio") else card.get("edge"), radius=5)
+                   outline=GOLD if self.offset + i == self.top else card.get("edge"), radius=5)
             c.tag(8, y + 2, card["tag"], card["color"], 25)
             title = card["title"]
             if c.text_width(title, font("bold", 10)) > W - 52:
@@ -449,7 +580,7 @@ class Hardware(Screen):
             span = CONTENT_BOTTOM - 2 - TOP
             height = max(8, span * self.VISIBLE // len(cards))
             c.rect((W - 4, TOP, W - 3, CONTENT_BOTTOM - 2), fill=LINE)
-            y = TOP + (span - height) * self.top // max(1, len(cards) - 1)
+            y = TOP + (span - height) * self.offset // (len(cards) - self.VISIBLE)
             c.rect((W - 5, y, W - 2, y + height), fill=MUTED, radius=1)
 
     def handle(self, key, app):
@@ -457,6 +588,11 @@ class Hardware(Screen):
             self.top = max(0, min(len(self.cards(app)) - 1, self.top + (1 if key == "DOWN" else -1)))
             return True
         if key.name in ("ENTER", "SPACE") and not key.repeat:
+            cards = self.cards(app)
+            if cards and cards[min(self.top, len(cards) - 1)].get('switch_cap'):
+                from quartermaster.ui.cap_switch import CapSwitch
+                app.push(CapSwitch(getattr(app, '_cap_remembered_profile', None)))
+                return True
             radio = self.selectable_radio(app)
             if radio is not None:
                 from quartermaster.ui.screens.radio_assignments import choose_radio
@@ -487,23 +623,37 @@ def hackrf_ready(app):
 
 
 def sky_ready(app):
-    """Whether the aircraft viewer can show anything now, and why not: an RTL-SDR stick must be plugged in and
-    rtl_adsb installed. During a wardrive the viewer reads what the wardrive hears, so the wardrive must listen."""
+    """Whether the selected source is ready for the viewer, without opening it.
+
+    During a wardrive the viewer shares that receiver, so the wardrive must listen.
+    """
     if app.wardriving:
         live = app.drive.aircraft
         if live is None:
             return False, ui_message("This wardrive does not listen for aircraft")
         status = live.status()
         state = status["state"]
-        detail = status.get("detail") if app.cfg.get("adsb_source") == "hackrf" else ""
+        detail = status.get("detail") if app.cfg.get("adsb_source") in ("hackrf", "adsbee") else ""
+        if detail and app.cfg.get("adsb_source") == "adsbee":
+            detail = _adsbee_words(detail)
         return state in (adsb.RUNNING, adsb.SYSTEM), detail or \
             (adsb.PI_WORDS if app.square else adsb.WORDS).get(state, "")
     if app.cfg.get("adsb_source") == "hackrf":
         return hackrf_ready(app)
+    if app.cfg.get("adsb_source") == "adsbee":
+        return adsbee_ready(app)
+    node_status = aircraft_node_status(app)
+    if node_status.get("sources"):
+        # A supported link may open the viewer to perform its first clock exchange.
+        return True, node_status["detail"]
+    if node_status.get("present"):
+        return False, node_status["detail"]
     use = getattr(app.hw, "sky_use", "")
     if use == adsb.SYSTEM:
         return True, ""
     if not getattr(app.hw, "sdr", []):
+        if getattr(app.hw, "adsbees", []):
+            return False, adsbee_selection_hint()
         return False, ui_message("No RTL-SDR stick is plugged in")
     if use == adsb.BUSY:
         return False, adsb.WORDS[adsb.BUSY]
@@ -513,3 +663,39 @@ def sky_ready(app):
     if "rtl_adsb" not in os.path.basename(getattr(app.hw, "decoder", "") or ""):
         return False, adsb.WORDS[adsb.NO_TOOLS]
     return True, ""
+
+
+def aircraft_nodes_ready(app):
+    """Only confirmed timing is ready; discovery itself opens no subscription."""
+    return bool(aircraft_node_status(app).get("ready"))
+
+
+def aircraft_node_status(app):
+    if app.cfg.get("adsb_source", "auto") != "auto":
+        return {}
+    reader = getattr(getattr(app, "nodes", None), "aircraft_status", None)
+    if not callable(reader):
+        return {}
+    from quartermaster.ui.screens.nodes import node_status
+    status = dict(reader())
+    status["detail"] = node_status(status.get("detail", ""))
+    return status
+
+
+def adsbee_ready(app):
+    """USB identity only. Selection does not open the receiver or touch GPS."""
+    try:
+        adsbee.select_device(getattr(app.hw, "adsbees", []), app.cfg.get("adsb_adsbee_serial", ""))
+    except (adsbee.Unavailable, ValueError) as exc:
+        return False, _adsbee_words(str(exc))
+    return True, ""
+
+
+def adsbee_selection_hint():
+    return ui_message("Settings > Aircraft source: ADSBee USB")
+
+
+def _adsbee_words(value):
+    # Delayed import: Stick's screen types import the Hardware screen too.
+    from quartermaster.ui.stick_screens import receiver_words
+    return receiver_words(value)

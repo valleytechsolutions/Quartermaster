@@ -247,6 +247,8 @@ class AircraftList(Screen, ListMixin):
         recording = self.viewer.capture is not None
         save = ("S", (ui_message("End capture") if recording else ui_message("Save capture")) if app.square else
                 (ui_message("End") if recording else ui_message("Capture")))
+        if not recording and not self.viewer.status().get("raw", True):
+            save = ("S", ui_message("Save track") if app.square else ui_message("Track capture"))
         upload = ("U", ui_message("Upload logs") if app.square else ui_message("Uploads"))
         if self.chosen is None:
             return [save, ("L", ui_message("Captures")), upload, ("Esc", ui_message("Back"))]
@@ -277,7 +279,8 @@ class AircraftList(Screen, ListMixin):
         if not rows:
             empty_state(c, "wifi", *state_words(status))
         if capture:
-            words = ui_message("REC  %s · %s") % (plural(capture["points"], "position"), plural(capture["frames"], "frame"))
+            kind = plural(capture["frames"], "frame") if status.get("raw", True) else ui_message("track only")
+            words = ui_message("REC  %s · %s") % (plural(capture["points"], "position"), kind)
             c.text_right(W - 10, TOP - 1, c.fit(words, 140, font("bold", 7)), font("bold", 7), RED)
         elif rows:
             c.text_right(W - 10, TOP - 1, c.fit(viewer_words(status["detail"]), 140, font("bold", 7)), font("bold", 7),

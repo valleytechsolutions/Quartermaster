@@ -1,4 +1,4 @@
-"""Listen, in Radio: one frequency heard through the speaker with an RTL-SDR stick. Presets for what is usually
+"""Listen, in Radio: one frequency heard through the speaker with a compatible receiver. Presets for what is usually
 worth hearing, tuning with the arrows, a squelch, a level, and recording to a WAV file. It opens the stick, so it
 only plays while nothing else has it and no scan is running: a wardrive, Recon and a fox hunt come first."""
 
@@ -6,8 +6,7 @@ import time
 
 from quartermaster.system.language import message as ui_message, join_messages
 from quartermaster.ui.status_text import status_message
-from quartermaster.sdr import listen, runner
-from quartermaster.system import sticks
+from quartermaster.sdr import listen, listen_devices, runner
 from quartermaster.ui import stick_screens
 from quartermaster.ui.gfx import (AMBER, CONTENT_BOTTOM, FAINT, GOLD, GOLD_INK, GREEN, MUTED, RED, SURFACE_2, TEXT, W,
                                   font)
@@ -24,8 +23,11 @@ LISTEN_STATUSES = (
     ui_message('The stick did not let go. Unplug it once if it stays busy'),
     ui_message('The stick was unplugged'),
     ui_message('The stick cannot tune to this frequency'),
+    ui_message('The stick could not set the requested sample rate'),
     ui_message('The gain could not be set'),
     ui_message('The clock correction could not be set'),
+    ui_message('Blog V4 driver not confirmed. Check Radio > Stick.'),
+    ui_message('Blog V4L driver not confirmed. Check Radio > Stick.'),
     ui_message('Two sticks are plugged in. Listen chose one itself'),
     ui_message('Very strong signal. A lower gain sounds better'),
     ui_message('Storage is almost full (under 32 MB free)'),
@@ -58,6 +60,21 @@ LISTEN_STATUSES = (
     ui_message('Sound'),
     ui_message('auto'),
     ui_message('FM radio'),
+    ui_message('AM broadcast'),
+    ui_message('Connect an RTL-SDR or HackRF receiver'),
+    ui_message('Choose a Listen receiver in More > Receiver'),
+    ui_message('The selected Listen receiver is not connected'),
+    ui_message('AM broadcast needs an HF-capable receiver or supported direct sampling'),
+    ui_message('This receiver cannot tune the selected frequency'),
+    ui_message('Use one RTL-SDR or unique, unambiguous serial numbers'),
+    ui_message('Install compatible HackRF host tools for Listen'),
+    ui_message('HackRF Listen helper is unavailable for this system. Reinstall the matching Quartermaster package.'),
+    ui_message('HackRF tools lack the required receive options'),
+    ui_message('HackRF Listen helper has an incompatible protocol'),
+    ui_message('Install compatible RTL-SDR tools for Q-branch HF reception'),
+    ui_message('HackRF receive audio'),
+    ui_message('The Listen demodulator ended (exit %d)'),
+    ui_message('The Listen receiver pipe failed (%s)'),
     ui_message('Air emergency'),
     ui_message('FRS and GMRS'),
     ui_message('CB radio'),
@@ -113,15 +130,27 @@ NOT_STARTED = ui_message("The radio could not be started. Press OK to try again"
 FOLDER = "listen"
 
 
-def why_not(app):
+def why_not(app, selected=None):
     """Why Listen may not open the stick right now, or "" when it may."""
-    return listen_words(listen.available()) or stick_screens.why_not(app, AFTER)
+    missing = listen_words(listen.available())
+    if missing:
+        return missing
+    try:
+        listen_devices.select(listen_devices.inventory(app), app.cfg.get("listen_receiver", "") if selected is None else selected)
+    except ValueError as exc:
+        return listen_words(str(exc))
+    scan = stick_screens.scanning(app)
+    if scan:
+        return ui_message("%s comes first. %s") % (scan, AFTER)
+    if app.sky is not None or getattr(app.hw, "sky_use", ""):
+        return ui_message("Close the active aircraft session first")
+    return ""
 
 
 def value(app):
     """What the Listen entry of Radio says on the right, and its color."""
-    if not stick_screens.plugged(app):
-        return ui_message("No stick"), MUTED
+    if not listen_devices.inventory(app):
+        return ui_message("No receiver"), MUTED
     tool = getattr(app, "sticks", None)
     if tool is not None and tool.holder:
         # Listen only plays while its own screen is open, so whatever has the stick here is on its way out.
@@ -158,7 +187,13 @@ class ListenScreen(Screen):
         self.squelch = cfg.get("listen_squelch", 0)
         self.gain = cfg.get("listen_gain", -1)
         self.volume = cfg.get("listen_volume", "medium")
-        self.band = listen.band(cfg.get("listen_band", ""), self.country)
+        self.muted = False
+        self.receiver = cfg.get("listen_receiver", "")
+        self.hf = cfg.get("listen_hf", "auto")
+        self.hackrf_gain = cfg.get("listen_hackrf_gain", 32)
+        self._preference_keys = set(cfg) & {"listen_receiver", "listen_hf", "listen_hackrf_gain"}
+        self.device = self.selected(app)
+        self.band = next((band for band in self.presets() if band.key == cfg.get("listen_band", "")), None)
         self.hz, self.mode, self.size = cfg.get("listen_hz", 0), cfg.get("listen_mode", listen.WFM), \
             cfg.get("listen_step", 0)
         if not self.hz:
@@ -175,9 +210,26 @@ class ListenScreen(Screen):
 
     # What is listened to
     def settings(self):
-        return {"listen_hz": self.hz, "listen_mode": self.mode, "listen_band": self.band.key if self.band else "",
+        settings = {"listen_hz": self.hz, "listen_mode": self.mode, "listen_band": self.band.key if self.band else "",
                 "listen_step": self.size, "listen_squelch": self.squelch, "listen_gain": self.gain,
                 "listen_volume": self.volume}
+        receiver = self.receiver
+        if self.device and not listen.LOW_HZ <= self.hz <= listen.HIGH_HZ:
+            receiver = listen_devices.key(self.device)
+        for key, value, default in (("listen_receiver", receiver, ""), ("listen_hf", self.hf, "auto"),
+                                    ("listen_hackrf_gain", self.hackrf_gain, 32)):
+            if value != default or key in self._preference_keys:
+                settings[key] = value
+        return settings
+
+    def selected(self, app):
+        try:
+            return listen_devices.select(listen_devices.inventory(app), self.receiver)
+        except ValueError:
+            return None
+
+    def presets(self):
+        return listen_devices.presets(self.country, self.device, self.hf)
 
     def preset(self, band):
         self.band, self.hz, self.mode = band, band.start, band.mode
@@ -185,7 +237,10 @@ class ListenScreen(Screen):
 
     def want(self, app):
         ppm = app.cfg.get("sdr_ppm", 0)
-        return listen.Want(self.hz, self.mode, self.gain, ppm if type(ppm) is int else 0, 0)
+        device = self.device or {}
+        gain = self.hackrf_gain if device.get("kind") == "hackrf" else self.gain
+        return listen.Want(self.hz, self.mode, gain, ppm if type(ppm) is int else 0,
+                           listen_devices.selector(device), bool(device.get("v3") and self.hf == "direct"))
 
     def running(self):
         """The radio has the stick, playing or on its way out."""
@@ -198,27 +253,48 @@ class ListenScreen(Screen):
     def retune(self, app):
         """Hand what is wanted now to the radio. The screen shows it at once; the stick follows in a moment."""
         self.failed = ""
+        try:
+            if self.device is not None:
+                listen_devices.validate(self.device, self.hz, self.hf)
+        except ValueError as exc:
+            self.failed = str(exc)
+            self.stop(app)
+            return app.toast(listen_words(self.failed), AMBER, 4)
         if self.playing():
             self.session.tune(self.want(app))
 
     # Starting and stopping
     def begin(self, app, quiet=False):
         self.failed = ""
-        why = why_not(app)
+        why = why_not(app, self.receiver)
         if why:
+            self.failed = why
             return None if quiet else app.toast(why, AMBER, 4)
         tool = app.stick_tool()
-        found = stick_screens.plugged(app)
-        port = found[0]["port"]
-        known = None
+        self.device = self.selected(app)
+        device = self.device
+        if device is None:
+            # USB inventory can change after the availability check. Never
+            # dereference a vanished receiver or substitute its saved identity.
+            self.failed = listen_devices.MISSING if self.receiver else listen_devices.NO_DEVICE
+            return None if quiet else app.toast(listen_words(self.failed), AMBER, 4)
         try:
-            known = sticks.found().get(port)
-        except OSError:
-            pass
-        session = listen.Session(
-            self.want(app), self.squelch, self.volume, folder=app.root / FOLDER,
-            plugged=lambda: any(item["port"] == port for item in stick_screens.plugged(app)),
-            serial=known.serial if known is not None else "", pi=bool(app.square))
+            listen_devices.validate(device, self.hz, self.hf)
+        except ValueError as exc:
+            self.failed = str(exc)
+            return None if quiet else app.toast(listen_words(self.failed), AMBER, 4)
+        options = dict(folder=app.root / FOLDER, pi=bool(app.square),
+                       plugged=lambda: any(listen_devices.key(item) == listen_devices.key(device)
+                                           for item in listen_devices.inventory(app)))
+        if device["kind"] == "hackrf":
+            from quartermaster.sdr import hackrf_listen
+            session = hackrf_listen.Session(self.want(app), self.squelch, self.volume,
+                hackrf_serial=device["serial"], total_gain=self.hackrf_gain, pro=device.get("pro", False),
+                deemphasis=75 if self.country in ("US", "CA") else 50, **options)
+        else:
+            session = listen.Session(self.want(app), self.squelch, self.volume, serial=device["serial"],
+                                     v4=device["v4"], v4l=device["v4l"], **options)
+        session.muted = self.muted
         job = runner.Stream(listen.NAME, session.body, cancel=lambda: bool(stick_screens.scanning(app)))
         job.on_end = lambda: app.call_soon(lambda: self.ended(app, job))
         busy = tool.start(job)
@@ -276,13 +352,17 @@ class ListenScreen(Screen):
     # Keys
     def hints(self, app):
         if self.playing():
-            return [("Z/C", ui_message("Tune")), ("F/X", ui_message("Squelch")), ("R", ui_message("Rec")), ("O", ui_message("More")), ("Esc", ui_message("Back"))]
+            sound = ("U", ui_message("Unmute") if self.muted else ui_message("Mute")) if self.mode == listen.WFM else \
+                ("F/X", ui_message("Squelch"))
+            return [("Z/C", ui_message("Tune")), sound, ("R", ui_message("Rec")), ("O", ui_message("More")), ("Esc", ui_message("Back"))]
         return [("OK", ui_message("Listen")), ("P", ui_message("Presets")), ("O", ui_message("More")), ("Esc", ui_message("Back"))]
 
     def handle(self, key, app):
         name = key.name
         if name in ("LEFT", "RIGHT"):
-            self.hz = listen.step(self.hz, self.size, 1 if name == "RIGHT" else -1, self.band)
+            low, high = listen_devices.limits(self.device, self.hf)
+            within = self.band or listen.Band("", "", self.mode, frozenset(), low, high, self.size, self.hz, ())
+            self.hz = listen.step(self.hz, self.size, 1 if name == "RIGHT" else -1, within)
             self.retune(app)
             return True
         if name in ("UP", "DOWN"):
@@ -299,7 +379,7 @@ class ListenScreen(Screen):
         if name == "ENTER":
             return self.act(app, "toggle")
         action = {"P": "presets", "M": "mode", "S": "step", "G": "gain", "V": "volume", "R": "record",
-                  "L": "recordings", "O": "more"}.get(name)
+                  "L": "recordings", "O": "more", "U": "mute"}.get(name)
         if action:
             return self.act(app, action)
         if key.char and (key.char.isdigit() or key.char == "."):
@@ -317,14 +397,15 @@ class ListenScreen(Screen):
             elif action != "stop":
                 self.begin(app)
         elif action == "presets":
-            options = [(band.key, listen_words(band.name), self.range(band)) for band in listen.bands(self.country)]
+            self.device = self.selected(app)
+            options = [(band.key, listen_words(band.name), self.range(band)) for band in self.presets()]
             app.push(Picker(ui_message("Presets"), options, self.band.key if self.band else None, lambda key: self.chose(app, key)))
         elif action == "type":
             self.type(app, "")
         elif action == "mode":
             self.mode = listen.MODES[(listen.MODES.index(self.mode) + 1) % len(listen.MODES)]
             self.retune(app)
-            app.toast({listen.AM: ui_message("AM, as aircraft speak"), listen.NFM: ui_message("FM, as two-way radios speak"),
+            app.toast({listen.AM: ui_message("AM"), listen.NFM: ui_message("FM, as two-way radios speak"),
                        listen.WFM: ui_message("FM radio, as broadcast")}[self.mode], GOLD, 3)
         elif action == "step":
             if self.band is not None and self.band.channels:
@@ -333,15 +414,41 @@ class ListenScreen(Screen):
                 options = [(size, listen.STEP_WORDS[size], "") for size in listen.STEPS]
                 app.push(Picker(ui_message("Step"), options, self.size, lambda size: setattr(self, "size", size)))
         elif action == "gain":
-            options = [(gain, ui_message("Automatic") if gain < 0 else "%g dB" % (gain / 10.0),
-                        ui_message("The tuner chooses") if gain < 0 else "") for gain in listen.GAINS]
-            app.push(Picker(ui_message("Gain"), options, self.gain, lambda gain: self.set_gain(app, gain)))
+            if self.device and self.device["kind"] == "hackrf":
+                from quartermaster.sdr.hackrf_listen import GAINS
+                options = [(gain, "%d dB" % gain, ui_message("LNA + VGA; RF amplifier off")) for gain in GAINS]
+                current = self.hackrf_gain
+            else:
+                options = [(gain, ui_message("Automatic") if gain < 0 else "%g dB" % (gain / 10.0),
+                            ui_message("The tuner chooses") if gain < 0 else "") for gain in listen.GAINS]
+                current = self.gain
+            app.push(Picker(ui_message("Gain"), options, current, lambda gain: self.set_gain(app, gain)))
+        elif action == "receiver":
+            if self.running():
+                return app.toast(ui_message("Stop Listen before changing its receiver"), AMBER, 4)
+            found = listen_devices.inventory(app)
+            choices = [("", ui_message("Only connected receiver"), "")]
+            choices += [(listen_devices.key(item), item["label"], item["port"]) for item in found]
+            if self.receiver and self.receiver not in [row[0] for row in choices]:
+                choices.append((self.receiver, ui_message("Saved receiver (unplugged)"), ""))
+            app.push(Picker(ui_message("Listen receiver"), choices, self.receiver, lambda key: self.set_receiver(app, key)))
+        elif action == "hf":
+            if self.running():
+                return app.toast(ui_message("Stop Listen before changing its receiver"), AMBER, 4)
+            app.push(Picker(ui_message("HF reception"), [("auto", ui_message("Normal tuner"), ""),
+                ("direct", ui_message("Blog V3 direct sampling"), ui_message("Q branch; below 24 MHz"))],
+                self.hf, lambda key: self.set_hf(key)))
         elif action == "volume":
             steps = list(listen.VOLUMES)
             self.volume = steps[(steps.index(self.volume) + 1) % len(steps)] if self.volume in steps else "medium"
             if self.session is not None:
                 self.session.volume = self.volume
             app.toast(ui_message("Volume %s") % volume_words(self.volume).lower(), GOLD, 2)
+        elif action in ("mute", "mute_on", "mute_off"):
+            self.muted = action == "mute_on" or (action == "mute" and not self.muted)
+            if self.session is not None:
+                self.session.muted = self.muted
+            app.toast(ui_message("Speaker muted") if self.muted else ui_message("Speaker unmuted"), GOLD, 2)
         elif action in ("record", "record_on", "record_off"):
             if not self.playing():
                 app.toast(ui_message("Nothing is playing to record"), MUTED, 3)
@@ -362,10 +469,14 @@ class ListenScreen(Screen):
                    ("type", ui_message("Type a frequency"), ""),
                    ("mode", ui_message("Mode"), listen_words(listen.MODE_WORDS[self.mode])),
                    ("step", ui_message("Step"), listen.STEP_WORDS.get(self.size, "")),
-                   ("gain", ui_message("Gain"), listen_words(listen.gain_words(self.gain))),
+                   ("gain", ui_message("Gain"), self.gain_text()),
                    ("volume", ui_message("Volume"), volume_words(self.volume)),
+                   ("mute_off", ui_message("Unmute"), "") if self.muted else ("mute_on", ui_message("Mute"), ""),
                    ("record_off", ui_message("Stop recording"), "") if recording else ("record_on", ui_message("Record"), ""),
                    ("recordings", ui_message("Recordings"), "")]
+        options.append(("receiver", ui_message("Receiver"), self.device["label"] if self.device else ui_message("Choose")))
+        if self.device and self.device.get("v3"):
+            options.append(("hf", ui_message("HF reception"), self.hf))
         app.push(Picker(ui_message("Listen"), options, None, lambda action: self.act(app, action)))
 
     @staticmethod
@@ -377,25 +488,45 @@ class ListenScreen(Screen):
         return ui_message("%g to %g MHz") % (band.low / 1e6, band.high / 1e6)
 
     def chose(self, app, key):
-        band = listen.band(key, self.country)
+        band = next((item for item in self.presets() if item.key == key), None)
         if band is not None:
             self.preset(band)
             self.retune(app)
 
     def set_gain(self, app, gain):
-        self.gain = gain
+        if self.device and self.device["kind"] == "hackrf":
+            self.hackrf_gain = gain
+        else:
+            self.gain = gain
         self.retune(app)
+
+    def gain_text(self):
+        return "%d dB" % self.hackrf_gain if self.device and self.device["kind"] == "hackrf" else listen_words(listen.gain_words(self.gain))
+
+    def receiver_note(self):
+        return ui_message("HackRF receive audio") if self.device and self.device["kind"] == "hackrf" else ""
+
+    def set_receiver(self, app, key):
+        self.receiver = key
+        self._preference_keys.add("listen_receiver")
+        self.device = self.selected(app)
+        self.failed = ""
+
+    def set_hf(self, key):
+        self.hf = key
+        self._preference_keys.add("listen_hf")
 
     def type(self, app, first):
         def typed(text):
-            hz = listen.parse_mhz(text)
+            hz = listen.parse_mhz(text, *listen_devices.limits(self.device, self.hf))
             if hz is None:
-                app.toast(RANGE, AMBER, 4)
+                low, high = listen_devices.limits(self.device, self.hf)
+                app.toast(ui_message("Receiver range: %g to %g MHz") % (low/1e6, high/1e6), AMBER, 4)
                 return app.push(TextInput(ui_message("Frequency in MHz"), typed, initial=text[:10], limit=10, ok=ui_message("Tune")))
             self.hz = hz
             # A typed frequency takes the preset it lies in, so that the arrows step the way that preset does. A
             # preset of one channel is left out: the arrows would have nowhere to go.
-            known = listen.bands(self.country)
+            known = self.presets()
             fits = [band for band in known if not band.channels and band.low <= hz <= band.high] or \
                    [band for band in known if len(band.channels) > 1 and hz in band.channels]
             if fits:
@@ -414,6 +545,8 @@ class ListenScreen(Screen):
         if self.playing():
             if view.hz != self.hz or view.mode != self.mode:
                 return listen_words(listen.STATE_WORDS[listen.TUNING]), GOLD
+            if self.muted and view.state in (listen.PLAYING, listen.QUIET):
+                return ui_message("Speaker muted"), MUTED
             if view.state == listen.PLAYING:
                 return listen_words(listen.STATE_WORDS[view.state]), GREEN
             return listen_words(listen.STATE_WORDS.get(view.state, ui_message("Starting"))), MUTED if view.state == listen.QUIET else GOLD
@@ -421,7 +554,7 @@ class ListenScreen(Screen):
             return stick_screens.LETTING_GO, AMBER
         if self.failed:
             return listen_words(self.failed), RED
-        why = why_not(app)
+        why = why_not(app, self.receiver)
         if why:
             return why, AMBER
         tool = getattr(app, "sticks", None)
@@ -451,7 +584,7 @@ class ListenScreen(Screen):
             small = font("bold", 10)
             c.pill(W - 16 - int(c.text_width(mark, small)), TOP + 19, mark, small, GOLD_INK, GOLD)
         # A note from the radio, when it has one.
-        note = listen_words(view.note) if live else ""
+        note = (listen_words(view.note) if live else "") or self.receiver_note()
         if note:
             c.text((8, TOP + 44), note, font("ui", 9), AMBER, width=W - 16)
         # The level, with the squelch marked on it.
@@ -468,9 +601,9 @@ class ListenScreen(Screen):
         # The settings in one line.
         ppm = app.cfg.get("sdr_ppm", 0)
         parts = [ui_message("Squelch %s") % (ui_message("none") if self.mode == listen.WFM else self.squelch or ui_message("off")),
-                 ui_message("Gain %s") % (listen_words(view.gain) if live and view.gain else listen_words(listen.gain_words(self.gain))),
+                 ui_message("Gain %s") % (listen_words(view.gain) if live and view.gain else self.gain_text()),
                  ui_message("Volume %s") % volume_words(self.volume).lower()]
-        if ppm:
+        if ppm and not (self.device and self.device["kind"] == "hackrf"):
             parts.append("%+d ppm" % ppm)
         c.text((8, TOP + 75), join_messages("   ", parts), font("mono", 8), MUTED, width=W - 16)
         # What it is doing.
@@ -511,7 +644,7 @@ class ListenScreen(Screen):
             c.line((x, y - 2, x, y + bar + 2), fill=GOLD)
         words, color = self.state(app, view)
         y = ui.paragraph(c, words, y + bar + 4, color, face=ui.small)
-        note = listen_words(view.note) if live else ""
+        note = (listen_words(view.note) if live else "") or self.receiver_note()
         if note and y + line <= ui.bottom:
             ui.paragraph(c, note, y, AMBER, face=ui.small)
         return ui_message("OK stop · K3 actions") if running else ui_message("OK listen · K3 actions")

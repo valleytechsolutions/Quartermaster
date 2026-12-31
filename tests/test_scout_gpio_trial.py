@@ -1,10 +1,13 @@
 """Temporary-filesystem tests for trial staging; never connects to a host."""
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 import io
 import json
 import os
 from pathlib import Path
+import runpy
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -45,6 +48,11 @@ class TrialBootTests(unittest.TestCase):
         self.manifest["m5_overlay_sha256"] = trial.EXPECTED_M5
         self.manifest["firmware_uart_overlay_sha256"] = trial.EXPECTED_FW_UART
         self.save_manifest()
+        # The shared profile mutation lock validates every ancestor, as it does
+        # on the installed root-owned image. Do not inherit a developer umask.
+        for path in (self.paths.root, *self.paths.root.rglob("*")):
+            if path.is_dir():
+                path.chmod(0o700 if path == self.paths.state_root else 0o755)
 
     @staticmethod
     def put(path, data):
@@ -80,6 +88,20 @@ class TrialBootTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue())["action"], "check")
         self.assertEqual(self.snapshot_boot(), before)
         self.assertFalse(self.receipt.exists())
+
+    def test_standalone_cli_translates_shared_lock_failure(self):
+        class SeparateSetupError(RuntimeError):
+            pass
+        @contextmanager
+        def locked(paths):
+            raise SeparateSetupError("Another profile operation is running")
+            yield
+        fake = SimpleNamespace(locked=locked, Paths=lambda root: root, SetupError=SeparateSetupError)
+        with patch.dict(sys.modules, scout_gpio_setup=fake):
+            standalone = runpy.run_path(str(Path(trial.__file__)), run_name="standalone_trial_test")
+            with self.assertRaisesRegex(standalone["TrialError"], "Another profile operation"):
+                with standalone["profile_mutation_lock"](self.paths):
+                    self.fail("Lock failure should prevent entry")
 
     def test_stage_creates_exact_overlay_and_tryboot_preserving_normal_config(self):
         before = self.snapshot_boot()

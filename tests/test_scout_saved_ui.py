@@ -58,9 +58,8 @@ def test_shortcut_focuses_saved_identity_without_duplicate_accessory(tmp_path):
     app, _ = disconnected(tmp_path)
     app.open("Node")
     press(app, "S")
-    assert isinstance(app.screen, screens.Nodes)
-    assert app.screen.rows(app)[app.screen.index][1]["id"] == ONE
-    assert len(app.screen.rows(app)) == 2
+    assert isinstance(app.screen, screens.NodeDetail) and app.screen.node_id == ONE
+    assert len(screens.Nodes.rows(app)) == 2
 
 
 def test_different_scout_identities_are_never_merged_or_misbound(tmp_path):
@@ -108,15 +107,16 @@ def test_profile_identity_can_focus_its_saved_row_after_app_restart(tmp_path):
     assert not scout_gpio.reconnect_available(app, app.nodes.node(TWO))
 
 
-def test_factory_status_remains_reachable_on_saved_disconnected_scout(tmp_path):
+def test_passive_gpio_status_remains_reachable_on_saved_disconnected_scout(tmp_path):
     app, _ = disconnected(tmp_path)
     app._scout_profile = None
     app.open_nodes()
     assert len(app.screen.rows(app)) == 2
     press(app, "ENTER")
-    assert app.screen.actions(app.screen.node(app), app)[0][0] == "scout-check"
+    actions = app.screen.actions(app.screen.node(app), app)
+    app.screen.index = next(i for i, row in enumerate(actions) if row[0] == "transport")
     press(app, "ENTER")
-    assert isinstance(app.screen, scout_gpio.ScoutGPIO) and app.screen.worker is None
+    assert isinstance(app.screen, scout_link.ScoutLinkStatus)
 
 
 def test_quarantined_saved_scout_offers_explicit_recovery_without_render_io(tmp_path, monkeypatch, drawn):

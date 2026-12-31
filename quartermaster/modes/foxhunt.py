@@ -906,9 +906,13 @@ class FoxHunt:
             adapters = self._band_adapters(self.adapters_of())
         except OSError:
             adapters = []
-        self.client, self.helper_state, detail = self._connect()
+        client, self.helper_state, detail = self._connect()
         if self._stop.is_set():
+            # stop() waits only a few seconds, so it may have finished before this connection opened.
+            if client is not None:
+                client.close()
             return
+        self.client = client
         if self.client is not None and self.target["frequency"]:
             self._start_monitor(adapters)
         self._refresh(adapters)

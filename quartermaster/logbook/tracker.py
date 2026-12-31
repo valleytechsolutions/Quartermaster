@@ -5,13 +5,38 @@ of the device's range. The tracker also decides which sightings earn a WiGLE
 row, and remembers which extremes still have to be written to the log.
 """
 
+import bisect
+import heapq
+from functools import lru_cache
+from itertools import islice
 import math
+import struct
 import threading
+import weakref
 
 WIFI, BLE, BT = "WIFI", "BLE", "BT"
 FLOOR_RSSI = -92
 EDGE_ACCURACY = 25.0
 _UNKNOWN = float("inf")
+RECENT_CACHE_QUERIES = 8
+RECENT_CACHE_ROWS = 64
+METADATA_CACHE_ENTRIES = 256
+METADATA_CACHE_TEXT = 128
+
+
+@lru_cache(maxsize=METADATA_CACHE_ENTRIES)
+def _metadata_value(value):
+    """Share bounded, immutable radio metadata across live device records."""
+    return value
+
+
+def _shared_metadata(name, value):
+    # Names and addresses stay outside this cache. Long/unknown capability
+    # payloads retain their complete original value without entering it.
+    if name == "capabilities" and type(value) is str and len(value) <= METADATA_CACHE_TEXT or \
+            name == "frequency" and type(value) is int and 0 <= value <= 7125:
+        return _metadata_value(value)
+    return value
 
 
 def distance_m(a, b):
@@ -84,15 +109,100 @@ class Ends:
         edge = min(weak, key=lambda point: self._rank(point, 1)) if weak else self.best
         return [self.best] if edge is self.best else [self.best, edge]
 
+    def count(self):
+        if self.best is None:
+            return 0
+        edge = self.edge
+        blind = self.blind if _accuracy(self.best[5]) is None else None
+        if edge is None or blind is not None and self._rank(blind, 1) < self._rank(edge, 1):
+            edge = blind
+        return 1 if edge is None or edge is self.best else 2
+
+
+_PART_POINT = struct.Struct("!ddBd")
+
+
+class _PackedPart:
+    """Retired journal counts need rankings, not another copy of GPS positions.
+
+    The actual observations already belong to the journal. Only signal, time,
+    accuracy and endpoint identity decide how many of its rows remain selected.
+    Keep those rankings packed while a visit is retired. A returning visit
+    expands them once before adding observations; held old visits share this
+    wrapper and still receive the same count updates and part reset.
+    """
+
+    __slots__ = ("_value",)
+
+    def __init__(self, ends):
+        self._value = ends
+        self.freeze()
+
+    def freeze(self):
+        if isinstance(self._value, bytes):
+            return
+        ends = self._value
+        points, indexes = [], []
+        for point in (ends.best, ends.edge, ends.blind):
+            if point is None:
+                indexes.append(255)
+                continue
+            index = next((i for i, prior in enumerate(points) if prior is point), None)
+            if index is None:
+                index = len(points)
+                points.append(point)
+            indexes.append(index)
+        packed = bytearray((ends.count(), *indexes))
+        try:
+            for point in points:
+                signal, stamp = point[0], point[3]
+                # Real receiver values are small numbers. Preserve an unusual
+                # caller's exact numeric ranking rather than round a large int.
+                if type(signal) not in (int, float) or type(stamp) not in (int, float) or \
+                        float(signal) != signal or float(stamp) != stamp:
+                    return
+                accuracy = _accuracy(point[5])
+                # NaN tuple comparisons can depend on object identity. Such
+                # an unusual accuracy must retain its original Python object.
+                if accuracy is not None and math.isnan(accuracy):
+                    return
+                packed.extend(_PART_POINT.pack(signal, stamp, accuracy is not None,
+                                               0.0 if accuracy is None else accuracy))
+        except (OverflowError, struct.error):
+            return
+        self._value = bytes(packed)
+
+    def _expanded(self):
+        if not isinstance(self._value, bytes):
+            return self._value
+        raw, ends = self._value, Ends()
+        points = [(signal, None, None, stamp, None, accuracy if known else None)
+                  for signal, stamp, known, accuracy in _PART_POINT.iter_unpack(raw[4:])]
+        ends.best, ends.edge, ends.blind = (None if index == 255 else points[index] for index in raw[1:4])
+        return ends
+
+    def add(self, point):
+        if isinstance(self._value, bytes):
+            self._value = self._expanded()
+        return self._value.add(point)
+
+    def chosen(self):
+        return self._expanded().chosen()
+
+    def count(self):
+        return self._value[0] if isinstance(self._value, bytes) else self._value.count()
+
 
 class Device:
-    __slots__ = ("kind", "mac", "name", "security", "capabilities", "channel", "frequency", "band", "first_seen",
+    __slots__ = ("kind", "mac", "name", "previous_name", "security", "capabilities", "channel", "frequency", "band", "first_seen",
                  "last_seen", "sightings", "rssi", "best", "worst", "logged_best", "logged_worst", "logged_at",
-                 "logged_pos", "rows", "extra", "ignored", "order", "ends", "part", "sent", "fresh")
+                 "logged_pos", "rows", "extra", "ignored", "order", "ends", "part", "part_index", "sent", "fresh",
+                 "unlocated_best", "unlocated_worst", "local_at", "local_best", "local_worst", "__weakref__")
 
     def __init__(self, kind, mac, now, order=0):
         self.kind, self.mac, self.order = kind, mac, order
         self.name = self.security = self.capabilities = self.band = ""
+        self.previous_name = ""            # display hint only; never an observed SSID or upload name
         self.channel = self.frequency = None
         self.first_seen = self.last_seen = now
         self.sightings = 0
@@ -104,16 +214,54 @@ class Device:
         self.rows = 0
         self.extra = None
         self.ignored = False
-        self.ends = self.part = None       # with extremes: Ends of every sighting, and of those in the open log
+        self.ends = self.part = None       # sighting extrema and open-journal row-selection rankings
+        self.part_index = None             # its entry in Tracker._parted; reused only within the open part
         self.sent = ()                     # the points of ends that are logged
         self.fresh = False                 # ends has changed since its chosen points were last all handed out
+        self.unlocated_best = self.unlocated_worst = None
+        self.local_at = self.local_best = self.local_worst = None
+
+
+class _PartSlots(list):
+    """Reset live visits at rotation without retaining a slot for every expired visit.
+
+    Retirement keeps a weak reference while a caller may still need the record.
+    Once that caller releases it, the slot can be reused in constant time. The
+    callback belongs to this container, so an old part cannot free a new part's
+    identically numbered slot.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self._free = []
+        self._reference = weakref.ref(self)
+
+    def add(self, device):
+        if self._free:
+            index = self._free.pop()
+            self[index] = device
+        else:
+            index = len(self)
+            self.append(device)
+        return index
+
+    def retire(self, device):
+        index = device.part_index
+
+        def released(reference, owner=self._reference, index=index):
+            slots = owner()
+            if slots is not None and slots[index] is reference:
+                slots[index] = None
+                slots._free.append(index)
+
+        self[index] = weakref.ref(device, released)
 
 
 class Tracker:
     def __init__(self, relog_seconds=30.0, relog_meters=25.0, rssi_step=4, accuracy=None, extremes=False):
         self.extremes = extremes
         self.kept = 0                      # rows the open part of the log keeps, with extremes
-        self._parted = []                  # devices with a part
+        self._parted = _PartSlots()        # reset handles; released evicted visits leave reusable slots
         self._gone = {}
         self._fresh = {}                   # devices whose ends changed since take_extremes last looked
         self.relog_seconds = relog_seconds
@@ -121,6 +269,11 @@ class Tracker:
         self.rssi_step = rssi_step
         self.accuracy = accuracy or (lambda fix: None)
         self.devices = {}                  # kept in order of last sighting, oldest first
+        self._recent_cache = {}            # display queries, invalidated by every sighting or removal
+        self._recent_generation = 0
+        self._recent_rows = {kind: [] for kind in (WIFI, BLE, BT)}
+        self._recent_members = {}          # at most RECENT_CACHE_ROWS candidates per known kind
+        self._recent_dirty = set()         # backwards timestamps or removal may require a refill
         self.made = 0
         self.lock = threading.Lock()
         self.counts = {WIFI: 0, BLE: 0, BT: 0}
@@ -129,21 +282,24 @@ class Tracker:
         self.security = {}
         self.sightings = 0
 
-    def observe(self, kind, mac, rssi, now, fix=None, **fields):
+    def observe(self, kind, mac, rssi, now, fix=None, *, time_span=False, **fields):
         """Record one sighting and return (device, is_new, reason).
 
         reason says why the sighting earns a log row: "new", "stronger", "weaker" or "moved".
         It is None when the sighting adds nothing, or when there is no usable fix. With extremes, there is no
-        "moved", and "weaker" means weaker than any logged sighting that may stand for the far edge."""
+        "moved", and "weaker" means weaker than any logged sighting that may stand for the far edge.
+        With time_span, retain the earliest/latest timestamps when local reports arrive out of order."""
         key = (kind, mac)
         with self.lock:
+            self._recent_cache.clear()
+            self._recent_generation += 1
             device = self.devices.pop(key, None)
             new = device is None
             if new:
                 device = Device(kind, mac, now, self.made)
                 device.part = self._gone.pop(key, None)
                 if device.part is not None:
-                    self._parted.append(device)
+                    device.part_index = self._parted.add(device)
                 self.made += 1
                 self.counts[kind] = self.counts.get(kind, 0) + 1
                 self._held[kind] = self._held.get(kind, 0) + 1
@@ -153,17 +309,32 @@ class Tracker:
                 if kind == WIFI:
                     label = fields.get("security") or "OPEN"
                     self.security[label] = self.security.get(label, 0) + 1
+            else:
+                # Scan results carry newly decoded strings. Keep the address
+                # already owned by this device instead of retaining a second
+                # equal copy every time its last-sighting position moves.
+                key = (device.kind, device.mac)
             self.devices[key] = device
-            device.last_seen = now
+            if time_span:
+                device.first_seen = min(device.first_seen, now)
+                device.last_seen = max(device.last_seen, now)
+            else:
+                device.last_seen = now
+            self._remember_recent(device)
             device.sightings += 1
             self.sightings += 1
             device.rssi = rssi
             for name in ("security", "capabilities", "channel", "frequency", "band", "extra"):
                 value = fields.get(name)
                 if value not in (None, ""):
+                    if name in ("capabilities", "frequency"):
+                        value = _shared_metadata(name, value)
                     setattr(device, name, value)
             if fields.get("name"):
                 device.name = fields["name"]
+                device.previous_name = ""
+            elif not device.name:
+                device.previous_name = fields.get("previous_name", "")
             if fields.get("ignored"):
                 device.ignored = True
             if device.ignored or not fix or not fix.get("valid") or rssi is None:
@@ -192,7 +363,9 @@ class Tracker:
                       and distance_m(device.logged_pos, point[1:3]) >= self.relog_meters):
                     reason = "moved"
             if reason:
-                device.logged_at, device.logged_pos = now, point[1:3]
+                if not self.extremes:
+                    # Only track rows use movement to decide when to log again.
+                    device.logged_at, device.logged_pos = now, point[1:3]
                 self._logged(device, point)
             return device, new, reason
 
@@ -223,10 +396,10 @@ class Tracker:
         part = device.part
         if part is None:
             part = device.part = Ends()
-            self._parted.append(device)
-        before = len(part.chosen())
+            device.part_index = self._parted.add(device)
+        before = part.count()
         part.add(point)
-        self.kept += len(part.chosen()) - before
+        self.kept += part.count() - before
         ends = device.ends
         device.sent = tuple(p for p in device.sent + (point,) if p is ends.best or p is ends.edge or p is ends.blind)
 
@@ -242,14 +415,17 @@ class Tracker:
     def log_rows(self, device):
         """Rows the device has in the log, or will have once the open part is finished."""
         part = device.part
-        return device.rows + (len(part.chosen()) if part is not None else 0)
+        return device.rows + (part.count() if part is not None else 0)
 
     def reset_part(self):
         """The open part of the log has ended. Returns the rows it was to keep."""
         with self.lock:
-            for device in self._parted:
-                device.part = None
-            kept, self._parted, self._gone, self.kept = self.kept, [], {}, 0
+            for reference in self._parted:
+                device = reference() if isinstance(reference, weakref.ReferenceType) else reference
+                if device is not None:
+                    device.part = None
+                    device.part_index = None
+            kept, self._parted, self._gone, self.kept = self.kept, _PartSlots(), {}, 0
             return kept
 
     def add_rows(self, counts):
@@ -293,8 +469,83 @@ class Tracker:
                 if device.worst[0] < device.logged_worst:
                     out.append((device, device.worst))
                     self._logged(device, device.worst)
+            if self.extremes and not self._fresh:
+                # Individual removals leave the peak hash table allocated,
+                # even when a large batch has been completely drained.
+                self._fresh.clear()
         out.sort(key=lambda item: item[1][3])
         return out
+
+    def pending_extremes(self, devices):
+        """A bounded batch's endpoints, without marking failed writes as accepted.
+
+        Pressure retirement uses this with extreme_saved while its owner keeps
+        observations and journal rotation serialized.
+        """
+        out = []
+        with self.lock:
+            for device in devices:
+                if self.devices.get((device.kind, device.mac)) is not device or \
+                        device.best is None or device.ignored:
+                    continue
+                if self.extremes:
+                    out.extend((device, point) for point in device.ends.chosen() if point not in device.sent)
+                else:
+                    if device.best[0] > device.logged_best:
+                        out.append((device, device.best))
+                    if device.worst[0] < device.logged_worst:
+                        out.append((device, device.worst))
+        out.sort(key=lambda item: item[1][3])
+        return out
+
+    def extreme_saved(self, device, point):
+        """A pressure-drained endpoint was accepted by its writer, so it may be retired."""
+        with self.lock:
+            if self.devices.get((device.kind, device.mac)) is not device:
+                return
+            self._logged(device, point)
+            if self.extremes and self._done(device):
+                device.fresh = False
+                self._fresh.pop((device.kind, device.mac), None)
+                if not self._fresh:
+                    self._fresh.clear()
+
+    def _invalidate_recent(self, kind):
+        for row in self._recent_rows[kind]:
+            self._recent_members.pop(row[1], None)
+        self._recent_rows[kind] = []
+        self._recent_dirty.add(kind)
+
+    def _remember_recent(self, device):
+        """Keep small live lists bounded even while unrelated observations invalidate frame caches."""
+        kind = device.kind
+        if kind not in self._recent_rows or kind in self._recent_dirty:
+            return
+        rows = self._recent_rows[kind]
+        stamp = -device.last_seen
+        old = self._recent_members.get(device.order)
+        if old is not None:
+            if old[0] == stamp:
+                return
+            if stamp > old[0] and self._held[kind] > len(rows):
+                # Moving an indexed device backwards can expose a previously
+                # excluded candidate. Refill from a snapshot on the next query.
+                self._invalidate_recent(kind)
+                return
+            rows.remove(old)
+            del self._recent_members[device.order]
+        # Discovery order is unique, so tuple comparisons never reach Device.
+        # Normal forward observations belong at the front without a search.
+        row = (stamp, device.order, device)
+        if not rows or row < rows[0]:
+            rows.insert(0, row)
+        elif len(rows) < RECENT_CACHE_ROWS or row < rows[-1]:
+            bisect.insort(rows, row)
+        else:
+            return
+        self._recent_members[device.order] = row
+        if len(rows) > RECENT_CACHE_ROWS:
+            self._recent_members.pop(rows.pop()[1], None)
 
     def recent(self, limit=50, kinds=None):
         """The devices heard last, newest first, and those heard in the same moment in the order they were found.
@@ -303,22 +554,77 @@ class Tracker:
         found = []
         if limit <= 0:
             return found
+        kinds = None if kinds is None else frozenset(kinds)
+        key = (limit, kinds) if limit <= RECENT_CACHE_ROWS else None
         with self.lock:
-            there = len(self.devices) if kinds is None else sum(self._held.get(kind, 0) for kind in set(kinds))
-            for device in reversed(self.devices.values()) if there else ():
-                if len(found) >= limit and device.last_seen != found[-1].last_seen:
-                    break
-                if kinds is None or device.kind in kinds:
-                    found.append(device)
-                    if len(found) >= there:
+            cached = self._recent_cache.get(key) if key is not None else None
+            if cached is not None:
+                return list(cached)
+            generation = self._recent_generation
+            selected = frozenset(self._held) if kinds is None else kinds
+            indexed = key is not None and selected <= self._recent_rows.keys()
+            if indexed:
+                rebuild = {kind: [] for kind in selected & self._recent_dirty}
+                if rebuild:
+                    for device in self.devices.values():
+                        if device.kind in rebuild:
+                            rebuild[device.kind].append((-device.last_seen, device.order, device))
+                rows = [row for kind in selected for row in self._recent_rows[kind]]
+            else:
+                there = len(self.devices) if kinds is None else sum(self._held.get(kind, 0) for kind in kinds)
+                for device in reversed(self.devices.values()) if there else ():
+                    if len(found) >= limit and device.last_seen != found[-1].last_seen:
                         break
-        found.sort(key=lambda d: (-d.last_seen, d.order))
-        return found[:limit]
+                    if kinds is None or device.kind in kinds:
+                        found.append(device)
+                        if len(found) >= there:
+                            break
+        if indexed:
+            rebuild = {kind: heapq.nsmallest(RECENT_CACHE_ROWS, candidates) for kind, candidates in rebuild.items()}
+            rows.extend(row for candidates in rebuild.values() for row in candidates)
+            found = [row[2] for row in heapq.nsmallest(limit, rows)]
+        else:
+            found.sort(key=lambda d: (-d.last_seen, d.order))
+            found = found[:limit]
+        if key is not None:
+            with self.lock:
+                # Sorting a large timestamp group must not delay observations.
+                # A concurrent sighting makes this result unsafe to cache.
+                if generation == self._recent_generation:
+                    if indexed:
+                        for kind, candidates in rebuild.items():
+                            self._recent_rows[kind] = candidates
+                            self._recent_members.update((row[1], row) for row in candidates)
+                            self._recent_dirty.discard(kind)
+                    if len(self._recent_cache) >= RECENT_CACHE_QUERIES:
+                        self._recent_cache.pop(next(iter(self._recent_cache)))
+                    self._recent_cache[key] = tuple(found)
+        return found
 
     def found(self):
         """Every device, in the order it was first heard."""
         with self.lock:
             return sorted(self.devices.values(), key=lambda d: d.order)
+
+    def oldest(self, count):
+        """A bounded batch in last-observation order, without copying or sorting drive history.
+
+        The caller must serialize observation, summary persistence and retirement.
+        A selected device remains live until forget_selected is called.
+        """
+        with self.lock:
+            return list(islice(self.devices.values(), max(0, count)))
+
+    def forget_selected(self, devices):
+        """Retire exactly the records whose pending rows and summaries the caller has saved.
+
+        A replacement visit or a record with unlogged extrema must remain live.
+        """
+        with self.lock:
+            keys = [(device.kind, device.mac) for device in devices
+                    if self.devices.get((device.kind, device.mac)) is device and
+                    (device.best is None or device.ignored or self._done(device))]
+            return self._remove(keys)
 
     def forget(self, limit, idle_before):
         """On a very long drive, free memory: past `limit` devices, drop the ones unheard for longest.
@@ -336,12 +642,40 @@ class Tracker:
                     break
                 if device.best is None or device.ignored or self._done(device):
                     gone.append(key)
-            keys, gone = gone, [self.devices.pop(key) for key in gone]
-            for device in gone:
-                self._held[device.kind] -= 1
-            self._gone.update((key, device.part) for key, device in zip(keys, gone) if device.part is not None)
-            for key in [key for key in self._fresh if key not in self.devices]:
-                del self._fresh[key]
+            return self._remove(gone)
+
+    def _remove(self, keys):
+        """Remove a prepared batch while holding lock; preserve compact open-part ownership."""
+        gone = [self.devices.pop(key) for key in keys]
+        if gone:
+            self._recent_cache.clear()
+            self._recent_generation += 1
+        for key, device in zip(keys, gone):
+            self._held[device.kind] -= 1
+            if device.part_index is not None:
+                # Keep rotation's reset behavior for callers still holding a
+                # summary record, without retaining its full data ourselves.
+                # Reappearing addresses receive a distinct Device and index.
+                self._parted.retire(device)
+            if device.part is not None:
+                if isinstance(device.part, _PackedPart):
+                    device.part.freeze()
+                else:
+                    device.part = _PackedPart(device.part)
+                self._gone[key] = device.part
+            self._fresh.pop(key, None)
+        if not self._fresh:
+            self._fresh.clear()
+        for kind in {device.kind for device in gone} & self._recent_rows.keys():
+            rows = self._recent_rows[kind]
+            kept = [row for row in rows if (kind, row[2].mac) in self.devices]
+            if len(kept) != len(rows):
+                for row in rows:
+                    self._recent_members.pop(row[1], None)
+                self._recent_rows[kind] = kept
+                self._recent_members.update((row[1], row) for row in kept)
+                if self._held[kind] > len(kept):
+                    self._invalidate_recent(kind)
         return gone
 
     def summary(self):

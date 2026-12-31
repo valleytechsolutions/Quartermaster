@@ -47,9 +47,9 @@ The CardputerZero's own USB hub has a fourth port. The Valleytech **USB-EXPANSIO
 
 The pins are GPIO pins until they are switched to USB, so a board on them shows nothing at first. To use one:
 
-1. Shut the CardputerZero down and remove external power before fitting the board. Align its **5V**, **GND**, **D-** and **D+** with the matching contacts, then start the device. M5Stack does not support hot-swapping top-port caps.
-2. Set **Settings > GPS > Top port USB** to **On**. Quartermaster switches the pins to USB and turns on the 5 V of the top port. The switch goes back to GPIO when the CardputerZero restarts, so Quartermaster switches it again each time it starts.
-3. Plug a device into the board's socket. It shows up like a device on any other USB port: a Wi-Fi adapter scans, a node joins **My nodes**, and the Hardware screen (**H**) lists it. A USB hub in the socket works too, for more than one device.
+1. In the candidate, select **Settings > Top connector > USB board** before the hardware change. Save the choice, quit, shut down and remove external power before fitting the board. Align its **5V**, **GND**, **D-** and **D+** with the matching contacts. M5Stack does not support hot-swapping top-port caps.
+2. Start the device and reopen Quartermaster. The saved choice applies on this later boot; restarting only the app does not apply a pending change. Check the observed USB status under **Top connector**. Earlier releases use **Settings > GPS > Top port USB** instead.
+3. Plug a device into the board's socket. It follows the ordinary USB-device path: a supported Wi-Fi adapter scans, a node can join **My nodes**, and Hardware lists it. Follow the [Top connector guide](top-connector.md) for Scout and C5 Serial restrictions.
 
 What works there:
 
@@ -59,11 +59,11 @@ What works there:
 What to know:
 
 - The port shares the CardputerZero's USB bandwidth and power budget. The 10 µF capacitor provides local decoupling, not additional sustained current. Use a powered hub for demanding combinations, as above.
-- While **Top port USB** is **On**, the 5 V of the top port stays on. Without it, Quartermaster switches that 5 V off and on again while GPS **Auto** looks for a Cap or Grove GPS, and a USB board on the top port would lose its device each time.
-- **A Cap LoRa-1262 comes first.** The cap uses the same two pins, so only one of the two can be on the top port. You can leave **Top port USB** **On** when exchanging those boards with power off: at each start Quartermaster first looks for the cap, and makes the pins a USB port only when no cap answers. With a cap fitted the pins stay GPIO. Turning the setting **On** with a cap fitted says "A LoRa cap is fitted. It uses these pins."
-- **CardConverter V2 needs GPIO mode too.** Its presence is not detected by the LoRa-cap check. Keep **Top port USB Off** for it; converter support is still in [design review](cardconverter-v2.md).
+- While the header USB route is **On**, the 5 V of the top port stays on. Without it, Quartermaster switches that 5 V off and on again while GPS **Auto** looks for a Cap or Grove GPS, and a USB board on the top port would lose its device each time.
+- **A Cap LoRa-1262 comes first.** It uses the same contacts. Select **GPIO accessories** and follow the power-off changeover before fitting it. The existing cap check also prevents USB routing when a cap is detected.
+- **CardConverter V2 needs GPIO mode too.** Use its separate [Top board profile](cardconverter-v2.md), with the documented hardware preparation. Its presence is not detected by the LoRa-cap check.
 - To check from a terminal, run `lsusb -t`: the board's device is on **Port 004** of the hub, with **480M** at the end of its line for a fast device.
-- **Top port USB** is only on the CardputerZero. A DIY Pi has USB sockets of its own.
+- **Top connector** is only on the CardputerZero. A DIY Pi has USB sockets of its own.
 
 ## Signs that power runs short (brownout)
 
@@ -92,7 +92,7 @@ Power guard is **on** by default (**Settings > Power guard**). When power is fin
 2. **Watches for trouble.** Signs are: a device restarting on the same port, an adapter that goes away and comes back, a hub dropping off, the system's under-voltage alarm, power errors in the system log, and sharp dips in battery voltage. It needs two weak signs from separate checks within 60 seconds. One strong sign is enough on its own: the system's under-voltage alarm, or a system log line about under-voltage or over-current. Unplugging something by hand does not count.
 3. **Eases the extra adapters, step by step, only while trouble lasts.** First it undoes [Radio tuning](more-networks.md#radio-tuning) on them, then it spaces out their scans, then it pauses the adapter whose bands the others cover best. The adapter that keeps 6 GHz is not paused while another can be. The GPS, the built-in Wi-Fi and the nodes are never touched.
 4. **Tries again.** After a few minutes of steady power it tries a paused adapter once more. If trouble comes back, that adapter stays paused while it is plugged in. Unplug it, or move it to a powered hub, and it scans again.
-5. **Resets a stuck adapter.** If an adapter that worked earlier stays on USB but stops working, as after a power dip, the [radio helper](deep-scan.md#the-radio-helper) resets its USB port: up to 3 tries, after 10, 30 and 90 seconds. After that the Hardware screen says "X needs power". This needs the radio helper to be running, which happens when Deep scan, Direct scans or Radio tuning is on. The helper can only reset the 7 adapters that can listen: MT7921AU, MT7925U, MT7612U, MT7610U, RTL8812BU, RTL8811CU and AR9271. For any other adapter the reset is refused, but each refusal still counts as a try, so after 3 tries it also says "X needs power".
+5. **Resets a stuck adapter.** If an adapter that worked earlier stays on USB but stops working, as after a power dip, the [radio helper](deep-scan.md#the-radio-helper) resets its USB port: up to 3 tries, after 10, 30 and 90 seconds. After that the Hardware screen says "X needs power". This uses the radio helper, which also serves coordinated and selected-band managed scans as well as Deep scan, Direct scans and Radio tuning. The helper can only reset the 7 adapters that can listen: MT7921AU, MT7925U, MT7612U, MT7610U, RTL8812BU, RTL8811CU and AR9271. For any other adapter the reset is refused, but each refusal still counts as a try, so after 3 tries it also says "X needs power".
 
 The wardrive screen tells you once with a short pop-up, such as "X paused: not enough USB power", "USB power ran short: extra adapters eased", "The USB port is at its limit: extra adapters eased", "Too many adapters for USB power. Use a powered hub." or "X needs power". While an adapter is paused, an amber line also stays on the wardrive screen: "X paused to save USB power. Use a powered hub." The Hardware screen shows what was eased and why. If nothing could be eased, for example with only one USB adapter, it tells you to use a powered USB hub.
 
@@ -103,6 +103,17 @@ Power guard never changes the country, never fakes power limits and never adds a
 A practical limit is **about 4 to 6 Wi-Fi adapters**. All USB devices share one USB 2.0 connection, and the Cardputer has a small processor that must read everything they hear. More adapters than that rarely find more networks.
 
 To scale further, add [nodes](nodes.md). Each node scans its own share of the channels. Wireless nodes run on their own battery, so they take no power from the Cardputer at all.
+
+## Header power when route status is unavailable
+
+On CardputerZero, a USB board on the top connector depends on its 5 V rail. If Quartermaster enabled
+that rail, cleanup now leaves it on when USB/GPIO route status is unavailable instead of assuming it is
+safe to remove power. A confirmed GPIO route permits the normal restoration after the last session
+owner releases it. Other rails and power enabled outside that session keep their existing behavior.
+
+This is a conservative cleanup safeguard. It may leave top power on until the route can be checked or
+the device is powered down; it is not evidence that a power interruption caused a particular USB drop.
+The DIY Pi's separate power and HAT configuration are unchanged.
 
 ## On a DIY Raspberry Pi
 

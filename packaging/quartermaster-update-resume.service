@@ -1,0 +1,11 @@
+[Unit]
+Description=Finish an interrupted Quartermaster app update
+ConditionPathExists=/var/lib/quartermaster-app-update/resume
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /usr/lib/quartermaster/update_install.py --resume
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

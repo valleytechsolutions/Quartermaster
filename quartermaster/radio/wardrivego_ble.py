@@ -26,6 +26,9 @@ else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from wardrivego import BACKLOG_LIMIT, LIVE_PATH_ENV, MAX_AGE, OWNER_PID_ENV, write_snapshot
 
+# The app carries this pinned wheel, so updates need no new system package. See assets/dbus-next/ORIGIN.md.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'assets/dbus-next/dbus_next-0.2.3-py3-none-any.whl'))
+
 from dbus_next import BusType
 from dbus_next.aio import MessageBus
 from dbus_next.constants import PropertyAccess

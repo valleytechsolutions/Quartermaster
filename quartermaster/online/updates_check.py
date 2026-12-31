@@ -73,6 +73,8 @@ def store_version(data):
 
 
 def github_version(data):
+    if isinstance(data, dict) and (data.get('draft') or data.get('prerelease')):
+        return None
     tag = data.get("tag_name") if isinstance(data, dict) else None
     return plain(tag) if version_key(tag) is not None else None
 
@@ -131,7 +133,7 @@ def check_pi(current=__version__, opener=fetch):
     def pi_version(releases):
         versions = []
         for release in releases if isinstance(releases, list) else ():
-            if not isinstance(release, dict) or release.get("draft"):
+            if not isinstance(release, dict) or release.get("draft") or release.get("prerelease"):
                 continue
             tag = release.get("tag_name")
             if not isinstance(tag, str) or not re.fullmatch(r"pi-v\d+(?:\.\d+)+", tag):

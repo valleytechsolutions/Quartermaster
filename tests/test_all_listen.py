@@ -609,8 +609,9 @@ class ResetSystem(radiod.System):
         super().__init__(sys_net=str(root / "net"), sys_usb=str(root / "usb"), dev_usb=str(root / "dev"))
         self.resets = []
 
-    def usb_reset(self, bus, dev):
-        self.resets.append((bus, dev))
+    def usb_reset(self, port, expected):
+        assert self.usb_device(port) == expected
+        self.resets.append(expected[1:3])
 
 
 def reset_rig(tmp_path):

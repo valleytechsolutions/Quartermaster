@@ -1,7 +1,6 @@
 import http.client
 import json
 import os
-from pathlib import Path
 import shutil
 import signal
 import threading
@@ -78,6 +77,17 @@ def screen_text(app, drawn):
     del drawn[:]
     app.compose()
     return "\n".join(drawn)
+
+
+def focus_hardware_card(app, drawn, matches):
+    """Reach a card through real keys and inspect the resulting visible viewport."""
+    assert isinstance(app.screen, screens.Hardware)
+    index = next(i for i, card in enumerate(app.screen.cards(app)) if matches(card))
+    difference = index - app.screen.top
+    press(app, *["DOWN" if difference > 0 else "UP"] * abs(difference))
+    assert app.screen.top == index
+    assert app.screen.offset <= index < app.screen.offset + app.screen.VISIBLE
+    return screen_text(app, drawn)
 
 
 def placed(app, monkeypatch):
@@ -220,7 +230,7 @@ def test_an_empty_list_offers_only_the_keys_that_do_something(tmp_path):
     Viewer.folder.mkdir()
     (Viewer.folder / "quartermaster_20261118-110640.track.csv").write_text("time\n")
     assert [screen.hints(app) for screen in lists] == [
-        [("OK", "Details"), ("U", "Upload now"), ("Tab", "Type"), ("S", "Sites"), ("Esc", "Back")],
+        [("OK", "Details"), ("U", "Upload all"), ("T", "To…"), ("Tab", "Type"), ("S", "Sites"), ("Esc", "Back")],
         [("A", "Add"), ("D", "Remove"), ("Esc", "Back")], [("A", "Add"), ("D", "Remove"), ("Esc", "Back")],
         [("D", "Remove"), ("Esc", "Back")], [("U", "Upload logs"), ("D", "Delete"), ("F/X", "Move"), ("Esc", "Back")]]
 
@@ -351,14 +361,14 @@ def test_upload_again_says_so_when_nothing_is_sent_for_the_log(tmp_path):
     press(app, "ESC")
     app.screen.index = files.index(finished)
     press(app, "ENTER", "U")
-    assert app.screen.entry == finished and app.toast_text == "Uploading now"
+    assert app.screen.entry == finished and app.toast_text == "Queued: 3 uploads"
     assert app.uploader.run_pass() is False and app.sent == [(service, finished["name"]) for service in uploads.SERVICES]
     press(app, "U")
     assert (app.toast_text, app.toast_color) == ("Nothing to send for this log", gfx.AMBER)
     assert app.uploader.run_pass() is False and len(app.sent) == 3
     app.uploader.ledger.record(finished["name"], "wigle", uploads.Outcome(uploads.REJECTED, "Refused"), NOW)
     press(app, "U")
-    assert app.toast_text == "Uploading now" and app.uploader.marks(finished["name"])["wigle"] == "waiting"
+    assert app.toast_text == "Queued: 1 upload" and app.uploader.marks(finished["name"])["wigle"] == "waiting"
     app.uploader.run_pass()
     assert app.sent[3:] == [("wigle", finished["name"])]
 
@@ -559,17 +569,20 @@ def test_a_logs_folder_that_cannot_be_used_is_said_and_no_wardrive_starts(tmp_pa
     others = [leftover.with_name(".quartermaster_20261116-080000.summary.csv" + end) for end in ("", ".part")]
     for path in [leftover] + others:
         path.write_text("")
-    real = Path.unlink
+    from quartermaster.logbook import recovery
+    real = recovery.preserve
 
-    def unlink(self, *args, **kwargs):
-        if self == leftover:
+    def preserve(path, *args, **kwargs):
+        if path == leftover:
             raise OSError(30, "Read-only file system")
-        return real(self, *args, **kwargs)
+        return real(path, *args, **kwargs)
     with monkeypatch.context() as patch:
-        patch.setattr(Path, "unlink", unlink)
+        patch.setattr(recovery, "preserve", preserve)
         press(app, "W")
     assert app.wardriving and isinstance(app.screen, screens.Wardrive)
-    assert [path.name for path in (tmp_path / "logs").iterdir() if path.name.startswith(".")] == [leftover.name]
+    assert leftover.exists() and not any(path.exists() for path in others)
+    preserved = list((tmp_path / "logs" / ".recovery").iterdir())
+    assert len(preserved) == 2 and all(path.read_text() == "" for path in preserved)
 
 
 def test_the_wardrive_screen_waits_for_the_fix_then_shows_the_counters(tmp_path, drawn):
@@ -706,11 +719,15 @@ def test_wardrive_without_gps_says_why_nothing_is_logged(tmp_path, drawn):
     assert "Start again once the GPS has a fix." in text and "No fix" in text and kicked == [True]
     press(app, "ESC", "H")
     text = screen_text(app, drawn)
-    assert "On USB but not starting" in text and "CP210x USB GPS found" in text and "wlan1" in text
-    press(app, "DOWN", "DOWN", "DOWN")
-    assert "hci0" in screen_text(app, drawn) and app.screen.top == 3
+    assert "On USB but not starting" in text and "wlan1" in text
+    assert "CP210x USB GPS found" in focus_hardware_card(app, drawn, lambda card: card["tag"] == "GPS")
+    text = focus_hardware_card(app, drawn, lambda card: card.get("radio", {}).get("interface") == "wlan0")
+    assert "wlan0" in text and app.screen.top == 3
     assert app.screen.cards(app)[app.screen.top]["radio"]["interface"] == "wlan0"
     press(app, "ENTER")
+    assert isinstance(app.screen, screens.Picker)
+    assert app.cfg["radio_assignments"] == {}
+    press(app, "ESC")
     assert isinstance(app.screen, screens.Hardware) and app.screen.top == 3
     assert app.cfg["radio_assignments"] == {}
 
@@ -1063,7 +1080,7 @@ def test_uploads_screen_reports_each_site(tmp_path, drawn):
     assert "2 uploads waiting" in text and text.count("KEY SAVED") == 2 and "NO KEY" in text
     assert "1 waiting" in text and "0 sent" in text
     press(app, "ENTER")
-    assert "Uploading now" in app.toast_text
+    assert app.toast_text == "Queued: 2 uploads"
     app.uploader.run_pass()
     app.stale()
     text = screen_text(app, drawn)
@@ -1087,7 +1104,7 @@ def test_logs_says_how_to_send_by_hand_when_automatic_uploads_are_off(tmp_path, 
     assert "3 uploads waiting. Press U to send" in text and "Manual" in text
     assert app.screen.VISIBLE == 6 and app.screen.refresh == 2.0
     press(app, "U")
-    assert "Uploading now" in app.toast_text
+    assert app.toast_text == "Queued: 3 uploads"
     press(app, "S")
     assert "3 uploads waiting. Press OK to send" in screen_text(app, drawn).split("\n")
 
@@ -1210,6 +1227,45 @@ def test_a_wardrive_with_a_fix_and_no_log_yet_is_never_called_saved(tmp_path, dr
     press(app, "ENTER")
     text = screen_text(app, drawn).replace("\n", " ")
     assert "The wardrive stops. Nothing has been logged yet." in text and "saved" not in text
+
+
+@pytest.mark.parametrize("mode", ["summary", "rows"])
+@pytest.mark.parametrize("profile,side", [("cardputer", None), ("st7735-128", 128), ("st7789-240", 240)])
+def test_local_only_recording_is_identified_without_promising_uploads_in_end_dialogs(
+        tmp_path, monkeypatch, mode, profile, side):
+    monkeypatch.setattr(Display, "profile", profile)
+    if side is not None:
+        monkeypatch.setattr(Display, "width", side, raising=False)
+        monkeypatch.setattr(Display, "height", side, raising=False)
+    monkeypatch.setattr(Fleet, "found", networks(1))
+    app = make_app(tmp_path, fix=NO_FIX, log_without_fix=mode)
+    app.start_wardrive(ask=False)
+    assert app.wardriving and app.drive.log_path is None and app.drive.status()["local_log"]
+    assert app.drive.local_rows == (1 if mode == "rows" else 0)
+    for ask, action in ((app.ask_stop_wardrive, "The wardrive stops."),
+                        (app.toggle_recon, "The wardrive stops and Recon starts."),
+                        (app.ask_quit, "The scan stops.")):
+        ask()
+        assert isinstance(app.screen, screens.Confirm)
+        assert app.screen.words == action + " Local records without GPS are never uploaded."
+        assert all(text not in app.screen.words for text in ("Nothing has been logged", "sent to", "saved"))
+        if side is not None:
+            assert app.compose().size == (side, side)
+        app.pop()
+    app.stop_wardrive()
+    assert app.drive.status()["local_log"] and app.sent == []
+    assert app.cfg["log_without_fix"] == mode
+
+
+@pytest.mark.parametrize("mode", ["off", "summary", "rows"])
+def test_no_sightings_without_gps_do_not_promise_a_saved_recording(tmp_path, monkeypatch, mode):
+    monkeypatch.setattr(Fleet, "found", [])
+    app = make_app(tmp_path, fix=NO_FIX, log_without_fix=mode)
+    app.start_wardrive(ask=False)
+    app.ask_stop_wardrive()
+    expected = "No GPS fix yet, so nothing is logged." if mode == "off" else "Nothing has been logged yet."
+    assert app.screen.words == "The wardrive stops. " + expected
+    assert not app.drive.status()["local_log"]
 
 
 @pytest.fixture
@@ -1381,8 +1437,8 @@ def test_first_install_offers_chip_selection_and_scout_checks_before_writing(tmp
     app.flasher_class.chip = flasher.chip_named("esp32c3")
     open_entry(app, "flash")
     press(app, "ENTER")
-    assert [row[0] for row in app.screen.options] == ["auto", "esp32c5", "esp32c3", "esp32c6", "esp32s3", "scout", "scout-gpio"]
-    app.screen.index = 5
+    assert [row[0] for row in app.screen.options] == ["auto", "esp32c5", "esp32c3", "esp32c6", "esp32s3", "scout-companion", "scout", "scout-gpio"]
+    app.screen.index = next(i for i, row in enumerate(app.screen.options) if row[0] == "scout")
     press(app, "ENTER", "ENTER")
     assert app.screen.title == "Scout detached?" and not log
     press(app, "Y")
@@ -1771,16 +1827,19 @@ def test_flashing_waits_until_no_wardrive_or_recon_runs_and_says_why(tmp_path, d
 def test_the_hardware_and_wardrive_screens_show_the_nodes(tmp_path, drawn, ports_let_go):
     app, rig = node_app(tmp_path, configured=(ONE, THREE))
     assert "4 radios" in screen_text(app, drawn)
-    press(app, "H", "DOWN", "DOWN", "DOWN")
+    press(app, "H")
+    found = next(i for i, card in enumerate(app.screen.cards(app)) if card["tag"] == "NEW")
+    press(app, *["DOWN"] * found)
     text = screen_text(app, drawn)
     assert "N0  ESP32-C5" in text and "Ready. It scans in the next wardrive or Recon." in text
-    assert "N1  ESP32-C5" in text and "Not plugged in" in text
+    assert "N1" in text and "Saved" in text and "Disconnected" in text
+    assert "N1  ESP32-C5" not in text  # No live board metadata for this saved node.
     assert "New node found  Stamp-C5 E4F6" in text and "Add it under Node > My nodes." in text
     press(app, "ESC", "W")
     rig.settle(5)
     assert "3 radios + 1 node" in screen_text(app, drawn)
-    press(app, "ESC", "H", "DOWN", "DOWN", "DOWN")
-    text = screen_text(app, drawn)
+    press(app, "ESC", "H")
+    text = focus_hardware_card(app, drawn, lambda card: card["tag"] == "NODE" and card["title"].startswith("N0  "))
     assert "ch 1 2 3 4" in text and "2 sweeps" in text
 
 
@@ -2340,7 +2399,9 @@ def test_wireless_nodes_show_on_the_hardware_screen_and_say_when_the_hub_is_unpl
     rig.settle(2)
     rig.manager.admit(AIR1, "Bow")
     rig.settle(3)
-    press(app, "H", "DOWN", "DOWN")
+    press(app, "H")
+    wireless = next(i for i, card in enumerate(app.screen.cards(app)) if card["title"] == "Bow  wireless")
+    press(app, *["DOWN"] * wireless)
     text = screen_text(app, drawn)
     assert "Bow  wireless" in text and "-52 dBm" in text and "heard" in text and "AIR" not in text.split("\n")
     assert "Hub for 1 wireless node. It does not scan." in text and "HUB" in text
@@ -2733,9 +2794,9 @@ def test_aircraft_turned_off_by_hand_stays_off_after_a_restart(tmp_path):
     assert config.load(tmp_path / "config.json")["adsb"] is False
 
 
-def hardware_text(app, drawn):
+def hardware_text(app, drawn, tag=None):
     app.open("Hardware")
-    return screen_text(app, drawn)
+    return focus_hardware_card(app, drawn, lambda card: card["tag"] == tag) if tag else screen_text(app, drawn)
 
 
 def card_titles(app, monkeypatch):
@@ -2808,22 +2869,22 @@ def test_the_hardware_screen_says_how_the_aircraft_radio_is(tmp_path, drawn):
     from tests.fakes import SkyHardware
     title = "Radio for aircraft (RTL-SDR)"
     assert title not in hardware_text(sky_app(tmp_path / "a", hw=SkyHardware(sdr=False)), drawn)
-    assert "Off in Settings" in hardware_text(sky_app(tmp_path / "b", adsb=False), drawn)
+    assert "Off in Settings" in hardware_text(sky_app(tmp_path / "b", adsb=False), drawn, "SDR")
     assert title not in hardware_text(sky_app(tmp_path / "auto", hw=SkyHardware(sdr=False)), drawn)
-    assert "Ready. It listens in the next wardrive." in hardware_text(sky_app(tmp_path / "auto+"), drawn)
+    assert "Ready. It listens in the next wardrive." in hardware_text(sky_app(tmp_path / "auto+"), drawn, "SDR")
     for hw, words in ((SkyHardware(sdr=False), "Not plugged in"),
                       (SkyHardware(decoder=False), "rtl-sdr is missing. Reinstall Quartermaster"),
                       (SkyHardware(), "Ready. It listens in the next wardrive.")):
-        text = hardware_text(sky_app(tmp_path / words[:6], hw=hw, adsb=True), drawn)
+        text = hardware_text(sky_app(tmp_path / words[:6], hw=hw, adsb=True), drawn, "SDR")
         assert title in text and words in text
     app = sky_app(tmp_path / "c", adsb=True)
     press(app, "W")
     hear(app, plane("a1b2c3", 25.2, -77.7))
-    text = hardware_text(app, drawn)
+    text = hardware_text(app, drawn, "SDR")
     assert "Running" in text and "1 aircraft" in text
     app.rtl.processes[0].exit("usb_claim_interface error -6\n")
     wait_for(lambda: app.drive.status()["adsb"]["state"] == "busy")
-    assert "In use by another program" in hardware_text(app, drawn)
+    assert "In use by another program" in hardware_text(app, drawn, "SDR")
 
 
 def test_the_wardrive_and_its_summary_count_aircraft_only_when_they_are_on(tmp_path, drawn, monkeypatch):
@@ -2861,12 +2922,12 @@ def test_auto_listens_for_aircraft_only_while_a_stick_is_plugged_in_also_when_it
     stick.append({"usb_id": "0bda:2838"})
     app.hw.sdr = [{"usb_id": "0bda:2838", "label": "RTL2838UHIDIR", "port": "1-1.3"}]
     hear(app, plane("a1b2c3", 25.2, -77.7))
-    assert "Running" in hardware_text(app, drawn) and "1 aircraft" in screen_text(app, drawn)
+    assert "Running" in hardware_text(app, drawn, "SDR") and "1 aircraft" in screen_text(app, drawn)
     stick.clear()
     app.rtl.processes[0].exit("usb_claim_interface error -6\n")
     wait_for(lambda: app.drive.status()["adsb"]["state"] == adsb.NO_DONGLE)
     app.hw.sdr = []
-    assert "Not plugged in" in hardware_text(app, drawn)
+    assert "Not plugged in" in hardware_text(app, drawn, "SDR")
     app.open("Wardrive")
     press(app, "ENTER", "ENTER")
     assert "Aircraft\n1" in screen_text(app, drawn) and app.drive.aircraft_path is not None
@@ -3250,16 +3311,16 @@ def test_the_hardware_screen_says_how_the_lora_cap_is(tmp_path, drawn):
     from tests.fakes import FakeCap
     title = "Cap LoRa-1262 for mesh nodes"
     assert title not in hardware_text(mesh_app(tmp_path / "a", cap=FakeCap(sx1262.ABSENT)), drawn)
-    text = hardware_text(mesh_app(tmp_path / "b", cap=FakeCap(sx1262.ABSENT), lora=True), drawn)
+    text = hardware_text(mesh_app(tmp_path / "b", cap=FakeCap(sx1262.ABSENT), lora=True), drawn, "LORA")
     assert title in text and "Not found. Plug it in, then switch on." in text
-    text = hardware_text(mesh_app(tmp_path / "c"), drawn)
+    text = hardware_text(mesh_app(tmp_path / "c"), drawn, "LORA")
     assert title in text and "Ready. It listens in the next wardrive." in text and "US 915" in text
-    assert "Off in Settings" in hardware_text(mesh_app(tmp_path / "d", lora=False), drawn)
-    assert "No LoRa band for this country" in hardware_text(mesh_app(tmp_path / "e", country="JP"), drawn)
+    assert "Off in Settings" in hardware_text(mesh_app(tmp_path / "d", lora=False), drawn, "LORA")
+    assert "No LoRa band for this country" in hardware_text(mesh_app(tmp_path / "e", country="JP"), drawn, "LORA")
     app = mesh_app(tmp_path / "f")
     press(app, "W")
     heard_meshtastic(app, 0x1A2B3C4D)
-    text = hardware_text(app, drawn)
+    text = hardware_text(app, drawn, "LORA")
     assert "Meshtastic LongFast 906.875 MHz" in text and "1 packet" in text
     app.cap.the_radio.error = sx1262.BUSY_ELSEWHERE
     wait_for(lambda: app.drive.status()["lora"]["reason"] == sx1262.BUSY_ELSEWHERE)
@@ -3449,7 +3510,9 @@ def test_the_about_screen_thanks_the_people_who_helped(tmp_path, monkeypatch):
 
 def all_files(folder):
     return {str(path.relative_to(folder)): path.read_bytes() for path in folder.rglob("*")
-            if path.is_file() and path.name not in ("config.json", "uploads.json", ".uploads.json")}
+            if path.is_file() and path.name not in ("config.json", "uploads.json", ".uploads.json")
+            and not (path.parent == folder and
+                     (path.name == "wifi-names.json" or path.name.startswith(".wifi-names-")))}
 
 
 def test_the_stop_dialog_can_throw_the_wardrive_away_after_asking_once(tmp_path, drawn):
@@ -3477,7 +3540,8 @@ def test_the_stop_dialog_can_throw_the_wardrive_away_after_asking_once(tmp_path,
     assert "The log is saved and sent to your upload sites." in screen_text(app, drawn)
     press(app, "RIGHT", "ENTER")
     assert isinstance(app.screen, screens.Confirm) and app.screen.title == "Throw away this wardrive?"
-    assert app.screen.detail == "412 networks will be lost. Nothing is saved or uploaded."
+    assert app.screen.detail == ("412 networks will be lost. No recording is kept or uploaded. "
+                                 "Remembered Wi-Fi names are kept.")
     assert app.screen.choice == 0 and app.screen.danger and app.screen.extra is None and app.wardriving
     press(app, "ENTER")
     assert isinstance(app.screen, screens.Wardrive) and app.wardriving and len(all_files(tmp_path)) > len(earlier)
@@ -3485,7 +3549,7 @@ def test_the_stop_dialog_can_throw_the_wardrive_away_after_asking_once(tmp_path,
     assert isinstance(app.screen, screens.Wardrive) and app.wardriving
     press(app, "ENTER", "RIGHT", "ENTER", "RIGHT", "ENTER")
     assert not app.wardriving and isinstance(app.screen, screens.Home) and len(app.stack) == 1
-    assert app.toast_text == "Wardrive thrown away. Nothing was saved." and kicked == []
+    assert app.toast_text == "Wardrive thrown away. Recording not kept." and kicked == []
     assert all_files(tmp_path) == earlier and name not in app.uploader.ledger.data
     app.uploader.run_pass()
     assert app.sent == sent and "1 saved" in screen_text(app, drawn)
@@ -3502,14 +3566,15 @@ def test_a_wardrive_whose_first_parts_a_site_already_has_says_so_when_it_is_thro
     parts = [path.name for path in app.drive.log_paths]
     assert len(parts) >= 2 and not app.sent_early(parts)
     press(app, "ENTER", "RIGHT", "ENTER")
-    assert app.screen.detail == "412 networks will be lost. Nothing is saved or uploaded."
+    assert app.screen.detail == ("412 networks will be lost. No recording is kept or uploaded. "
+                                 "Remembered Wi-Fi names are kept.")
     press(app, "ESC")
     app.uploader.run_pass()
     assert {name for _, name in app.sent} == set(parts[:-1]) and app.sent_early(parts)
     press(app, "ENTER", "RIGHT", "ENTER")
     assert app.screen.title == "Throw away this wardrive?" and app.screen.danger and app.screen.choice == 0
     assert app.screen.detail == ("412 networks will be removed from this device. Parts already uploaded stay on "
-                                 "the upload sites.")
+                                 "the upload sites. Remembered Wi-Fi names are kept.")
     press(app, "RIGHT", "ENTER")
     assert not app.wardriving and all_files(tmp_path) == before and app.uploader.ledger.data == {}
     assert app.toast_text == "Wardrive thrown away. Uploaded parts stay on the sites." and app.toast_color == gfx.GOLD
@@ -3543,7 +3608,7 @@ def test_a_wardrive_that_could_not_write_for_a_while_is_thrown_away_without_that
     assert app.screen.detail == "The wardrive stops. Cannot write the log: No space left on device."
     press(app, "RIGHT", "ENTER", "RIGHT", "ENTER")
     assert not app.wardriving and all_files(tmp_path) == {}
-    assert app.toast_text == "Wardrive thrown away. Nothing was saved." and app.toast_color == gfx.GOLD
+    assert app.toast_text == "Wardrive thrown away. Recording not kept." and app.toast_color == gfx.GOLD
 
 
 def test_the_safe_choice_stays_the_one_chosen_and_y_still_saves(tmp_path, drawn):
@@ -3564,7 +3629,8 @@ def test_a_wardrive_still_waiting_for_gps_can_be_thrown_away(tmp_path, drawn):
     press(app, "W", "ENTER")
     assert app.screen.labels == ("Cancel", "Stop", "Stop, don't save")
     press(app, "RIGHT", "ENTER")
-    assert app.screen.detail == "0 networks will be lost. Nothing is saved or uploaded."
+    assert app.screen.detail == ("0 networks will be lost. No recording is kept or uploaded. "
+                                 "Remembered Wi-Fi names are kept.")
     press(app, "RIGHT", "ENTER")
     assert not app.wardriving and isinstance(app.screen, screens.Home) and all_files(tmp_path) == {}
 
@@ -3574,7 +3640,8 @@ def test_throwing_a_wardrive_away_counts_bluetooth_too_and_says_what_could_not_b
     press(app, "W")
     app.drive._ble_sink([{"address": "AA:BB:CC:00:00:01", "rssi": -60, "name": "Tag", "address_type": 0}], {})
     press(app, "ENTER", "RIGHT", "ENTER")
-    assert app.screen.detail == "412 networks and 1 Bluetooth device will be lost. Nothing is saved or uploaded."
+    assert app.screen.detail == ("412 networks and 1 Bluetooth device will be lost. No recording is kept or uploaded. "
+                                 "Remembered Wi-Fi names are kept.")
     monkeypatch.setattr(app.drive, "_throw_away", lambda: setattr(app.drive, "failed", "Some files stay"))
     press(app, "RIGHT", "ENTER")
     assert app.toast_text == "Some files stay" and app.toast_color == gfx.RED and not app.wardriving
@@ -3632,21 +3699,19 @@ def test_a_newer_install_ends_the_run_for_a_restart_only_when_nothing_is_recordi
     assert not app.running and app.restart_for == "9.9.9"
 
 
-def test_the_top_port_set_for_a_stamp_c5_takes_the_uart_from_a_cap_or_grove_gps(tmp_path):
+def test_c5_serial_cannot_replace_explicit_cap_or_grove_gps(tmp_path):
     app = make_app(tmp_path, gps_source="/dev/ttyS0")
+    before = dict(app.cfg)
+    source = app.gps.mode
     app.change("top_port", "node")
-    assert app.cfg["gps_source"] == "auto" and app.gps.mode == "auto" and app.nodes.top_on
-    assert config.load(tmp_path / "config.json")["top_port"] == "node"
-    app.change("gps_source", "/dev/ttyS0")
-    assert app.cfg["top_port"] == "gps" and not app.nodes.top_on
-    assert config.load(tmp_path / "config.json")["top_port"] == "gps"
+    assert app.cfg == before and app.gps.mode == source and not app.nodes.top_on
+    assert "UART GPS is selected" in app.toast_text
 
 
 def test_the_top_port_setting_is_only_on_the_cardputer(tmp_path):
-    keys = [item[0] for item in screens.Settings().items]
-    assert "top_port" in keys and "top_usb" in keys
-    assert "top_port" in keys and "top_port" not in [item[0] for item in screens.Settings(diy=True).items]
-    assert "top_usb" not in [item[0] for item in screens.Settings(diy=True).items]
+    keys = [item[0] for item in screens.Settings(cardputer=True).items]
+    assert "top_connector" in keys and "top_port" not in keys and "top_usb" not in keys
+    assert not {"top_connector", "top_port", "top_usb"} & {item[0] for item in screens.Settings(diy=True).items}
 
 
 def test_top_port_usb_turns_the_pins_into_a_usb_port_with_5v_and_back(tmp_path, monkeypatch):

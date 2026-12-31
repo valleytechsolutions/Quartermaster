@@ -41,22 +41,30 @@
   <a href="#settings">Settings</a>
 </p>
 
-Plug in your radios and a GPS, press one key, and drive. Quartermaster finds your hardware by itself and scans on every radio at the same time. It counts each device once and writes logs in exactly the format WiGLE expects. When the Cardputer or Pi is back online, the logs go to WiGLE, WDGWars and Wardrift on their own.
+Plug in your radios and a GPS, press one key, and drive. Quartermaster finds your hardware by itself and scans on every radio at the same time. It combines repeated sightings while tracking devices and records geolocated observations in WiGLE format. On long drives, an identity heard again after its live record was retired creates another [recorded visit](docs/guide/files.md#the-quartermaster-folder); the live counter is not an exact lifetime count of distinct identities. When the Cardputer or Pi is back online, the logs go to WiGLE, WDGWars and Wardrift on their own.
 
 ## Which Quartermaster do I need?
 
-This page is for Quartermaster 1.5.9. Interface language packs and native HackRF reception are available as optional previews; English and the default receiver path remain unchanged.
+This page is for Quartermaster 1.5.17.
 
-Version 1.5.9 restores automatic Wi-Fi band scanning and removes per-adapter band selection.
-USB monitor mode stays Off by default, and upgrades preserve saved settings.
+Quartermaster 1.5.17 adds remembered [Scout/LoRa cap switching](docs/guide/switch-cap.md) on supported CardputerZero hosts, [in-app package updates](docs/guide/install.md), further long-drive memory improvements and explicit [RTL-SDR/HackRF FM and AM receiver selection](docs/guide/listen-receivers.md). Switching an already fitted cap closes and reopens Quartermaster without another system reboot. After a normal reboot, the app opens its normal menu with header use paused; independent radios and USB GPS remain available, including when no cap is fitted. Use Switch cap to activate the fitted cap when needed. The verified selection then continues across app restarts in that boot. The screen reports ownership or preparation problems instead of guessing which cap is fitted.
+
+The update also rejects stale USB replies, lets returning adapters qualify for channel sharing again, and improves DIY 6 GHz diagnostics. Controlled USB radios and supported nodes share eligible channels while internal Wi-Fi continues its independent scans. Saved settings, Monitor selection, GPS behavior and recording formats are preserved. See the [channel guide](docs/guide/channel-priority.md), [performance guide](docs/guide/performance.md) and [changelog](CHANGELOG.md) for the behavior and its limits.
+
+ADSBee USB aircraft reception, HackRF USB aircraft reception and HackRF FM listening use ordinary feature names. Short CardputerZero checks received and saved aircraft while Wi-Fi, Bluetooth and LC29H GPS continued; HackRF Pro FM checks confirmed clear station audio, mute/unmute and return to wardriving. Specific AM station reception, wireless aircraft nodes, receiver reconnects and other hardware combinations retain separate acceptance checks. [LG290P USB GPS guidance](docs/guide/lg290p.md) explains supported positioning and the distinction between a GPS fix and RTK corrections.
+
+Saved settings, including Channel priority and Monitor On/Off, are preserved. Auto and Monitor Off remain the defaults for a new installation. The [long-drive safeguards](docs/design/long-drive-memory.md) preserve existing recording formats and observation selection; software tests do not establish higher RF yield, the cause of a past freeze or multi-hour hardware reliability. Native wireless coordination requires matching hub and leaf firmware; older nodes remain independent. The [Pingequa Companion path](docs/Scout-Companion.md) includes a Python SYNC-2W v4 worker and source for an explicitly built, verified native C worker. GPIO migration and detached firmware flashing remain separate, and existing FLOW2 Scout installations are not migrated automatically. Interface language packs and native HackRF reception retain their acceptance limits.
+
+Per-adapter band choices remain available under Hardware and constrain the shared plan to that adapter's supported bands.
+USB monitor mode remains separately selectable, and upgrades preserve saved settings.
 See the [changelog](CHANGELOG.md) for the changes and validation limits.
 
-The screenshots use rendered sample data. Check the [changelog](CHANGELOG.md#159) for the changes
+The screenshots use rendered sample data. Check the [changelog](CHANGELOG.md#1513) for the changes
 and the hardware checks that remain open.
 
 Quartermaster runs on the M5Stack CardputerZero and on a Raspberry Pi with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix) for ROCKNIX.
 
-Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.9 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.9) is the stable application release and keeps the **Latest** badge. The [1.5.9 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.9) is marked **Pre-release** while physical image acceptance continues. Scout Cap support is experimental and limited to CardputerZero. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
+Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.17 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.17) is the stable application release and keeps the **Latest** badge. The [1.5.17 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17) is marked **Pre-release** while physical image acceptance continues. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
 
 The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
@@ -95,13 +103,13 @@ The **About** screen shows which version you have, and the [changelog](CHANGELOG
   <tr><th colspan="3">What to download</th></tr>
   <tr>
     <td>Nothing with the AppStore. The one command fetches <code>quartermaster.deb</code> by itself.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.5.9-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
-    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.5.9-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.5.17-waveshare-1.44inch-lcd-hat.img.xz</code>.</td>
+    <td><code>quartermaster.rpi-imager-manifest</code>. Imager then downloads the image for this HAT, <code>quartermaster-pi-1.5.17-waveshare-1.3inch-lcd-hat.img.xz</code>.</td>
   </tr>
   <tr><th colspan="3">Where it comes from</th></tr>
   <tr>
     <td>The AppStore, or <a href="https://github.com/valleytechsolutions/Quartermaster/releases/latest">the GitHub release with the <b>Latest</b> badge</a>. Its tag starts with <code>v</code>. The package is <code>quartermaster</code>.</td>
-    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.9">Raspberry Pi release pi-v1.5.9</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
+    <td colspan="2">The <a href="https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17">Raspberry Pi release pi-v1.5.17</a>. The names of Pi releases end in "for Raspberry Pi", and they never have the <b>Latest</b> badge. The package is <code>quartermaster-pi</code>.</td>
   </tr>
   <tr><th colspan="3">How to update</th></tr>
   <tr>
@@ -142,16 +150,35 @@ Most of this page is the same for both versions. Where it says "the Cardputer", 
 
 ## User guide
 
+- [ADSBee USB receiver](docs/guide/adsbee.md): decoded aircraft reception with separate GPS and temporary receiver settings.
+- [ADSBee wireless aircraft node](docs/guide/adsbee-wireless.md): matching experimental ESP32-C5 bridge firmware and pending physical acceptance.
+- [LG290P USB GPS](docs/guide/lg290p.md): receiver recognition, serial speed and ordinary GNSS versus RTK fixes.
+
+[Top connector](docs/guide/top-connector.md) covers USB board, GPIO accessories, Scout GPIO and C5 Serial in the candidate.
+[Switch cap](docs/guide/switch-cap.md) explains the shared Scout/LoRa screen, remembered startup selection and physical switching limits.
+
 New to Quartermaster? The [user guide](docs/guide/README.md) explains everything step by step, in plain words:
 
+- [Optional HackRF One and Pro host tools](docs/guide/hackrf-host-tools.md)
+- [Optional RTL-SDR V4/V4L host tools](docs/guide/rtl-host-tools.md): matched tools and library, explicit selection and rollback without replacing system drivers.
+- [FM and AM receiver selection](docs/guide/listen-receivers.md): RTL-SDR and HackRF listening, receiver limits and validation status.
+
+- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.17.
+- [Quartermaster in RaspyJack](docs/guide/raspyjack.md): install, update and open it from the RaspyJack menu.
 - [Install and update](docs/guide/install.md) · [First start and the GPS](docs/guide/first-start.md) · [The wardrive screen and keys](docs/guide/wardrive.md) · [Settings](docs/guide/settings.md)
 - [Languages](docs/guide/languages.md): separate regional packs, English fallback and translation review.
 - [Wi-Fi adapters](docs/guide/wifi-adapters.md) · [Power and USB hubs](docs/guide/power.md) · [Getting the most networks](docs/guide/more-networks.md) · [Deep scan](docs/guide/deep-scan.md)
+- [6 GHz availability on Linux](docs/guide/six-ghz.md): OS country, driver limits, read-only diagnostics and DIY setup.
+- [Pi 5 AIO HAT development profile](docs/pi5-aio-hat.md): DIY-only GPS, RTL-SDR and LoRa integration for both Waveshare sizes; requires an isolated display interposer and physical acceptance.
 - [Drive performance and diagnostics](docs/guide/performance.md): drive measurements, monitor controls and support export.
+- [Channel priority and radio coordination](docs/guide/channel-priority.md): shared assignments, visit modes and coverage limits.
 - [Recording durability and recovery](docs/guide/recording-recovery.md): recording protections, interrupted logs and responsive log details.
 - [Top-port USB expansion board](docs/guide/top-port-usb.md) · [CardConverter V2 integration work](docs/guide/cardconverter-v2.md) · [BabelFin comparison and bench checks](docs/guide/babelfin.md)
 - [PALPack USB scanner and GPIO GPS](docs/guide/palpack.md): opt-in CardputerZero development profile.
 - [Drive Alerts and Recon](docs/guide/alerts.md) · [Nodes](docs/guide/nodes.md) · [Biscuit node](docs/guide/biscuit.md) · [JCMK node](docs/guide/jcmk.md) · [Aircraft and LoRa mesh](docs/guide/aircraft-and-lora.md) · [LoRa messaging and SDR checks in 1.5.3](docs/guide/radio-1.5.3.md) · [Uploads](docs/guide/uploads.md) · [Stats](docs/guide/stats.md)
+- [Detection sources and confidence](docs/guide/detection-review.md): reviewed signatures, attribution and the limits of vendor evidence.
+- [CardputerZero framebuffer startup on Kali](docs/guide/framebuffer-startup.md): the display buffer correction and startup diagnostics.
+- [Local recordings without GPS](docs/guide/local-recordings.md): optional summaries and observation rows that stay separate from uploads.
 - [Files and logs](docs/guide/files.md) · [Troubleshooting](docs/guide/troubleshooting.md) · [License and credits](docs/guide/license.md)
 - [WiGLE stuck on Waiting with a clock error](docs/guide/uploads.md#wigle-clock-error) · [Built-in Bluetooth on Gh0st OS](docs/guide/troubleshooting.md#built-in-bluetooth-on-gh0st-os)
 
@@ -193,19 +220,21 @@ The same command updates it. To remove it: `sudo apt remove quartermaster`. Your
 
 Restart the Cardputer once after the first install, then open **Quartermaster** from the launcher. The restart lets Quartermaster reach an RTL-SDR stick and the Cap LoRa-1262. After an update from 1.2.6 or older, restart it once more, so the USB reset permission that came with 1.2.7 applies.
 
-**Settings > Check for updates** tells you when a newer version is out. It only asks the AppStore and GitHub, and never downloads anything.
+**Settings > Check for updates** tells you when a newer version is out. An installed app offers **Install** after verifying a matching stable GitHub package and its SHA256 digest. Installation asks for confirmation, requires recording and node work to stop, and preserves settings and logs. Older releases only check. See [the update flow and refusal messages](docs/guide/install.md#install-after-confirmation).
 
-The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.9, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.9 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.9) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
+The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.17, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.17 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.17) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
 
 ### On a DIY Raspberry Pi
 
-The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.5.9 for the Pi is in the release called [Quartermaster 1.5.9 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.9). A new Pi release is marked **Pre-release** until it has been tested.
+The DIY version is not in the AppStore, and the one command above is not for it. It comes from the Raspberry Pi releases on GitHub. Their tags start with `pi-v`, their names end in "for Raspberry Pi", and they never have the **Latest** badge. Quartermaster 1.5.17 for the Pi is in the release called [Quartermaster 1.5.17 DIY for Raspberry Pi](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17). A new Pi release is marked **Pre-release** until it has been tested.
 
-It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. The easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
+It runs on a Raspberry Pi with one of the two Waveshare LCD HATs that Raspyjack uses. When available, the easiest way is a ready SD card image for your HAT. The Pi then starts straight into Quartermaster, and you do not need to type any commands.
+
+**Check image availability first.** The app package can be published before the ready images. Both images must pass their build and first-boot checks before either image or its Imager manifest is added. Check the [Pi release notes and Assets](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.17) before following the image steps below. If those files are still pending, the notes identify the last published image pair; flash that pair and then install the current Pi app package. Existing installations can update the app without reflashing.
 
 1. Install the newest [Raspberry Pi Imager](https://www.raspberrypi.com/software/) on your computer.
-2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.5.9/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
-3. Choose your Pi model, then **Quartermaster 1.5.9**, then the image for your HAT: **Quartermaster 1.5.9 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.5.9 for the Waveshare 1.3inch LCD HAT (240×240)**.
+2. Download [quartermaster.rpi-imager-manifest](https://github.com/valleytechsolutions/Quartermaster/releases/download/pi-v1.5.17/quartermaster.rpi-imager-manifest) and open it. Imager starts with the Quartermaster images in its list.
+3. Choose your Pi model, then **Quartermaster 1.5.17**, then the image for your HAT: **Quartermaster 1.5.17 for the Waveshare 1.44inch LCD HAT (128×128)** or **Quartermaster 1.5.17 for the Waveshare 1.3inch LCD HAT (240×240)**.
 4. Choose your microSD card, 8 GB or more. Go through Imager's set-up pages. Give it your Wi-Fi network, and choose your capital city on **Localisation**. A Zero W, Zero 2 W or 3B can only join a 2.4 GHz network. Then write the card.
 5. With the Pi off, put the HAT on the 40-pin header and plug in the GPS. On a Zero, plug the GPS into the port marked **USB** and the power into **PWR IN**.
 6. Put the card in the Pi and switch it on. The first start takes a few minutes, and the Pi may restart once. Then the Quartermaster menu shows on the HAT.
@@ -214,12 +243,12 @@ The [DIY guide](docs/diy.md#easiest-way-flash-a-ready-image) has every step in m
 
 **Log in.** The images log in as user `pi` with password `pi`, and SSH is on. From a computer on the same network, type `ssh pi@quartermaster.local`. Change the password right away: log in, type `passwd` and follow the prompts. A user set in Raspberry Pi Imager replaces this login.
 
-**The image files.** The release also has both images as files, each named after its HAT. You need them only to write a card without the Imager list:
+**The image files.** After the image checks pass, the release provides both files named below. You need them only to write a card without the Imager list. A filename in this guide does not mean its download has been published:
 
 | Your HAT | Its image file |
 | --- | --- |
-| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.5.9-waveshare-1.44inch-lcd-hat.img.xz` |
-| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.5.9-waveshare-1.3inch-lcd-hat.img.xz` |
+| Waveshare 1.44inch LCD HAT (128×128) | `quartermaster-pi-1.5.17-waveshare-1.44inch-lcd-hat.img.xz` |
+| Waveshare 1.3inch LCD HAT (240×240) | `quartermaster-pi-1.5.17-waveshare-1.3inch-lcd-hat.img.xz` |
 
 A card written from one of these files has no Wi-Fi network and no Wi-Fi country, because Imager shows no set-up pages for a file you choose yourself. **Flashing an image file yourself** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows how to add them.
 
@@ -227,7 +256,7 @@ If you wrote the image for the other HAT, you do not need to write the card agai
 
 **On a card you already use,** install the Pi package `quartermaster-pi` instead, as [Assemble and install manually](docs/diy.md#assemble-and-install-manually) shows.
 
-**Updating.** Install the new Pi package, as **Updating** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows, or flash the newest image. **Settings > Check for updates** asks GitHub for a newer Pi release, and never downloads anything.
+**Updating.** **Settings > Check for updates** can install a verified stable Pi package after confirmation when administrator permission is available. It keeps the selected HAT and saved settings. The existing manual Pi package and image routes remain available under [Good to know](docs/diy.md#good-to-know); flashing an image is a separate operation that erases the card. See [in-app updates and refusals](docs/guide/install.md#install-after-confirmation).
 
 **Before you flash a card again,** copy four folders to your computer, because flashing erases the card. They are `~/quartermaster/logs` with your saved drives, `~/quartermaster/recon` with your Recon and Drive Alert logs, `~/quartermaster/aircraft` with your aircraft captures and `~/quartermaster/listen` with your Listen recordings. **Flashing the newest image** under [Good to know](docs/diy.md#good-to-know) in the DIY guide shows how to copy them, also from a card made with an image older than 1.2.9. Your settings and upload keys are erased too, so set them again after flashing.
 
@@ -237,7 +266,7 @@ To remove the DIY version: `sudo apt remove quartermaster-pi`. Your logs and set
 
 The experimental port was tested on the **RK3326 aarch64 EE-clone build** `ROCKNIX-RK3326.aarch64-20261201-b.img.gz` from ROCKNIX release **20261202**, with **Linux 7.1.2** and **Python 3.14**. Start with a ROCKNIX microSD card that already boots on your R36MAX. Our test unit needed board-specific boot and display configuration. [ROCKNIX 20261202 release](https://releases.rocknix.org/?release_id=465731174) · [ROCKNIX R36MAX setup](https://rocknix.org/devices/unbranded/EE-clones/#installation)
 
-1. Download `quartermaster-r36max.zip` under **Assets** on the [R36MAX 1.5.2 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/r36max-v1.5.2). The release includes `SHA256SUMS` for verifying the ZIP.
+1. Download `quartermaster-r36max.zip` under **Assets** on the [R36MAX 1.5.12 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/r36max-v1.5.12). The release includes `SHA256SUMS` for verifying the ZIP. This port remains an experimental prerelease.
 2. Extract `quartermaster-r36max.zip`. Copy `Quartermaster.sh` and the `quartermaster-r36max` folder side by side into the ROCKNIX Ports directory, usually `/storage/roms/ports/`.
 3. Open **Ports → Quartermaster**. If it is missing, refresh the game lists in EmulationStation.
 
@@ -268,7 +297,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 
 **Logs and uploads**
 
-- **The closest and the furthest sighting.** Each device is logged once at its strongest and once at its weakest sighting, with exact positions. No pile of repeats.
+- **The closest and the furthest sighting.** By default, each log part keeps a device's strongest and weakest eligible sightings with their recorded positions, instead of every repeated observation.
 - **Logs WiGLE accepts.** WigleWifi-1.6 CSV, written only with a fresh GPS fix and a real clock, split into files every upload site takes.
 - **Uploads by themselves.** Wi-Fi and Bluetooth go to WiGLE, WDGWars and Wardrift. Aircraft and mesh nodes go to WDGWars and Wardrift. Every log shows what each site did with it.
 - **Keys from your phone.** Scan a QR code, enter the PIN, paste your keys. Or type them on the keyboard, and test each one from the device.
@@ -603,12 +632,16 @@ Many cheap Realtek adapters first show up as a small disc with a Windows driver 
 
 When an adapter is plugged in but does not scan, the Hardware screen says why:
 
+- **Wi-Fi soft-blocked** or **Wi-Fi off in NetworkManager.** Enable Wi-Fi in the OS settings when you want it on. NetworkManager can save this policy across reboots. See [Wi-Fi availability](docs/guide/wifi-adapters.md#wi-fi-availability) for read-only checks and the explicit terminal action.
+- **Wi-Fi hardware-blocked.** Check the radio switch or platform control.
+- **Wi-Fi interface is down** or **NetworkManager rejected Wi-Fi scan.** The scan request failed; check the OS network settings. A rejected request is not counted as a successful empty scan. An unassociated interface showing `state DOWN` can still scan when its flags include `UP`.
 - For the Realtek AU, CU and Wi-Fi 7 USB families above, **No USB driver listed** means the running kernel's module list has no matching driver family. **Driver lacks this USB ID** means a family driver is present but its supported IDs omit this model. **Driver index unavailable** means Quartermaster could not read the installed list. The screen refreshes after the system rebuilds that list.
 - For other chipsets, **No driver for it here. It needs Linux X** gives the mainline version that introduced the driver when Quartermaster knows it.
 - **This system has no driver for it.** The chip has no driver in this Linux.
 - **This model is too new for the driver here.** The chip is supported, but this model came out after Linux 6.18.
 - **Firmware missing.** Install the package it names, for example `sudo apt install firmware-misc-nonfree`. When it says the system needs newer firmware, the package is there but too old for this adapter.
-- **Needs more power.** Use a powered USB hub or a smaller adapter.
+- **USB initialization error.** Save the recording before testing an unplug/replug, and check the current boot's kernel logs. A USB or firmware timeout alone does not identify its cause.
+- **Needs more power.** An undervoltage or overcurrent alarm was reported. Use a powered USB hub or a smaller adapter.
 - **Wi-Fi adapter in setup mode.** The adapter still shows as a driver disc. Replug it.
 - **On USB but not starting.** Replug it or use a powered hub.
 
@@ -640,7 +673,7 @@ Power guard is on by default, under Settings > Scanning. During a wardrive it:
 - Only while it sees those signs, eases the extra adapters, one step at a time: first it undoes Radio tuning on them, then it spaces out their sweeps, then it pauses the adapter whose bands the others cover best. An adapter plugged in later gets the gentle steps first too. The adapter that keeps 6 GHz is never paused while another can be. The GPS, the built-in radio and the nodes are never touched.
 - After a few minutes of steady power, it tries a paused adapter once more. If trouble comes back, that adapter stays paused while it is plugged in. Unplug it, or move it to a powered hub, and it scans again.
 - Also treats two kinds of kernel log lines as power trouble, when the app may read the log. They are the USB port running out of channels, and USB errors on an adapter. The Hardware screen then shows "USB port at its limit". Some harmless lines, and lines from an adapter that was just unplugged, do not count.
-- When an adapter that worked earlier in the drive stays on USB but stops working, as after a power dip, the radio helper resets its USB port. It tries at most 3 times, and waits longer each time: 10, 30 and then 90 seconds. If the adapter still does not work after that, the Hardware screen says it needs power. The radio helper runs when Deep scan, Direct scans or Radio tuning is on. Only the radio helper can reset a port, and only for the Wi-Fi adapters that the install knows.
+- When an adapter that worked earlier in the drive stays on USB but stops working, as after a power dip, the radio helper resets its USB port. It tries at most 3 times, and waits longer each time: 10, 30 and then 90 seconds. If the adapter still does not work after that, the Hardware screen says it needs power. The radio helper serves coordinated and selected-band managed scans as well as Deep scan, Direct scans and Radio tuning. Only the radio helper can reset a port, and only for the Wi-Fi adapters that the install knows.
 - Tells you once on the Wardrive screen. The Hardware screen shows what it eased and why. When it could not ease anything, for example with only one USB adapter, it tells you to use a powered USB hub.
 
 During a wardrive the Hardware screen sums it up in one line, such as "Adapters: 4 active, est. 2.1 A, hub: unpowered" (or "hub: none" with no hub). In that line a listening adapter counts at about 60% of its typical draw, as it never transmits. The USB power estimate and Power guard count every adapter at its full draw.
@@ -687,13 +720,11 @@ If gpsd is installed, plug a node in by its own USB port, not a UART port. gpsd 
 
 ### A Stamp-C5 on the top port
 
-A Stamp-C5 can also be wired to the top port of the CardputerZero instead of USB, the way Evil-M5 wires its C5 slave: Stamp-C5 **G6** to the Cardputer's **TX** (G14), **G7** to its **RX** (G15), **5V** to **5V** and **GND** to **GND**. It needs node firmware 1.3.0 or newer. Flash it first over its USB-C port, then wire it.
+The supported native Stamp-C5 profile can use the CardputerZero top UART through verified wiring: Stamp **G6 RX** to Cardputer **G14 TX**, Stamp **G7 TX** to Cardputer **G15 RX**, plus the correct power and ground contacts. It uses 115200 baud. This profile does not establish that an unmodified Stamp can be inserted directly into the header; a direct-fit design needs its exact contacts and matching firmware verified.
 
-1. Set **Settings > Top port TX/RX** to **Stamp C5 node**. Quartermaster switches on the 5 V of the top port and talks to the Stamp-C5 at 115200 baud.
-2. It shows up as **New node found**, like a node on USB. Press **OK** to add it. Its screen says **on the top port**.
-3. To use it as the bridge to a cluster of wireless ESP32 nodes over ESP-NOW, open it in **Node > My nodes** and turn on **Hub for wireless nodes**, then add the wireless nodes as below.
+In the candidate, open **Settings > Top connector > C5 Serial**. Save the choice, then follow the powered-off hardware change described in the [Top connector guide](docs/guide/top-connector.md). Once identified, add it under **Node > My nodes**, then choose **Scanner** or **Hub** for compatible wireless nodes. The roles are separate.
 
-The top port shares its UART with the Cap and the Grove port, so while it is set to **Stamp C5 node** a GPS on the cap or the Grove port is not used. A USB GPS works as before. Its firmware is updated over its USB-C port, not over the top port. The top port is slower than USB, so a busy cluster can report sightings later. Buffers are finite: sustained traffic can drop observations, which the node counts in its status reports.
+An explicitly selected UART GPS blocks C5 Serial, because they cannot share the same contacts. A USB GPS remains separate, and the header USB route can stay enabled with correctly wired serial hardware. Firmware updates still use detached USB. Finite UART buffers can drop observations under sustained traffic; node status reports those drops.
 
 ### Wireless nodes
 
@@ -711,24 +742,35 @@ A wireless node that cannot reach the hub reaches it through other wireless node
 
 The hub also takes nodes of JustCallMeKoko's [ESP32 Dual Band Wardriver](https://github.com/justcallmekoko/ESP32DualBandWardriver), in node mode with encryption off, and Hamspiced's [Piglet](https://github.com/Hamspiced/piglet) mesh nodes. They show up while pairing is open, named **C5 Wardriver** or **Piglet**, and are added like any wireless node. Quartermaster gives each one a range of channels to scan. They keep their own lights and settings, they do not relay, and they count towards the 17 wireless nodes. The hub needs node firmware 1.2.0 or newer for them. Like every wireless node, they talk to the hub on 2.4 GHz channel 6.
 
+Quartermaster 1.5.12 additionally coordinates eligible USB Wi-Fi adapters with supported native
+wireless leaves when both the hub and leaves advertise `coord1`. It requires fresh correlated plan
+receipts, respects saved leaf bands and Bluetooth choices, and does not count a hub as a scanner.
+Older and third-party nodes keep their existing independent paths and may overlap shared USB work.
+This requires matching candidate firmware and is not enabled on an older board by installing the host
+package alone. See [Channel priority](docs/guide/channel-priority.md) and the
+[native wireless receipt contract](firmware/PROTOCOL.md#native-wireless-coordination-coord1) for limits.
+
 ### Flashing a node
 
-The CardputerZero-only experimental [Scout Cap profiles](docs/Scout-Cap.md) include separate USB and GPIO
-node images. **Node > Flash a node > Scout Cap GPIO (experimental)** installs the GPIO image over a USB data
-cable with the cap detached; the CardputerZero itself can perform the flash, without a PC. The existing
-**Scout Cap USB** image remains the detached USB profile. Select the correct Scout family explicitly for
-first installation. Generic C5/C3/C6/S3 Auto-detect cannot distinguish a blank Scout from another C5 board.
+For the seated CardputerZero Scout connection, choose **Node > Flash a node > Scout Cap
+Companion**. This installs Pingequa's official Scout Cap `v0.4.1` image. **First install**
+requires Scout detached on native USB, explicit erase and detach confirmations, and clears
+Scout's firmware settings. **Legacy Scout USB** and **Legacy Scout FLOW2** remain separate
+choices for their older workflows. They do not work with the Companion host profile.
+The generic web flasher must not be used for Scout.
 
-The [GPIO setup guide](docs/Scout-GPIO-Flow.md#first-installation-on-cardputerzero) explains the explicit,
-reversible host setup and manual reboot. After setup, **Node > My nodes > Scout Cap > Connect C5** uses the
-top connector for C5 data alongside the separate GPS, with Scout USB unplugged. Factory PINGEQUA firmware
-still has its own identification-only check. GPIO flashing is not supported.
+The [Companion guide](docs/Scout-Companion.md#choose-the-matching-firmware) covers firmware,
+separate host migration and **Connect C5**. After setup, the top connector carries C5 data
+alongside the separate GPS; keep Scout USB unplugged while seated. **Role > Scanner** offers
+2.4 GHz, 5 GHz or both, plus a separate Bluetooth choice. **Role > Hub** is a dedicated
+wireless relay and does not scan locally. Saved roles and settings are distinct from live
+readiness. The [Nodes guide](docs/guide/nodes.md) explains the controls.
 
-A five-minute GPIO check and a short wardrive with one USB adapter replug passed on the tested exp.3 setup.
-Persistent normal-boot installation, wireless hub traffic, Recon and wider loads remain unverified.
-The [FLOW guide](docs/Scout-GPIO-Flow.md) describes those limits and GPS placement; the
-[Nodes guide](docs/guide/nodes.md) covers roles and per-node bands. Hub is a dedicated relay role and does not
-also scan locally.
+The seated C5 link and Scanner/Hub controls have passed a short hardware check. Second-node
+wireless forwarding and the bundled first-install handheld flow still require physical
+acceptance. Software tests do not establish long-drive reliability or improved RF yield.
+Existing FLOW2 setups are not migrated automatically; the [legacy FLOW guide](docs/Scout-GPIO-Flow.md)
+retains their separate setup and recovery instructions.
 Credit to [PINGEQUA Lab](https://www.pingequa.com/products/cardputer-adv-scout-cap) for the Scout Cap hardware
 and its factory firmware adaptations. The Scout guide includes the original firmware authors and license.
 
@@ -788,10 +830,11 @@ It scans 6 GHz only, and goes back to 2.4 GHz channel 6 for a moment every secon
 
 With an RTL-SDR stick (RTL2832U) on USB, Quartermaster also logs the aircraft around you, on both versions, for WDGWars and Wardrift. WiGLE does not take aircraft, so they are never sent there.
 
-Quartermaster offers **Settings > Aircraft source > HackRF (experimental)** for compatible HackRF
+Quartermaster offers **Settings > Aircraft source > HackRF** for compatible HackRF
 and PortaPack HRF-mode receivers. It requires optional `hackrf_transfer` and FlightAware `dump1090-fa` tools and
 adds CPU/USB load. Existing RTL/system reception remains the default. See the
-[HackRF setup and limits](docs/guide/aircraft-and-lora.md#hackrf-and-portapack-hrf-mode-experimental).
+[HackRF setup and limits](docs/guide/aircraft-and-lora.md#hackrf-and-portapack-hrf-mode), including
+the [optional HackRF One and Pro host tools](docs/guide/hackrf-host-tools.md).
 
 1. Nothing to install: the radio tools, rtl-sdr, come with Quartermaster. They add no service, so nothing runs until a wardrive listens, you open the aircraft viewer, you listen in **Radio > Listen** or you check the stick in **Radio > Stick**.
 2. Restart the Cardputer once after the first install. This keeps the TV driver off the stick and gives you access to it. A ready Pi image needs no restart for this.
@@ -954,7 +997,7 @@ The line at the bottom of each DIY screen shows its controls too. [Where the Car
 
 ## Settings
 
-A DIY Pi has the same settings, except **LoRa mesh**, **Cap and Grove power**, **Top port TX/RX** and **Top port USB**, which are for the Cap LoRa-1262 and the Grove port of the CardputerZero. On a Pi, **GPS source** has no **Cap / Grove** choice, **Alert me about** has no **LoRaWAN networks**, and **Check for updates** asks GitHub for a newer Pi release. [Settings on a Pi](docs/guide/settings.md#on-a-diy-raspberry-pi) shows how the settings screen of a Pi works.
+A DIY Pi has the same settings, except **LoRa mesh**, **Cap and Grove power**, **Top connector**, which are for the Cap LoRa-1262 and the Grove port of the CardputerZero. On a Pi, **GPS source** has no **Cap / Grove** choice, **Alert me about** has no **LoRaWAN networks**, and **Check for updates** asks GitHub for a newer Pi release. [Settings on a Pi](docs/guide/settings.md#on-a-diy-raspberry-pi) shows how the settings screen of a Pi works.
 
 Quartermaster provides **USB monitor mode > Off/On/Debug all USB**, with Off as the default, saved drive measurements and
 **Settings > Diagnostics**. See
@@ -965,9 +1008,10 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | Section | Setting | Choices | Default |
 | --- | --- | --- | --- |
 | Scanning | Wi-Fi adapters | All, USB only, Built-in only | All |
-| | Radio assignments | Enable/disable Wi-Fi radios or select a Bluetooth controller | Auto for every radio |
+| | Radio assignments | Choose Wi-Fi bands per adapter or select a Bluetooth controller | Auto for every radio |
 | | Wi-Fi bands kept | All, 2.4 GHz, 5 GHz, 6 GHz, 5 + 6 GHz | All |
 | | Pause between sweeps | None, 1 s, 3 s, 10 s | None |
+| | Channel priority | Auto, Popular + full sweeps, Full + popular (2 USB) | Auto |
 | | Power guard | On, Off | On |
 | | USB hub power | Auto, Hub has power | Auto |
 | | Weakest signal kept | Everything, -90, -85, -80, -70 dBm | Everything |
@@ -977,8 +1021,9 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Random BLE addresses | Log, Skip | Log |
 | | Bluetooth check | 0.5 s, 1 s, 2 s, 5 s | 1 s |
 | | Aircraft (ADS-B) | Auto, On, Off | Auto |
-| | Aircraft source | Default (RTL / system), HackRF (experimental) | Default (RTL / system) |
+| | Aircraft source | Default (RTL / system), HackRF, ADSBee USB | Default (RTL / system) |
 | | HackRF receiver | Only connected HackRF, or a selected USB serial | Only connected HackRF |
+| | ADSBee receiver | Only connected ADSBee, or a selected USB serial | Only connected ADSBee |
 | | LoRa mesh | Auto, On, Off. CardputerZero only | Auto |
 | | Country | 44 countries, or Anywhere else | United States |
 | | USB load warning | 1,000 mA or 1,500 mA for the estimated total. CardputerZero only | 1,000 mA |
@@ -988,7 +1033,8 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Monitor adapter | Auto, or one USB adapter | Auto |
 | | Direct scans | Off, On | Off |
 | | Radio tuning | Off, During a wardrive | Off |
-| Logging | Rows per device | Closest + furthest, Full track | Closest + furthest |
+| Logging | Record without GPS | Off, Summary only, Summary + local rows | Off |
+| | Rows per device | Closest + furthest, Full track | Closest + furthest |
 | | Log when signal changes (Full track) | 2, 4, 6, 10 dB | 4 dB |
 | | Log again after moving (Full track) | 10, 25, 50, 100 m | 25 m |
 | | Shortest time between rows (Full track) | 5, 10, 30, 60 s | 30 s |
@@ -1000,8 +1046,9 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Adapter module | None, C5 Node. Quartermaster Node protocol at 921600 baud; separate from Stamp C5 and Marauder. CardputerZero adapter profiles only | None |
 | | GPS accuracy needed | Any fix, Fair, Good, Best | Any fix |
 | | Cap and Grove power | When needed, Leave off. CardputerZero only | When needed |
-| | Top port TX/RX | GPS, Stamp C5 node. CardputerZero only | GPS |
-| | Top port USB | Off, On: D+ and D- of the top port are a USB port ([USB board on the top port](docs/guide/power.md#a-usb-port-on-the-top-port)). CardputerZero only | Off |
+| | Top connector | USB board, GPIO accessories, Scout GPIO and separate C5 Serial choice. CardputerZero only; [setup and status](docs/guide/top-connector.md) | Existing setup |
+| | Scout Cap | Scout GPIO connection check, status, Wi-Fi bands and Bluetooth controls; firmware and host preparation must match | Open |
+| | Scout scan bands | 5 GHz, 2.4 GHz, Both; keeps Scout within its supported bands | 5 GHz |
 | Uploads | Home Wi-Fi | Join a network with the built-in Wi-Fi so logs can upload | |
 | | System clock | Check GPS and network time, or request synchronization. CardputerZero only | |
 | | Send logs | Automatic, Only when asked | Automatic |
@@ -1032,7 +1079,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Expansion board | None or HG HAT (Zero 2 W); applies next launch. [Setup](docs/hg-hat.md) | None |
 | | HG board status | Battery, USB mode and RTC status; no USB switching or MCU power-cut timer | |
 | Keys and About | Diagnostics | Local performance measurements and a support export without keys, network names or locations | |
-| | Check for updates | Asks the AppStore and GitHub. A DIY Pi asks GitHub only | |
+| | Check for updates | Checks release information; offers a verified stable platform package for installation after confirmation. A DIY Pi asks GitHub only | |
 | | Keys | Your WiGLE, WDGWars and Wardrift keys, and the setup page for a phone or PC. See [Upload keys](#upload-keys) | |
 | | About | The version, who made Quartermaster, its license, the thanks and the tips | |
 
@@ -1065,14 +1112,14 @@ A theme changes colors only. Every screen keeps its layout and takes the same ti
 
 ## Logs
 
-Everything is kept in the `quartermaster` folder in your home directory. On a DIY Pi made from a ready image, Quartermaster runs as its own user, `_quartermaster`, so the folder is `/var/lib/quartermaster/quartermaster`. Your login reaches it as `~/quartermaster`. A DIY Pi makes no mesh files.
+Everything is kept in the `quartermaster` folder in your home directory. On a DIY Pi made from a ready image, Quartermaster runs as its own user, `_quartermaster`, so the folder is `/var/lib/quartermaster/quartermaster`. Your login reaches it as `~/quartermaster`. Mesh files require a configured supported receiver; see the [DIY files guide](docs/guide/files.md#on-a-diy-raspberry-pi).
 
-On a very long drive, Quartermaster keeps at most 25,000 devices in memory, or 35,000 with **Full track**. Then a device that has not been heard for 2 minutes is let go. It stays in the log and the summary. If it is heard again later, it counts as a new device, so the counters and the summary can list it twice.
+On a long drive, memory pressure is checked against the combined detailed Wi-Fi and Bluetooth working set: 25,000 retained records by default, or 35,000 with **Full track**. With healthy storage, pending observations and summaries are saved before the oldest records retire toward 20,000 or 28,000 respectively, even if recently heard. These are working-set thresholds, not absolute memory ceilings. An identity heard after retirement creates another visit, so the live counters and summary can include it again. If storage cannot safely retire accepted records, recording admissions pause with visible omitted-observation counts while scanning, GPS and alerts continue. The [files guide](docs/guide/files.md#the-quartermaster-folder) explains these limits.
 
 | File | What it is |
 | --- | --- |
 | `logs/quartermaster_<date>-<time>.wigle.csv` | The wardrive in WigleWifi-1.6 format, ready for WiGLE, WDGWars and Wardrift. |
-| `logs/quartermaster_<date>-<time>.summary.csv` | One line per device (see [Logs](#logs) for very long drives): name, security, channel, first and last seen, and the strongest and weakest sighting with position and time. |
+| `logs/quartermaster_<date>-<time>.summary.csv` | One line per recorded visit: name, security, channel, first and last seen, and the strongest and weakest sighting with position and time. An identity can have another visit after its live record is retired. |
 | `logs/quartermaster_<date>-<time>.aircraft.json.gz` | The aircraft of the wardrive, each at its closest position, for WDGWars and Wardrift. |
 | `logs/quartermaster_<date>-<time>.aircraft.csv` | One line per aircraft: callsign, squawk, first and last seen, signal, and the closest and furthest position with height, speed and time. |
 | `logs/quartermaster_<date>-<time>.mesh.json.gz` | The Meshtastic and MeshCore nodes of the wardrive, each with its closest and furthest sighting, for WDGWars and Wardrift. |
@@ -1086,7 +1133,7 @@ On a very long drive, Quartermaster keeps at most 25,000 devices in memory, or 3
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.5.9,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.5.17,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
@@ -1181,7 +1228,7 @@ and power; see [USB monitor debug](docs/guide/deep-scan.md#usb-monitor-debug) fo
 - **Which adapter listens.** Never the built-in radio, never an adapter that is connected to a network, and never the only adapter that can scan 6 GHz. Every band of the listening adapter must still be covered: 6 GHz by another adapter that scans normally, 2.4 and 5 GHz by another adapter or by nodes. With an ALFA AWUS036AXM and a second USB adapter, the second one listens and the ALFA keeps 2.4, 5 and 6 GHz. With only the ALFA, this reserve-coverage choice keeps ordinary scanning. **All adapters listen > All USB**, with **Monitor adapter > Auto**, can instead use that single adapter for full enabled-channel monitoring across all three bands. **Monitor adapter** can pick one adapter instead of Auto. The Hardware screen shows which adapter listens and why the others do not.
 - **All adapters listen.** On **Auto**, this works when two or more USB adapters can listen and **Monitor adapter** is on **Auto** too. Then as few adapters as possible keep scanning normally, while together they still cover every band that any adapter has. 6 GHz always stays on a 6 GHz adapter that scans normally. Every other USB adapter listens. Each listening adapter gets its own share of the channels. One keeps channels 11, 6 and 1 for Flock cameras. The other channels go to the adapter with the least to do, the busiest channels first, so the busy 5 GHz channels are spread out. A 6 GHz adapter also listens on the main 6 GHz channels while another 6 GHz adapter still scans normally. How many adapters may listen depends on how much CPU it costs to read their frames. This is measured during the drive, so the rest of the wardrive never waits. At the start of a drive 3 may listen, and later up to 6. The others keep scanning normally. When a listening adapter drops out, the others take over its channels at once. It listens again 1.5 seconds after it is back. **Off** keeps one listening adapter.
 - **Direct scans.** Adapters on USB start their own sweeps through the radio helper instead of NetworkManager, for fresher results.
-- **Radio tuning.** During a wardrive, power saving goes off on USB adapters and their transmit power goes up to the limit your country allows, as the kernel reports it. Both are put back at the end. The country setting is never changed. The install keeps the 7 adapters that can listen, u-blox GPS receivers and nodes on the ESP32's own USB port from going to sleep while they are plugged in.
+- **Radio tuning.** During a wardrive, power saving goes off on eligible USB adapters and their transmit power can be set to the limit your country allows, as the kernel reports it. Cleanup restores the recorded power-save state and returns transmit-power policy to automatic. Shared scans apply tuning through their existing owner. The country setting is never changed. The install keeps the 7 adapters that can listen, u-blox GPS receivers and nodes on the ESP32's own USB port from going to sleep while they are plugged in.
 - **Bluetooth** works exactly as before.
 
 Deep scan needs the radio helper, a small service that the install adds. It starts only when Quartermaster asks for it. It runs as its own user, with only the two network rights it needs. It takes only a fixed list of commands, and only from the users that the install lets in. It cannot change the country. The only frames it sends are the messages of [Biscuit node](docs/guide/biscuit.md) and [JCMK node](docs/guide/jcmk.md) mode to the Biscuit or the Dual Band Wardriver, on 2.4 GHz channel 6, while one of those modes runs. It never touches the built-in radio. It puts every adapter back when the wardrive stops, when the app closes or crashes, and when the helper itself is stopped. It can also reach the known Wi-Fi adapters on USB, but only to reset one that stopped working. After the first install, restart the Cardputer once, so that Quartermaster may use the helper. A ready Pi image needs no restart for this.
@@ -1199,7 +1246,7 @@ When a busy street costs too much CPU with several adapters listening, they go b
 ## Build it yourself
 
 ```sh
-sudo apt install git python3-pil python3-numpy python3-serial python3-pytest python3-dbus-next
+sudo apt install git python3-pil python3-numpy python3-serial python3-pytest
 git clone https://github.com/valleytechsolutions/Quartermaster
 cd Quartermaster
 python3 -m pytest tests

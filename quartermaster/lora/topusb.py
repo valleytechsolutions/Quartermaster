@@ -1,7 +1,9 @@
 """The D+ and D- pins of the CardputerZero's top port as a USB port, for a USB board fitted there.
 
-A Cap LoRa-1262 uses the same two pins as GPIO lines, so the cap comes first: the pins are only made a USB port once
-it is known that no cap is fitted, and they are GPIO again as soon as one is found.
+A Cap LoRa-1262 uses the same two pins as GPIO lines. An existing cap owner keeps
+them, and USB activation waits for any running cap probe to release its resources.
+Selected or active header USB must not be borrowed by automatic LoRa detection;
+the Cap and its driver enforce that ownership before probing.
 """
 
 import threading
@@ -34,6 +36,11 @@ class TopUsb:
         if self.reserved or not getattr(self.cap, "cardputer", True):
             return
         with self._lock:
+            # Switching LoRa Off can change its state before its current probe
+            # releases GPIO/SPI. Never enable USB over that still-live owner.
+            probe = getattr(self.cap, "_thread", None)
+            if self.want and probe is not None and probe.is_alive():
+                return
             state = self.cap.state
             if not self.want:
                 target = False

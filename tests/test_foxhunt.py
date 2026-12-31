@@ -1,6 +1,7 @@
 """Fox hunt: the heat levels, the smoothing, the radios it listens with, its sound and its screen."""
 
 import struct
+import threading
 
 import pytest
 
@@ -1011,3 +1012,23 @@ def test_a_wifi_hunt_asks_the_helper_without_deep_scan_and_scans_through_it():
     assert all(a["helper"] is client for a in hunt.fleet.adapters if a.get("external"))
     hunt.stop()
     assert client.closed
+
+
+def test_a_helper_connection_that_opens_after_the_hunt_stopped_is_closed(monkeypatch):
+    client, asked, opened = FakeClient(), threading.Event(), threading.Event()
+
+    def connect():
+        asked.set()
+        assert opened.wait(5)
+        return client, "ready", ""
+    hunt = hunt_with(client)
+    hunt._connect = connect
+    hunt.start()
+    assert asked.wait(5)
+    setup = hunt._threads[0]
+    monkeypatch.setattr(setup, "join", lambda timeout=None: None)   # its five seconds ran out
+    hunt.stop()
+    assert hunt.state == "idle" and not client.closed
+    opened.set()
+    threading.Thread.join(setup, 5)
+    assert client.closed and hunt.client is None and client.requests == []

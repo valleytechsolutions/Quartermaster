@@ -1,0 +1,30 @@
+{
+  "board": "scout-c5",
+  "chips": {
+    "esp32c5": {
+      "app": {
+        "offset": 65536,
+        "sha256": "2c54a48f4138ff9b6b5d81b6a413674b059b75cfe521e8c635b74d1384e5bf90",
+        "size": 1506880,
+        "slice": "merged"
+      },
+      "bootloader_offset": 8192,
+      "flash_size": "4MB",
+      "merged": {
+        "file": "scout-cap-v0.4.1.merged.bin",
+        "offset": 0,
+        "sha256": "8bd25a5e132ba8b775e30975cc941250419833a9da0414cef9774f98d51882af",
+        "size": 4194304
+      },
+      "partition_table_offset": 32768
+    }
+  },
+  "gpio_transport": "scout-gpio-sync2w-v1",
+  "install_modes": ["first"],
+  "profile": "scout-companion",
+  "project": "PINGEQUA-scout-cap",
+  "source_commit": "b529da7fcae00802cc6e989720292a28fb4833b4",
+  "sync2w_version": 4,
+  "transport": "native-usb",
+  "version": "0.4.1"
+}

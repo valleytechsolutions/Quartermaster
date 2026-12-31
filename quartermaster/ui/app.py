@@ -11,9 +11,11 @@ import time
 from PIL import Image
 
 from quartermaster.system.language import message as ui_message
-from quartermaster.aircraft import adsb, hackrf, skyview
+from quartermaster.aircraft import adsb, adsbee, hackrf, skyview
 from quartermaster.alerts import drive_watch, tones
 from quartermaster.lora import mesh, radios, session as lora_session, sx1262, topusb
+from quartermaster.logbook.wifi_names import NameHistory
+from quartermaster.logbook import unlocated
 from quartermaster.modes import engine
 from quartermaster.modes.engine import DEFAULT_ROOT, Wardrive
 from quartermaster.modes.foxhunt import FoxHunt
@@ -65,6 +67,8 @@ def serial_ports(sys_tty=hardware.SYS_TTY, dev=Path("/dev"), by_id=hardware.BY_I
     links = hardware.by_id_links(by_id)
     found = []
     for name in hardware.usb_serial_names(sys_tty):
+        if hardware.is_adsbee_serial(name, sys_tty):
+            continue
         usb_id = hardware.usb_id_of(name, sys_tty)
         if usb_id != hardware.NODE_NATIVE and usb_id not in hardware.NODE_BRIDGES:
             continue
@@ -86,6 +90,7 @@ class HardwareWatch:
         self.serial_ports = []
         self.sdr, self.decoder, self.sky_use = [], "", ""
         self.hackrfs, self.hackrf_tools = [], None
+        self.adsbees = []
         self.power = None
         self.hub_power = lambda: False
         self.battery, self._battery_read = None, 0.0
@@ -115,6 +120,7 @@ class HardwareWatch:
             self.sky_use = adsb.in_use() if self.sdr else ""
             self.hackrfs = hackrf.devices()
             self.hackrf_tools = adsb.find_hackrf_tools() if self.hackrfs else None
+            self.adsbees = hardware.adsbee_receivers()
             found = hardware.stalled_usb_adapters()
             self.power = powerguard.usb_load(hubs_powered=self.hub_power())
         except OSError:
@@ -245,7 +251,7 @@ class FlashJob:
         identity, firmware, verified = None, None, False
         try:
             if not self.cardputer and (self.target.get("profile") in flasher.SCOUT_PROFILES or
-                                       self.manifest in (flasher.SCOUT_MANIFEST, flasher.SCOUT_GPIO_MANIFEST)):
+                                       self.manifest in tuple(flasher.manifest_for(profile) for profile in flasher.SCOUT_PROFILES)):
                 raise flasher.FlashError(SCOUT_PLATFORM)
             if not self.cardputer:
                 # A copied manifest must not bypass the host boundary by changing its path.
@@ -279,7 +285,7 @@ class FlashJob:
                     if self.mode == "update" or not self.target.get("firmware_selected") or \
                             profile not in flasher.SCOUT_PROFILES:
                         profile = screens.node_profile(node)
-                    if self.manifest in (flasher.MANIFEST, flasher.SCOUT_MANIFEST, flasher.SCOUT_GPIO_MANIFEST):
+                    if self.manifest in (flasher.MANIFEST, *(flasher.manifest_for(p) for p in flasher.SCOUT_PROFILES)):
                         self.manifest = flasher.manifest_for(profile)
                     self.target = dict(self.target, node=node_id, profile=profile, expected_chip="esp32c5",
                                        configured=node["configured"],
@@ -288,6 +294,8 @@ class FlashJob:
                 manifest, _ = flasher.load(self.manifest, "esp32c5")
                 if manifest.get("profile") != self.target["profile"]:
                     raise flasher.FlashError(flasher.SCOUT_PROFILE)
+                if self.target["profile"] == "scout-companion" and self.mode != "first":
+                    raise flasher.FlashError(flasher.COMPANION_FIRST)
                 if not self.target.get("scout_detached"):
                     raise flasher.FlashError(flasher.SCOUT_DETACH)
             if node_id is not None:
@@ -342,7 +350,8 @@ class App:
                  uploader=None, hw=None, accounts_path=None, config_path=None, tester=uploads.test,
                  setup=SetupServer, nodes=None, flasher_class=flasher.Flasher, updates=updates_check.check, cap=None,
                  viewer=None, intro=None, stats=None, fox=None, stick=None, launcher_link=None, top_board=None,
-                 diy_hat=None, scout_profile=None):
+                 diy_hat=None, scout_profile=None, wifi_names=None, pi_aio=None, top_connector_fault=False,
+                 cap_startup_reason=''):
         self.display, self.keyboard, self.gps, self.cfg = display, keyboard, gps, cfg
         self._restored = cfg.pop("config_restored", None)
         set_theme(cfg.get("theme"))
@@ -356,21 +365,61 @@ class App:
         self.square = None
         profile = getattr(display, "profile", "cardputer")
         self.cardputer = getattr(display, "profile", None) == "cardputer"
+        self._top_connector_effective = "auto"
+        self._top_connector_boot = ""
+        self._cap_startup_reason = cap_startup_reason if self.cardputer and isinstance(cap_startup_reason, str) else ''
+        self._cap_remembered_profile = None
+        self._top_connector_fault = self.cardputer and (top_connector_fault is True or bool(self._cap_startup_reason))
         self._scout_profile = scout_profile if self.cardputer else None
+        self.companion_top_reserved = False
+        if self.cardputer:
+            from quartermaster.nodes import scout_route
+            from quartermaster.system import cap_preference_state, cap_runtime_state
+            from quartermaster.system import cap_startup
+            preference = cap_preference_state.status()
+            if preference is not None:
+                self._cap_remembered_profile = preference.get('remembered_profile')
+            self._cap_startup_reason = self._cap_startup_reason or cap_startup.configuration_reason(cfg) or cap_startup.header_reason()
+            self._top_connector_fault = self._top_connector_fault or bool(self._cap_startup_reason)
+            runtime = cap_runtime_state.status()
+            if self._cap_startup_reason or runtime is not None and (runtime.get("blocked") or runtime.get("runtime_pending") or
+                                        runtime.get("runtime_profile") != "scout"):
+                self._scout_profile = None
+            self._top_connector_boot = scout_route.boot_id()
+            self._top_connector_effective = scout_route.effective(cfg, boot=self._top_connector_boot)
+            if self._top_connector_effective in ("usb", "gpio"):
+                self._scout_profile = None
+            self.companion_top_reserved = bool(self._cap_startup_reason) or scout_route.reserved(
+                self._scout_profile, cfg, cardputer=True, boot=self._top_connector_boot)
         self.waveshare = profile in ("st7735-128", "st7789-240")
         self.diy_hat = diy_hat if self.waveshare else None
+        self.pi_aio = pi_aio if self.waveshare else None
         if profile in ("st7735-128", "st7789-240", "r36max"):
             from quartermaster.ui.square import SquareUI
             self.square = SquareUI(display.width, handheld=profile == "r36max")
         self.root = root
+        self.wifi_names = wifi_names if wifi_names is not None else NameHistory(root)
         self.logs_dir = root / "logs"
         self.accounts_path = accounts_path
         self.config_path = config_path
         from quartermaster.system.topboard import TopBoard
-        self.top_board = top_board if top_board is not None else TopBoard(
-            cfg.get("top_board", "standard"), module=cfg.get("top_module", "none"), cardputer=profile == "cardputer")
+        self.top_board = top_board if top_board is not None and not self.companion_top_reserved else TopBoard(
+            cfg.get("top_board", "standard"), module=cfg.get("top_module", "none"),
+            cardputer=self.cardputer and not self.companion_top_reserved)
         self.nodes = nodes if nodes is not None else NodeManager(
             cfg, rails=getattr(gps, "rails", None), top_reserved=self.top_board.active, allow_scout=self.cardputer)
+        self._top_serial_enabled = False
+        if self.cardputer and not self.top_board.active:
+            self._top_serial_enabled = scout_route.serial_enabled(
+                cfg, reserved=self.companion_top_reserved or self._top_connector_fault, boot=self._top_connector_boot)
+            if self._top_serial_enabled:
+                self.gps.allow_uart = False
+            if self.companion_top_reserved or self._top_connector_fault:
+                self.nodes.reserve_top_port()
+                if self._cap_startup_reason:
+                    self.gps.allow_uart = False
+            else:
+                self.nodes.set_top_port(self._top_serial_enabled)
         if hasattr(self.nodes, "scout_platform"):
             self.nodes.scout_platform(self.cardputer)
         if self.top_board.active:
@@ -394,14 +443,17 @@ class App:
         self.scout = FactoryScanner(cardputer=self.cardputer, band=cfg.get("scout_scan_band", "5"))
         self.wardrive_factory = wardrive or (
             lambda c, g, **extra: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap, player=self.player,
-                                          scout=self.scout, display_profile=profile, **extra))
+                                          scout=self.scout, display_profile=profile, wifi_names=self.wifi_names, **extra))
         self.recon = recon or Recon(cfg, gps, root=root, nodes=self.nodes, sound=AlertSound(self.player),
-                                    scout=self.scout, display_profile=profile)
+                                    scout=self.scout, display_profile=profile, wifi_names=self.wifi_names)
         self.fox_factory = fox or (lambda c, device: FoxHunt(c, device, self.gps))
         self.fox = None
         self.viewer_factory = viewer or (lambda: skyview.Viewer(
             root, gps, drive=lambda: self.drive if self.wardriving else None, diy=bool(self.square),
-            source=self.cfg.get("adsb_source", "auto"), serial=self.cfg.get("adsb_hackrf_serial", "")))
+            source=self.cfg.get("adsb_source", "auto"), serial=self.cfg.get("adsb_hackrf_serial", ""),
+            adsbee_serial=self.cfg.get("adsb_adsbee_serial", ""),
+            node_feed_factory=(lambda: self.nodes.aircraft_feed(self.sky))
+            if callable(getattr(self.nodes, "aircraft_feed", None)) else None))
         self.sky = None
         self.stick_factory = stick or stick_runner.Broker
         self.sticks = None              # what runs a tool on the RTL-SDR stick, made when the first one is asked for
@@ -417,8 +469,12 @@ class App:
         self.flash_job = None
         self.updates = updates
         self.update, self._update_ask, self._update_at = None, None, 0.0
+        self.update_version, self.update_offer, self.update_problem = None, None, ''
+        self._update_target, self._update_notice = None, None
+        self._update_restart = (profile, None)
         self.update_watch = selfupdate.Watch()
         self.restart_for, self._restart_told = None, False
+        self._cap_profile_target, self._cap_profile_watch = None, None
         self._announced, self._nodes_at = set(), None
         self._cap_state = None
         self._plugs, self._plugs_at = None, None
@@ -465,7 +521,33 @@ class App:
         self._banner_held = None
         self._deaf = False
         self._finisher = None
+        self._scout_auto_worker = None
+        self._scout_auto_cancel = None
+        self._scout_auto_connected = False
+        self._scout_auto_failed_at = None
         self.launcher = launcher_link if launcher_link is not None else launcher.Awake()
+        if self.cardputer:
+            from quartermaster.system import cap_profile_client
+            result = cap_profile_client.notice()
+            if result is not None and result.get('requested_action') == 'restore' and result.get('ready') \
+                    and not result.get('blocked') and not self._cap_startup_reason:
+                result = None  # A verified restore has no pending fitted-cap choice.
+            if result is None and self._cap_startup_reason and not cap_startup.expected_pause(self._cap_startup_reason):
+                result = cap_profile_client.failure(self._cap_startup_reason, 'startup_blocked')
+                from quartermaster.system import cap_preference_state
+                preference = cap_preference_state.status()
+                if preference is not None and preference.get('remembered_profile') in cap_profile_client.TARGETS:
+                    result['intended_profile'] = preference['remembered_profile']
+            if result is not None:
+                from quartermaster.ui.cap_switch import CapSwitch
+                self._cap_profile_watch = cap_profile_client.Watch()
+                self._cap_profile_watch.value = result
+                self.stack.append(CapSwitch(result.get('requested_profile') or result.get('intended_profile') or
+                                            result.get('prepared_profile'), result=result))
+        from quartermaster.system import update_client
+        self._update_notice = update_client.notice()
+        if self._update_notice is not None:
+            self.stack.append(screens.Updates())
 
     @property
     def screen(self):
@@ -486,6 +568,10 @@ class App:
     def active_log(self):
         return self.drive.active_log() if self.drive is not None else None
 
+    def is_active_log(self, path):
+        owns = getattr(self.drive, "owns_log", None)
+        return bool(owns(path)) if owns is not None else path == self.active_log()
+
     def home_wifi(self):
         """Home Wi-Fi, made the first time it is asked for: nothing about it runs before."""
         if self._home_wifi is None:
@@ -500,10 +586,18 @@ class App:
             self._accounts, self._accounts_stamp = accounts.load(self.accounts_path), stamp
         return self._accounts
 
-    def upload_status(self):
+    def upload_status(self, *, fresh=False):
         now = time.monotonic()
-        if self._upload_at is None or now - self._upload_at > 1.5:
-            self._upload, self._upload_at = self.uploader.status(), now
+        if fresh or self._upload_at is None or now - self._upload_at > 1.5:
+            # Once displayed, keep the last complete counts while a background
+            # receipt write owns the ledger. Slow fsync must not stop frames or
+            # keyboard handling during a drive. Initial reads remain complete.
+            refresh = getattr(self.uploader, "poll_status", self.uploader.status) \
+                if self._upload is not None and not fresh else self.uploader.status
+            current = refresh()
+            if current is not None:
+                self._upload = current
+            self._upload_at = now
         return self._upload
 
     def log_files(self, refresh=False):
@@ -511,7 +605,7 @@ class App:
         if refresh or self._files_at is None or now - self._files_at > 3:
             active, files = self.active_log(), []
             try:
-                paths = uploads.log_paths(self.logs_dir)[::-1]
+                paths = sorted(uploads.log_paths(self.logs_dir) + unlocated.local_logs(self.logs_dir), reverse=True)
             except OSError:
                 paths = []
             for path in paths:
@@ -519,9 +613,9 @@ class App:
                     size = path.stat().st_size
                 except OSError:
                     continue
-                files.append({"path": path, "name": path.name, "size": size, "active": path == active,
+                files.append({"path": path, "name": path.name, "size": size, "active": path == active or self.is_active_log(path),
                               "epoch": screens.log_epoch(path.name), "aircraft": adsb.is_aircraft(path),
-                              "mesh": mesh.is_mesh(path)})
+                              "mesh": mesh.is_mesh(path), "local": unlocated.is_local(path)})
             self._files, self._files_at = files, now
         return self._files
 
@@ -547,16 +641,53 @@ class App:
     def open(self, name):
         if name == "Wardrive":
             return self.start_wardrive()
+        factory_bands = False
+        if name == "Settings" and self.cardputer is True:
+            from quartermaster.ui.scout_gpio import factory_bands_available
+            factory_bands = factory_bands_available(self)
         factory = {"Recon": recon_screens.Recon, "Logs": screens.Logs, "Radio": RadioMenu,
                    "Hardware": screens.Hardware,
                    "Settings": lambda: screens.Settings(diy=bool(self.square), updates=self.updates is not None,
-                                                        waveshare=self.waveshare, cardputer=self.cardputer),
+                                                        waveshare=self.waveshare, cardputer=self.cardputer,
+                                                        pi_aio=self.pi_aio is not None,
+                                                        scout_factory=factory_bands),
                    "Keys": screens.Keys, "Node": NodeMenu, "Stats": StatsPages}
         self.home()
         self.push(factory[name]())
 
     def quit(self):
         self.running = False
+
+    def cap_profile_status(self, refresh=False):
+        from quartermaster.system import cap_profile_client as client
+        if not self.cardputer or not client.context_ready(self.config_path):
+            return client.failure(ui_message('Cap switching needs the installed Cardputer app and its standard settings.'))
+        if self._cap_profile_watch is None:
+            self._cap_profile_watch = client.Watch()
+        return self._cap_profile_watch.read(refresh=refresh)
+
+    def cap_profile_request(self, target):
+        """Confirmed intent only; main hands off after every app resource closes."""
+        from quartermaster.system import cap_profile_client as client
+        from quartermaster.ui.top_connector import busy_reason
+        reason = busy_reason(self)
+        if reason:
+            self.toast(reason, AMBER, 6)
+            return False
+        if target not in client.TARGETS or not client.context_ready(self.config_path):
+            self.toast(client.UNAVAILABLE, AMBER, 6)
+            return False
+        if self.restart_for is not None or self._update_target is not None:
+            self.toast(ui_message('Finish the app update before preparing a cap profile.'), AMBER, 6)
+            return False
+        status = self.cap_profile_status(refresh=True)
+        if status.get('runtime_supported') is not True or status.get('can_remember', status.get('can_activate')) is not True \
+                or status.get('blocked') and status.get('can_remember') is not True:
+            self.toast(status.get('preference_reason') or status.get('runtime_reason') or status.get('reason') or client.UNAVAILABLE, AMBER, 6)
+            return False
+        self._cap_profile_target = target
+        self.running = False
+        return True
 
     def ask_quit(self):
         if self.flashing():
@@ -586,6 +717,8 @@ class App:
         if self.wardriving and self.drive.waiting:
             return ui_message("%s No GPS fix yet, so nothing is logged.") % stops
         if self.wardriving and self.drive.log_path is None and not any(self.companions_heard()):
+            if getattr(self.drive, "_local_log", None) is not None:
+                return "%s %s." % (stops, ui_message("Local records without GPS are never uploaded"))
             return ui_message("%s Nothing has been logged yet.") % stops
         return saved
 
@@ -624,16 +757,16 @@ class App:
             return  # ask once the screen is free; sharing stays paused
         self._wardrive_go_prompted = pending
         self.confirm(
-            "Share with Wardrive Go?",
-            "A BLE client connected. Share live Wi-Fi name, address, channel, signal and security? "
-            "No GPS, Bluetooth, Deep Scan, node or 6 GHz sightings. Stops on disconnect.",
-            "Share",
+            ui_message("Share with Wardrive Go?"),
+            ui_message("A BLE client connected. Share live Wi-Fi name, address, channel, signal and security? "
+                       "No GPS, Bluetooth, Deep Scan, node or 6 GHz sightings. Stops on disconnect."),
+            ui_message("Share"),
             lambda: self._wardrive_go_answer(pending, True),
             on_cancel=lambda: self._wardrive_go_answer(pending, False))
 
     def _wardrive_go_answer(self, connection, approved):
         if self.wardrive_go.approve(connection, approved):
-            self.toast("Sharing Wi-Fi with Wardrive Go" if approved else "Wardrive Go sharing denied",
+            self.toast(ui_message("Sharing Wi-Fi with Wardrive Go") if approved else ui_message("Wardrive Go sharing denied"),
                        GOLD if approved else AMBER, 4)
         self.dirty = True
 
@@ -651,6 +784,18 @@ class App:
         c.text_center(W // 2, 78, text, font("bold", 11), GOLD)
         self.display.show(c.image)
         self._deaf = True
+
+    def cap_handoff_frame(self, target):
+        """A passive transition frame retained while the closed app hands off."""
+        from quartermaster.ui.cap_switch import NAMES
+        if target not in NAMES:
+            raise ValueError('Unknown cap handoff target')
+        c = Canvas()
+        c.text_center(W // 2, 30, ui_message("SWITCH CAP"), font("bold", 12), GOLD)
+        c.text_center(W // 2, 62, ui_message("Switching to %s") % NAMES[target], font("bold", 14), TEXT)
+        c.text_center(W // 2, 94, ui_message("Please wait for Quartermaster to reopen."), font("ui", 10), MUTED)
+        c.text_center(W // 2, 113, ui_message("No system reboot is needed."), font("ui", 10), MUTED)
+        return c.image
 
     def save(self):
         try:
@@ -710,6 +855,23 @@ class App:
                 return
             self.stale()
             return
+        if key == "wifi_channel_priority":
+            if value not in ("auto", "popular", "coordinated", "shared"):
+                return
+            from quartermaster.system.scan_policy import visit_mode
+            value = visit_mode(value)
+            if self.wardriving or self.recon_running or self._drive_waits or any(
+                    getattr(mode, "state", "") == "stopping" for mode in (self.drive, self.recon)):
+                return self.toast(ui_message("Stop scanning before changing channel priority"), AMBER, 5)
+            previous = self.cfg.get(key, "auto")
+            self.cfg[key] = value
+            if not self.save():
+                self.cfg[key] = previous
+                return
+            self.recon.cfg = dict(self.cfg)
+            self.toast(ui_message("Channel priority saved for the next scan"), GOLD, 5)
+            self.stale()
+            return
         if key == "radio_assignments":
             from quartermaster.system.radio_choices import entries
             if self.wardriving or self.recon_running:
@@ -739,10 +901,10 @@ class App:
             self.toast(ui_message("Scout preference saved; scanning requires a verified link"), GOLD, 5)
             self.stale()
             return
-        if key in ("adsb_source", "adsb_hackrf_serial"):
+        if key in ("adsb_source", "adsb_hackrf_serial", "adsb_adsbee_serial"):
             if self.wardriving or self.sky is not None:
                 return self.toast(ui_message("Stop the wardrive and close Aircraft before changing its receiver"), AMBER, 5)
-            if key == "adsb_source" and value not in ("auto", "hackrf"):
+            if key == "adsb_source" and value not in ("auto", "hackrf", "adsbee"):
                 return
             if key == "adsb_hackrf_serial" and not isinstance(value, str):
                 return
@@ -751,6 +913,20 @@ class App:
                     value = hackrf.serial_number(value)
                 except ValueError:
                     return self.toast(ui_message("Choose a connected HackRF receiver"), AMBER, 5)
+            if key == "adsb_adsbee_serial":
+                if not isinstance(value, str):
+                    return
+                try:
+                    value = adsbee.serial_number(value) if value else ""
+                except ValueError:
+                    return self.toast(ui_message("Choose a connected ADSBee receiver"), AMBER, 5)
+        if self.cardputer:
+            from quartermaster.system import cap_startup
+            conflict = cap_startup.setting_reason(key, value)
+            if conflict:
+                return self.toast(conflict, AMBER, 7)
+        if self.companion_top_reserved and key in ("top_usb", "top_board", "top_module"):
+            return self.toast(ui_message("Paused") + " · Pingequa Companion", AMBER, 5)
         if key in ("top_board", "top_module"):
             from quartermaster.system.topboard import BOARDS, MODULES
             options = BOARDS if key == "top_board" else MODULES
@@ -773,6 +949,8 @@ class App:
                                       (key == "gps_source" and value == "/dev/ttyS0" and not self.top_board.gps_enabled)):
             return self.toast(ui_message("Paused by %s. See Top board status.") % self.top_board.label, AMBER, 5)
         if key == "pi_hat":
+            if self.pi_aio is not None:
+                return self.toast("AIO wiring is configured outside the app. Close before changing boards.", AMBER, 5)
             if not self.waveshare or value not in ("none", "hg"):
                 return
             if self.wardriving or self.recon_running or self.flashing():
@@ -790,26 +968,41 @@ class App:
                 return
             from quartermaster.ui import orientation
             orientation.apply(self.display, self.keyboard, value)
+        if self.cardputer and key == "top_port":
+            from quartermaster.ui.top_connector import save_serial_request
+            return save_serial_request(self, value == "node")
+        if self.cardputer and key == "top_usb" and self._top_connector_effective != "auto":
+            return self.toast(ui_message("Use Top connector to change the USB board or Scout GPIO route."), AMBER, 6)
+        if self.cardputer and key == "gps_source" and self._top_serial_enabled:
+            from quartermaster.nodes.scout_route import uart_gps_selected
+            if uart_gps_selected(value):
+                return self.toast(ui_message("Turn C5 Serial off before selecting UART GPS."), AMBER, 6)
         self.cfg[key] = value
         if key == "country":
             self.cfg["country_set"] = True
         if key == "adsb":
             self.cfg["adsb_set"] = True
         self.save()
-        if key == "top_port" and value == "node" and self.cfg.get("gps_source") == "/dev/ttyS0":
+        if not self.cardputer and key == "top_port" and value == "node" and self.cfg.get("gps_source") == "/dev/ttyS0":
             self.cfg["gps_source"] = "auto"
             self.gps.mode = "auto"
             self.save()
-        if key == "gps_source" and value == "/dev/ttyS0" and self.cfg.get("top_port") == "node" and not self.top_board.active:
+        if not self.cardputer and key == "gps_source" and value == "/dev/ttyS0" and self.cfg.get("top_port") == "node" and not self.top_board.active:
             self.cfg["top_port"] = "gps"
             self.save()
         if key == "top_usb":
+            cap = self.cap.cap
+            # Keep the legacy Auto toggle consistent with the selected route.
+            # An already detected LoRa cap still holds its existing pins.
+            cap.usb_selected = bool(value) and cap.state != sx1262.FOUND
+            if not value and cap.state in (sx1262.USB_ACTIVE, sx1262.USB_UNKNOWN):
+                cap.state = sx1262.ABSENT if self.cfg.get("lora", "auto") is not False else sx1262.OFF
             self.top_usb.set(value)
             if self.top_usb.held:
                 self.toast(ui_message("A LoRa cap is fitted. It uses these pins."), AMBER, 5)
         if key in ("top_port", "gps_source"):
             self.nodes.set_top_port(self.top_board.node_enabled if self.top_board.active else
-                                    self.cfg.get("top_port") == "node")
+                                    self._top_serial_enabled if self.cardputer else self.cfg.get("top_port") == "node")
         if key == "gps_source":
             self.gps.mode = value
         if key == "gps_power":
@@ -1062,6 +1255,242 @@ class App:
         worker = getattr(self, "_scout_link_worker", None)
         return self.cardputer and worker is not None and worker.is_alive()
 
+    def reserve_companion_top(self):
+        """Synchronize top-header ownership in the running session after handheld Companion enable."""
+        self.companion_top_reserved = True
+        cap = getattr(getattr(self, "_cap", None), "cap", None)
+        if cap is not None:
+            cap.reserved = True
+            cap.state = sx1262.ABSENT
+        top_usb = getattr(self, "top_usb", None)
+        if top_usb is not None:
+            top_usb.reserved = True
+
+    def cancel_scout_auto(self, *, disconnect_stale=False):
+        """Cancel any background top-connector auto-connect attempt and return its worker without blocking UI."""
+        cancel = getattr(self, "_scout_auto_cancel", None)
+        worker = getattr(self, "_scout_auto_worker", None)
+        if cancel is not None:
+            cancel.set()
+        if disconnect_stale and getattr(self, "_scout_auto_connected", False) and (
+                worker is None or not worker.is_alive()):
+            self._scout_auto_connected = False
+            self.nodes.disconnect_scout()
+        return worker
+
+    def disable_scout_companion(self):
+        """Disable handheld-enabled Scout Companion opt-in without touching root markers."""
+        if not self.cardputer or self.cfg.get("scout_companion_enabled") is not True:
+            return False
+        from quartermaster.ui import scout_gpio
+        if self.wardriving or self.recon_running or self.flashing() or self.scout_connecting() or \
+                scout_gpio.recovery_busy(self):
+            self.toast(ui_message("Stop scanning and flashing before disabling Scout Companion"), AMBER, 5)
+            return False
+        auto_worker = getattr(self, "_scout_auto_worker", None)
+        if any(worker is not auto_worker for worker, _ in scout_gpio.active_checks(self)):
+            self.toast(ui_message("Finishing the previous Scout check"), AMBER, 5)
+            return False
+        from quartermaster.nodes import scout_companion_profile
+        if scout_companion_profile.read() is not None:
+            self._scout_companion_marker = (time.monotonic(), True)
+            self.dirty = True
+            return False
+        worker = self.cancel_scout_auto(disconnect_stale=False)
+        if worker is not None and worker.is_alive():
+            worker.join(2.0)
+            if worker.is_alive():
+                self.toast(ui_message("Finishing the previous Scout check"), AMBER, 5)
+                return False
+        prev_enabled = self.cfg.get("scout_companion_enabled")
+        self.cfg["scout_companion_enabled"] = False
+        if not self.save():
+            self.cfg["scout_companion_enabled"] = prev_enabled
+            return False
+        self._scout_auto_connected = False
+        self.nodes.disconnect_scout()
+        self._scout_profile = None
+        self._scout_companion_host = None
+        self._scout_companion_marker = None
+        self._scout_auto_failed_at = None
+        self.dirty = True
+        self.toast(ui_message("Scout Companion disabled. Restart to restore top-port accessories."), GOLD, 6)
+        return True
+
+    SCOUT_BOOT_POWER_WAIT = 6.0
+    SCOUT_BOOT_POWER_POLL = 0.05
+    SCOUT_BOOT_POWER_SETTLE = 1.5
+    SCOUT_BOOT_ATTEMPTS = 4
+    SCOUT_BOOT_RETRY_DELAY = 0.5
+
+    def _scout_usb_same_board_connected(self, profile, known=None):
+        if not hasattr(self.nodes, "scout_usb_connected"):
+            return False
+        expected_id = profile.expected_factory_id
+        if expected_id is None:
+            entries = known if known is not None else (self.nodes.known() if hasattr(self.nodes, "known") else [])
+            saved_scouts = [node["id"] for node in entries
+                            if not node.get("wireless") and node.get("board") == "scout-c5"]
+            if len(saved_scouts) == 1:
+                expected_id = saved_scouts[0]
+        return expected_id is not None and self.nodes.scout_usb_connected(expected_id)
+
+    def _wait_scout_boot_power(self, rails, cancel, should_stop):
+        if rails is None:
+            return True
+        target = Path(hardware.TOP_PORT_POWER)
+        rail_path = next((Path(item) for item in getattr(rails, "paths", ()) if Path(item) == target), None)
+        if rail_path is None:
+            return True
+        switched_getter = getattr(rails, "switched_on_at", None)
+        cur_initial = power._word(rail_path)
+        switched_at = switched_getter(rail_path) if callable(switched_getter) else None
+        if cur_initial == "0":
+            gps_power = getattr(self.gps, "power", self.cfg.get("gps_power", True))
+            gps_mode = getattr(self.gps, "mode", self.cfg.get("gps_source", "auto"))
+            if not gps_power or gps_mode in ("off", "gpsd") or (
+                    isinstance(gps_mode, str) and ("ttyUSB" in gps_mode or "ttyACM" in gps_mode)):
+                return False
+            deadline = time.monotonic() + self.SCOUT_BOOT_POWER_WAIT
+            powered_on = False
+            while not should_stop() and time.monotonic() < deadline:
+                cur = power._word(rail_path)
+                if cur is not None and cur.isdecimal() and int(cur) > 0:
+                    powered_on = True
+                    switched_at = (switched_getter(rail_path) if callable(switched_getter) else None) or time.monotonic()
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                cancel.wait(min(self.SCOUT_BOOT_POWER_POLL, remaining))
+            if not powered_on:
+                return False
+        if switched_at is not None:
+            settle_deadline = switched_at + self.SCOUT_BOOT_POWER_SETTLE
+            while not should_stop():
+                settle_left = settle_deadline - time.monotonic()
+                if settle_left <= 0:
+                    break
+                cancel.wait(min(self.SCOUT_BOOT_POWER_POLL, settle_left))
+        return not should_stop()
+
+    def auto_connect_scout(self, trigger="boot"):
+        """Silently connect an already-enabled top-connector Companion on boot or activity start."""
+        if not self.cardputer or not getattr(self.nodes, "allow_scout", False):
+            return False
+        if self._top_connector_effective in ("usb", "gpio") or self._top_serial_enabled:
+            return False
+        if getattr(getattr(self, "top_board", None), "active", False) or \
+                self.cfg.get("top_board", "standard") != "standard":
+            return False
+        if self.scout_connecting() or self.flashing():
+            return False
+        worker = getattr(self, "_scout_auto_worker", None)
+        if worker is not None and worker.is_alive():
+            return False
+        from quartermaster.nodes.scout_companion import CompanionConnector, CompanionProfile
+        profile = getattr(self, "_scout_profile", None)
+        if type(profile) is not CompanionProfile or not profile.valid():
+            return False
+        known = self.nodes.known() if hasattr(self.nodes, "known") else []
+        enabled = self._top_connector_effective == "scout" or self.cfg.get("scout_companion_enabled") is True or any(
+            not node.get("wireless") and node.get("board") == "scout-c5" for node in known)
+        if not enabled:
+            return False
+        from quartermaster.ui import scout_gpio
+        if scout_gpio.recovery_busy(self) or scout_gpio.recovery_required(self):
+            return False
+        if hasattr(self.nodes, "scout_top_connected") and self.nodes.scout_top_connected():
+            return False
+        if self._scout_usb_same_board_connected(profile, known):
+            return False
+        if trigger != "boot" and self._scout_auto_failed_at is not None and \
+                time.monotonic() - self._scout_auto_failed_at < 15.0:
+            return False
+
+        cancel = threading.Event()
+        rails = getattr(self.gps, "rails", None)
+        scan_band = self.cfg.get("scout_scan_band", "5")
+        max_attempts = max(1, int(self.SCOUT_BOOT_ATTEMPTS)) if trigger == "boot" else 1
+
+        def finish(node_id, cleaned):
+            if self._scout_auto_worker is thread:
+                self._scout_auto_worker = None
+                self._scout_auto_cancel = None
+            pending = self._scout_auto_connected
+            if cancel.is_set() or not self.running:
+                if pending and node_id is not None and not cleaned and not self.scout_connecting():
+                    self._scout_auto_connected = False
+                    self.nodes.disconnect_scout()
+                return
+            if not node_id or not pending:
+                return
+            self._scout_auto_connected = False
+            self._scout_auto_failed_at = None
+            info = self.nodes.node(node_id)
+            if type(getattr(self, "_scout_profile", None)) is CompanionProfile and \
+                    info.get("connected") and not info.get("configured") and not info.get("error"):
+                self.add_node(node_id, screens.nodes.saved_name(info))
+            self.dirty = True
+
+        def should_stop():
+            if cancel.is_set() or not self.running or self._scout_auto_worker is not thread:
+                return True
+            if getattr(getattr(self, "top_board", None), "active", False) or \
+                    self.cfg.get("top_board", "standard") != "standard":
+                return True
+            if self.scout_connecting() or self.flashing():
+                return True
+            if scout_gpio.recovery_busy(self) or scout_gpio.recovery_required(self):
+                return True
+            if hasattr(self.nodes, "scout_top_connected") and self.nodes.scout_top_connected():
+                return True
+            return self._scout_usb_same_board_connected(profile)
+
+        def run():
+            node_id = None
+            cleaned = False
+            failed = False
+            try:
+                if trigger == "boot" and not self._wait_scout_boot_power(rails, cancel, should_stop):
+                    return
+                for attempt in range(max_attempts):
+                    if should_stop():
+                        failed = False
+                        break
+                    connector = CompanionConnector(cardputer=True, enabled=True, profile=profile,
+                                                   cancelled=cancel.is_set, scan_band=scan_band,
+                                                   rails=rails, recovery=False)
+                    try:
+                        node_id = self.nodes.connect_scout(connector)
+                        if node_id is not None:
+                            self._scout_auto_connected = True
+                        failed = False
+                        break
+                    except Exception as exc:
+                        if isinstance(exc, ValueError) and "already connected on USB" in str(exc):
+                            failed = False
+                            break
+                        failed = True
+                        if attempt + 1 >= max_attempts or should_stop():
+                            break
+                        cancel.wait(self.SCOUT_BOOT_RETRY_DELAY)
+                if node_id is None and failed and not cancel.is_set() and self.running:
+                    self._scout_auto_failed_at = time.monotonic()
+            finally:
+                if node_id is not None and cancel.is_set() and self._scout_auto_worker is thread:
+                    self._scout_auto_connected = False
+                    self.nodes.disconnect_scout()
+                    cleaned = True
+                self.call_soon(lambda: finish(node_id, cleaned))
+
+        thread = threading.Thread(target=run, name="scout-auto-connect", daemon=True)
+        self._scout_auto_worker = thread
+        self._scout_auto_cancel = cancel
+        self._scout_gpio_workers = scout_gpio.active_checks(self) + [(thread, cancel)]
+        thread.start()
+        return True
+
     def flash_blocked(self):
         if self.scout_connecting():
             return ui_message("Wait for the Scout connection to finish")
@@ -1079,6 +1508,9 @@ class App:
         if blocked:
             return self.toast(ui_message("%s. Flashing restarts the board.") % blocked, AMBER, 4)
         node = self.nodes.node(target["node"]) if target["node"] else None
+        companion = node is not None and screens.nodes.companion_firmware(node)
+        if companion and (node.get("board") != "scout-c5" or node.get("top_port") or not target.get("native")):
+            return self.toast(ui_message("Experimental Scout link supports scan and hub controls only"), AMBER, 5)
         if node is not None and node.get("board") == "scout-c5":
             target = dict(target, profile=screens.node_profile(node), expected_chip="esp32c5")
         if target.get("profile") in flasher.SCOUT_PROFILES and not self.cardputer:
@@ -1090,8 +1522,7 @@ class App:
                        ("esp32c6", "ESP32-C6", "2.4 GHz"),
                        ("esp32s3", "ESP32-S3", "2.4 GHz")]
             if self.cardputer:
-                options.extend((("scout", ui_message("Scout Cap USB"), ui_message("Use Scout over its USB socket")),
-                                ("scout-gpio", ui_message("Scout Cap GPIO (experimental)"), ui_message("Use Scout on the top connector"))))
+                options.extend(screens.nodes.scout_flash_options())
             initial = target.get("expected_chip", "auto")
             if target.get("profile") in flasher.SCOUT_PROFILES:
                 initial = target["profile"]
@@ -1104,6 +1535,11 @@ class App:
                 self.ask_flash(selected)
 
             return self.push(screens.Picker(ui_message("Node firmware"), options, initial, firmware))
+        if target.get("profile") == "scout-companion":
+            return self.confirm(ui_message("Install Scout Companion?"),
+                                ui_message("This erases the board and its settings. Installs Pingequa Companion 0.4.1 for "
+                                           "the top connector. Host setup is a separate step.") + " " + self.pairing_lost(target["node"]), ui_message("Install"),
+                                lambda: self.flash(dict(target, firmware_selected=True), "first"), default=1)
         if target["node"] is None:
             return self.confirm(ui_message("Install the node firmware?"), ui_message("This erases the board and its settings. It installs "
                                 "Quartermaster Node firmware and takes about a minute."), ui_message("Install"), lambda: self.flash(target, "first"),
@@ -1125,8 +1561,7 @@ class App:
                     install(mode, selected, confirm=True)
 
                 options = [("standard", ui_message("Standard ESP32-C5"), ui_message("Regular node firmware")),
-                           ("scout", ui_message("Scout Cap USB"), ui_message("Use Scout over its USB socket")),
-                           ("scout-gpio", ui_message("Scout Cap GPIO (experimental)"), ui_message("Use Scout on the top connector"))]
+                           *screens.nodes.scout_flash_options()]
                 if target.get("profile") in flasher.SCOUT_PROFILES:
                     options = options[1:]
                 return self.push(screens.Picker(ui_message("Node firmware"), options, target.get("profile", "standard"), profile))
@@ -1156,6 +1591,13 @@ class App:
         if self.flashing():
             return self.toast(ui_message("Another board is being flashed"), AMBER)
         node = self.nodes.node(target["node"]) if target["node"] else None
+        if node is not None and screens.nodes.companion_firmware(node) and (
+                node.get("board") != "scout-c5" or node.get("top_port") or not target.get("native") or
+                target.get("profile") != "scout-companion"):
+            return self.toast(ui_message("Experimental Scout link supports scan and hub controls only"), AMBER, 5)
+        if target.get("profile") == "scout-companion" and mode != "first":
+            return self.toast(screens.nodes.flash_error(flasher.COMPANION_FIRST), AMBER, 5)
+        self.cancel_scout_auto()
         if node is not None and node.get("board") == "scout-c5" and (mode == "update" or
                                                                    target.get("profile") not in flasher.SCOUT_PROFILES):
             target = dict(target, profile=screens.node_profile(node), expected_chip="esp32c5")
@@ -1190,17 +1632,103 @@ class App:
         ask = object()
 
         def work():
+            offer, problem, version = None, '', None
             try:
-                state, _, text = self.updates()
+                state, version, text = self.updates()
+                from quartermaster.system import update_client
+                from quartermaster.online import update_release
+                platform = update_client.installed_platform()
+                if state in (updates_check.STORE, updates_check.GITHUB) and platform is not None:
+                    try:
+                        offer = update_release.fetch(platform, version)
+                    except update_release.ReleaseError as exc:
+                        problem = update_client.reason(str(exc))
+                    except (OSError, ValueError):
+                        problem = 'This release cannot be verified for in-app installation.'
             except Exception:
                 faults.note("Update check")
                 state, text = updates_check.UNKNOWN, updates_check.UNKNOWN_TEXT
             if self._update_ask is ask:
                 self.update = (state, text)
+                self.update_version, self.update_offer, self.update_problem = version, offer, problem
             self.call_soon(lambda: None)
         self.update, self._update_ask, self._update_at = ("busy", ""), ask, time.monotonic()
+        self.update_offer, self.update_problem = None, ''
         self.dirty = True
         threading.Thread(target=work, daemon=True, name="update-check").start()
+
+    def update_blocked(self):
+        """The same refusal is checked before and after the confirmation dialog."""
+        if self.wardriving or self._drive_waits or getattr(self.drive, 'state', '') == 'stopping':
+            return 'Stop the wardrive before installing an update.'
+        if self.recon_running or getattr(self.recon, 'state', '') == 'stopping' or self.fox_running:
+            return 'Stop recording and Recon before installing an update.'
+        if self.node_mode() or getattr(self.nodes, 'owner', None) is not None:
+            return 'Stop node mode before installing an update.'
+        if self.flashing():
+            return 'Wait for flashing to finish.'
+        if self._finisher is not None and self._finisher.is_alive():
+            return 'Wait for the log to finish saving.'
+        if getattr(self.sticks, 'holder', ''):
+            return 'Close the active radio tool before installing an update.'
+        if any(node.get('connected') and any(node.get(key) for key in ('hub', 'updating', 'pairing'))
+               for node in self.nodes.known() + self.nodes.found()):
+            return 'Stop hub and node operations before installing an update.'
+        if self.cardputer:
+            from quartermaster.ui import scout_gpio
+            if self.scout_connecting() or scout_gpio.recovery_busy(self) or scout_gpio.active_checks(self):
+                return 'Wait for the Scout operation to finish.'
+        if self.restart_for is not None or self._cap_profile_target is not None:
+            return 'Finish the pending app operation first.'
+        return ''
+
+    def confirm_update(self):
+        reason = self.update_blocked()
+        if reason:
+            self.toast(reason, AMBER, 6)
+            return False
+        offer = self.update_offer
+        if offer is None:
+            return False
+        self.confirm('Install %s?' % offer['version'],
+            ('The screen can stay dark for a few minutes. ' if self.square else 'This can take a few minutes. ') +
+            'Keep power connected. The app reopens by itself. Settings and logs stay.',
+            'Install', lambda: self.update_request(offer))
+        return True
+
+    def update_request(self, offer):
+        from quartermaster import __version__
+        from quartermaster.system import update_client
+        from quartermaster.online import update_release
+        reason = self.update_blocked()
+        platform = update_client.installed_platform()
+        if reason:
+            self.toast(reason, AMBER, 6)
+            return False
+        if (offer is not self.update_offer or platform is None or offer.get('platform') != platform
+                or not update_release.version(offer.get('version'))
+                or not updates_check.newer(offer['version'], __version__)):
+            self.toast('Check for a verified newer release before installing.', AMBER, 6)
+            return False
+        try:
+            update_client.restart_arguments(*self._update_restart, platform=platform)
+        except ValueError as exc:
+            self.toast(str(exc), AMBER, 6)
+            return False
+        self._update_target = (platform, offer['version'])
+        self.running = False
+        return True
+
+    def update_handoff_frame(self, version):
+        """What a display that stays on shows while the closed app updates."""
+        if self.square:
+            return self.square.notice('Updating to %s. Keep power connected.' % version)
+        c = Canvas()
+        c.text_center(W // 2, 30, 'APP UPDATE', font("bold", 12), GOLD)
+        c.text_center(W // 2, 62, 'Updating to %s' % version, font("bold", 14), TEXT)
+        c.text_center(W // 2, 94, ui_message("Please wait for Quartermaster to reopen."), font("ui", 10), MUTED)
+        c.text_center(W // 2, 113, 'Keep power connected.', font("ui", 10), MUTED)
+        return c.image
 
     def update_state(self):
         """(state, words) of the last check. One with no answer after UPDATE_SECONDS counts as offline, because the
@@ -1305,7 +1833,8 @@ class App:
         live = self.lora
         if live is None:
             return
-        if self.cfg.get("lora_tx") is True and self.cfg.get("lora", "auto") is not False:
+        if self.cfg.get("lora_tx") is True and self.cfg.get("lora", "auto") is not False and \
+                not getattr(self.cap, "receive_only", False):
             sender = self.lora_sending()
             live.own = sender.own()
             self.lora_feed.own = sender.node
@@ -1356,11 +1885,23 @@ class App:
     def cap(self, cap):
         self._cap = cap if isinstance(cap, radios.Lora) else radios.Lora(cap)
         self._cap.source = self.cfg.get("lora_source", "auto")
-        if self.top_board.active:
+        reserved = self.top_board.active or self.companion_top_reserved or self._top_connector_fault
+        if reserved:
             self._cap.cap.reserved = True
             self._cap.cap.state = sx1262.ABSENT
-        self.top_usb = topusb.TopUsb(self._cap.cap, reserved=self.top_board.active)
-        self.top_usb.want = bool(self.cfg.get("top_usb"))
+        from quartermaster.system import cap_startup
+        remembered_cap = self.cardputer and cap_startup.owns_header()
+        self.top_usb = topusb.TopUsb(self._cap.cap, reserved=reserved or remembered_cap)
+        if self.cardputer:
+            from quartermaster.nodes.scout_route import usb_wanted
+            self.top_usb.want = usb_wanted(self.cfg, mode=self._top_connector_effective)
+            # This route belongs to USB even before its switch is enabled.
+            # Suppress header LoRa only; USB LoRa sticks remain eligible.
+            self._cap.cap.usb_selected = self.top_usb.want and not remembered_cap
+            if self.top_usb.want and not reserved and not remembered_cap:
+                self._cap.cap.state = sx1262.USB_ACTIVE
+        else:
+            self.top_usb.want = bool(self.cfg.get("top_usb"))
 
     def node_mode(self):
         """The name of the node mode that runs, or None."""
@@ -1446,6 +1987,8 @@ class App:
         self.stale()
         self.home()
         self.push(screens.Wardrive(self))
+        if not lora_only:
+            self.auto_connect_scout("activity")
         if not lora_only and self.cfg.get("wardrive_go") is True:
             self.wardrive_go.set_enabled(True)
         if self.hw.stalled and not lora_only:
@@ -1508,11 +2051,14 @@ class App:
         if self.sent_early(path.name for path in self.drive.log_paths):
             detail = ui_message("%s will be removed from this device. Parts already uploaded stay on the upload sites.")
         else:
-            detail = ui_message("%s will be lost. Nothing is saved or uploaded.")
-        self.confirm(ui_message("Throw away this wardrive?"), detail % lost, ui_message("Throw away"), self.discard_wardrive, danger=True)
+            detail = ui_message("%s will be lost. No recording is kept or uploaded.")
+        detail = detail % lost
+        if not getattr(self.drive, "lora_only", False):
+            detail += " " + ui_message("Remembered Wi-Fi names are kept.")
+        self.confirm(ui_message("Throw away this wardrive?"), detail, ui_message("Throw away"), self.discard_wardrive, danger=True)
 
     def discard_wardrive(self):
-        """Stop the wardrive and remove everything it wrote. Nothing more of it is uploaded, and the toast says
+        """Stop the wardrive and remove its recording files. Nothing more of it is uploaded, and the toast says
         what happened: files that could not be removed, or parts an upload site already had."""
         if not self.wardriving:
             return
@@ -1530,7 +2076,7 @@ class App:
         elif sent:
             self.toast(ui_message("Wardrive thrown away. Uploaded parts stay on the sites."), GOLD, 5)
         else:
-            self.toast(ui_message("Wardrive thrown away. Nothing was saved."), GOLD, 5)
+            self.toast(ui_message("Wardrive thrown away. Recording not kept."), GOLD, 5)
 
     def stop_wardrive(self, show=True, upload=True, *, low_battery=False):
         if not self.wardriving:
@@ -1597,6 +2143,7 @@ class App:
             self.home()
             self.push(recon_screens.Recon())
         self.toast(ui_message("Recon started"), GREEN)
+        self.auto_connect_scout("activity")
 
     def start_fox(self, device):
         """Stop Recon and hunt one device from its list with every radio that can hear it."""
@@ -1635,37 +2182,58 @@ class App:
             self.recon.stop()
             self.dirty = True
 
-    def upload_now(self, name=None):
+    def upload_now(self, name=None, *, service=None):
+        if service is not None:
+            if service not in uploads.SERVICES:
+                raise ValueError("Unknown upload service")
+            if not accounts.configured(self.accounts(), service):
+                return self.toast(ui_message("Save the %s key first") % accounts.SERVICE_NAMES[service], AMBER, 4)
         if not accounts.ready(self.accounts()):
             return self.toast(ui_message("Add a key first under Settings > Keys"), AMBER, 4)
-        if not self.upload_status()["files"]:
+        if not self.upload_status(fresh=True)["files"]:
             return self.toast(ui_message("There are no finished logs to send yet"), AMBER)
-        self.uploader.send_again(name)
+        queued = self.uploader.send_again(name) if service is None else self.uploader.send_again(name, service=service)
         self.stale()
+        if type(queued) is int:
+            if not queued:
+                if self.upload_status(fresh=True).get("queue_error"):
+                    return self.toast(ui_message("Upload queue could not be saved. Check storage."), AMBER, 5)
+                return self.toast(ui_message("No uploads queued. Check log status."), AMBER)
+            return self.toast(ui_message("Queued: %s") % screens.plural(queued, "upload"))
+        # Older injected uploaders may not expose the admitted batch size.
         self.toast(ui_message("Uploading now"))
 
     def delete_log(self, entry):
         from quartermaster.system import performance
         path = entry["path"]
+        if self.is_active_log(path):
+            return self.toast(ui_message("Stop the wardrive before deleting its log"), AMBER)
         try:
             path.unlink()
         except OSError:
             return self.toast(ui_message("The log could not be deleted"), RED)
         summary = adsb.summary_path(path) if entry.get("aircraft") else mesh.summary_path(path) if entry.get("mesh") \
-            else path.with_name(path.name.replace(".wigle.csv", ".summary.csv"))
+            else unlocated.summary_path(path)
         try:
             summary.unlink()
         except OSError:
             pass
+        local_left = False
         if not (entry.get("aircraft") or entry.get("mesh")):
+            for local in unlocated.companions(path):
+                try:
+                    local.unlink(missing_ok=True)
+                except OSError:
+                    local_left = True
             try:
-                performance.path_for(path).unlink(missing_ok=True)
+                performance.path_for(unlocated.base(path)).unlink(missing_ok=True)
             except OSError:
                 pass
         self.uploader.ledger.forget(path.name)
         self.stale()
         self.pop()
-        self.toast(ui_message("Log deleted"))
+        self.toast(ui_message("Some local recording files could not be deleted") if local_left else
+                   ui_message("Log deleted"), RED if local_left else GREEN)
 
     def compose(self):
         top = self.stack[-1]
@@ -1790,9 +2358,9 @@ class App:
             else:
                 parts.append(self.recording(c, clock(self.drive.elapsed())))
         if self.wardrive_go.sharing:
-            parts.append(self.counted(c, None, "SHARE", GREEN))
+            parts.append(self.counted(c, None, ui_message("SHARE"), GREEN))
         elif self.wardrive_go.pending_connection is not None:
-            parts.append(self.counted(c, None, "APPROVE?", AMBER))
+            parts.append(self.counted(c, None, ui_message("APPROVE?"), AMBER))
         return parts
 
     def gauge(self, c, battery, room):
@@ -1995,8 +2563,18 @@ class App:
                    CLOSING_SECONDS)
 
     def booted(self):
+        from quartermaster.system import cap_startup
+        paused = cap_startup.expected_pause(self._cap_startup_reason)
+        if self._cap_startup_reason and not paused:
+            return  # An uncertain owner still needs an explicit inspection.
+        if self.cardputer:  # Other packages leave the cap screens out.
+            from quartermaster.ui.cap_switch import CapSwitch
+            if isinstance(self.screen, CapSwitch) and self.screen.result is not None:
+                return  # Keep an explicit handoff result visible without changing Auto start.
         if self.cfg.get("auto_start"):
             self.start_wardrive(ask=False)
+        elif paused:
+            self.toast(ui_message("Header paused; open Switch cap when needed"), GOLD, 7)
         elif not accounts.ready(self.accounts()):
             self.toast(ui_message("Add your upload keys under Settings > Keys"), GOLD, 5)
         if self._restored:
@@ -2076,12 +2654,14 @@ class App:
         self.top_usb.sync()
         self.hw.start()
         self.nodes.start()
+        self.auto_connect_scout("boot")
         self._finisher = threading.Thread(target=self.finish_last, daemon=True, name="finish-last")
         self._finisher.start()
         if self._intro is not None or isinstance(self.screen, screens.Splash):
             getattr(self.keyboard, "flush", lambda: None)()
         drawn = 0.0
         try:
+            self.wifi_names.start()
             while self.running:
                 try:
                     self.step(0.02 if isinstance(self.screen, screens.Splash) else 0.05)
@@ -2127,18 +2707,43 @@ class App:
         self.wardrive_go.stop()
         try:
             self._shutdown()
+        except BaseException:
+            self._cap_profile_target = None
+            self._update_target = None
+            raise
         finally:
             try:
-                self.top_board.close()
+                self.wifi_names.close()
             finally:
-                self.launcher.close(preserve=self.restart_for is not None)
+                try:
+                    self.top_board.close()
+                finally:
+                    self.launcher.close(preserve=self.restart_for is not None or self._cap_profile_target is not None
+                                        or self._update_target is not None)
 
     def _shutdown(self):
+        if self._cap_profile_watch is not None and not self._cap_profile_watch.close():
+            if self._update_target is not None:
+                import logging
+                logging.getLogger(__name__).warning('Update cancelled: the cap status worker has not stopped')
+            if self._cap_profile_target is not None:
+                import logging
+                logging.getLogger(__name__).warning('Cap activation cancelled: the profile status worker has not stopped')
+            self._cap_profile_target = None
+            self._update_target = None
         if self.cardputer and getattr(self, "_scout_gpio_workers", ()):
             from quartermaster.ui.scout_gpio import cancel_and_wait
             if not cancel_and_wait(self):
+                if self._update_target is not None:
+                    import logging
+                    logging.getLogger(__name__).warning('Update cancelled: Scout cleanup has not finished')
                 # Never replace the process while a cancelled Scout check still owns its port.
+                if self._cap_profile_target is not None:
+                    import logging
+                    logging.getLogger(__name__).warning('Cap activation cancelled: Scout cleanup has not finished')
                 self.restart_for = None
+                self._cap_profile_target = None
+                self._update_target = None
         self.biscuit.stop(wait=True)
         self.jcmk.stop(wait=True)
         if self.wardriving:

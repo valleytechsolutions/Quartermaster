@@ -1,0 +1,8 @@
+menu "Experimental Quartermaster aircraft node"
+config QM_ADSBEE_RELAY
+    bool "Build optional aircraft-only ESP-NOW node"
+    default n
+    help
+        Adds an explicitly enabled ADSBee aircraft node with volatile activation.
+        Conflicting Wi-Fi and Remote ID functions must be disabled by the user.
+endmenu

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from quartermaster.system import config
-from quartermaster.ui import scout_gpio as ui, screens
+from quartermaster.ui import scout_gpio as ui, scout_link, screens
 from tests.fakes import Display
 from tests.test_scout_gpio_ui import app_with_nodes, verified
 from tests.test_ui import make_app, press, screen_text
@@ -40,24 +40,46 @@ def test_invalid_saved_band_uses_five_ghz_default(tmp_path, bad):
 
 
 def test_settings_only_exposes_scout_on_cardputer_zero():
-    assert "scout_scan_band" in {item[0] for item in screens.Settings(cardputer=True).items}
+    assert "scout_scan_band" not in {item[0] for item in screens.Settings(cardputer=True).items}
+    assert "scout_scan_band" in {item[0] for item in screens.Settings(cardputer=True, scout_factory=True).items}
     for page in (screens.Settings(), screens.Settings(cardputer="cardputer"),
                  screens.Settings(diy=True, cardputer=True), screens.Settings(diy=True, waveshare=True)):
         assert "scout_scan_band" not in {item[0] for item in page.items}
 
 
-def test_my_nodes_band_picker_saves_preference_without_claiming_scans(tmp_path, monkeypatch, drawn):
+def test_legacy_settings_band_picker_saves_preference_without_claiming_scans(tmp_path, monkeypatch, drawn):
     monkeypatch.setattr(ui.scout_gpio, "configured", lambda **kwargs: True)
     app, rig = app_with_nodes(tmp_path)
     app._scout_gpio_last_check = ui.LastCheck(verified(), "", time.monotonic())
     app.open_nodes()
     assert "5 GHz selected" in screen_text(app, drawn)
-    press(app, "ENTER", "B", "DOWN", "ENTER")
+    app.open("Settings")
+    app.screen.index = next(i for i, row in enumerate(app.screen.items) if row[0] == "scout_scan_band")
+    press(app, "ENTER", "DOWN", "ENTER")
     assert app.cfg["scout_scan_band"] == "2.4"
     text = screen_text(app, drawn)
-    assert "2.4 GHz" in text and "Unavailable" in text
-    assert "Factory firmware: hub unavailable" in text
+    assert "2.4 GHz" in text and "Scanning" not in text
+    assert app.scout.available() is False
     assert not rig.bus.ports
+
+
+def test_known_factory_host_retains_explicit_legacy_gpio_check(tmp_path, monkeypatch, drawn):
+    monkeypatch.setattr(ui.scout_gpio, "configured", lambda **kwargs: True)
+    app, rig = app_with_nodes(tmp_path)
+    app._scout_gpio_presence = (time.monotonic(), True)
+    app._scout_gpio_last_check = ui.LastCheck(verified(), "", time.monotonic())
+    app.open("Node")
+    press(app, "S", "DOWN", "ENTER")
+    assert isinstance(app.screen, scout_link.ScoutHelp)
+    assert ("G", "Legacy GPIO check") in app.screen.hints(app)
+    press(app, "F")  # F remains the global Up alias, never a diagnostic shortcut.
+    assert isinstance(app.screen, scout_link.ScoutHelp)
+    press(app, "G")
+    assert isinstance(app.screen, ui.ScoutGPIO)
+    assert "Factory firmware: hub unavailable" in screen_text(app, drawn)
+    press(app, "B", "DOWN", "ENTER")
+    assert app.cfg["scout_scan_band"] == "2.4"
+    assert "Scanning" not in screen_text(app, drawn) and not rig.bus.ports
 
 
 def test_hardware_names_scout_but_identity_does_not_imply_scanning(tmp_path, monkeypatch):

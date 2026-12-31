@@ -8,6 +8,7 @@ overlay. Physical boot and communication acceptance are separate operations.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import ctypes
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -158,12 +159,27 @@ def check_idle(paths: HostPaths) -> None:
         app = any(arg == "quartermaster" or arg.startswith("quartermaster.") or
                   arg.replace("\\", "/").rsplit("/", 1)[-1] in {"quartermaster", "quartermaster.py"} or
                   arg.endswith(("/quartermaster/__main__.py", "/quartermaster/ui/app.py")) for arg in argv)
+        if app:
+            # A fixed cap handoff replaces the Python child, while the outer
+            # launcher shell still waits with Quartermaster in its argv. This
+            # independently derived exception affects only this name label;
+            # the planner still checks that shell's descriptors and mappings.
+            try:
+                if __package__:
+                    from .cap_handoff_owner import passive_launcher_parent
+                else:
+                    from cap_handoff_owner import passive_launcher_parent
+            except ImportError:
+                pass  # An incomplete support package grants no exception.
+            else:
+                app = passive_launcher_parent(paths) != int(process.name)
         if app or command in CAPTURE_EXECUTABLES:
             blocked.append(process.name)
     require(not blocked, "Application/capture processes are active (PIDs " + ", ".join(blocked) + "); close them first")
 
 
 def check_host(paths: HostPaths) -> None:
+    require_selector_absent(paths)
     require(paths.at("/proc/device-tree/model").read_bytes().rstrip(b"\0") == EXPECTED_MODEL,
             "Host is not the reviewed Raspberry Pi Compute Module 0")
     require(paths.at("/sys/class/leds/ext_usb_gpio_fun/brightness").is_file(),
@@ -172,6 +188,30 @@ def check_host(paths: HostPaths) -> None:
     require(paths.at("/proc/sys/kernel/osrelease").read_text().strip() == EXPECTED_KERNEL,
             "Kernel is outside the tested Scout GPIO profile")
     check_idle(paths)
+
+
+def require_selector_absent(paths: HostPaths) -> None:
+    require(not lexists(paths.at('/var/lib/quartermaster/cap-preference/preference.json')),
+            'A remembered cap owns the startup baseline; use Switch cap to change it')
+    require(not lexists(paths.at("/var/lib/quartermaster/cap-profile-switch/receipt.json")),
+            "Cap profile selector owns the boot profiles; use its status and selection workflow")
+
+
+@contextmanager
+def profile_mutation_lock(paths: HostPaths):
+    # Import locally: scout_gpio_setup imports this module for trial primitives.
+    if __package__:
+        from . import scout_gpio_setup as setup
+    else:
+        import scout_gpio_setup as setup
+    try:
+        with setup.locked(setup.Paths(paths.root)):
+            require_selector_absent(paths)
+            yield
+    except setup.SetupError as error:
+        # A directly executed script and setup's imported trial module can have
+        # distinct exception classes; keep the CLI's normal fail-closed result.
+        raise TrialError(str(error)) from error
 
 
 def validate_config(data: bytes) -> None:
@@ -317,6 +357,12 @@ def remove_matching(path: Path, expected_hash: str, expected_size: int) -> bool:
 
 
 def stage(paths: HostPaths, source_folder: Path, manifest_path: Path, receipt_dir: Path) -> dict:
+    checked_inputs(paths, source_folder, manifest_path, receipt_dir)
+    with profile_mutation_lock(paths):
+        return _stage_locked(paths, source_folder, manifest_path, receipt_dir)
+
+
+def _stage_locked(paths: HostPaths, source_folder: Path, manifest_path: Path, receipt_dir: Path) -> dict:
     inputs = checked_inputs(paths, source_folder, manifest_path, receipt_dir)
     receipt_dir.mkdir(mode=0o700)
     if os.name != "nt":
@@ -368,6 +414,13 @@ def stage(paths: HostPaths, source_folder: Path, manifest_path: Path, receipt_di
 
 
 def remove(paths: HostPaths, receipt_dir: Path) -> dict:
+    require_selector_absent(paths)
+    check_receipt_location(paths, receipt_dir, new=False)
+    with profile_mutation_lock(paths):
+        return _remove_locked(paths, receipt_dir)
+
+
+def _remove_locked(paths: HostPaths, receipt_dir: Path) -> dict:
     check_receipt_location(paths, receipt_dir, new=False)
     try:
         receipt = json.loads(read_regular(receipt_dir / RECEIPT_NAME), object_pairs_hook=unique_object)

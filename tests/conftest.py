@@ -17,6 +17,21 @@ _umask = os.umask
 
 
 @pytest.fixture(autouse=True)
+def no_real_wifi_software_query(monkeypatch):
+    """Software support reports also use injected facts, never host queries."""
+    from quartermaster.system import wifi_software
+    monkeypatch.setattr(wifi_software, 'snapshot', lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_wifi_regulatory_query(monkeypatch):
+    """Read-only country diagnostics also use injected data, never the host's radios."""
+    from quartermaster.system import wifi_regulatory
+    monkeypatch.setattr(wifi_regulatory, "snapshot", lambda phy: {
+        "state": "unknown", "country": "", "source": "none", "self_managed": False})
+
+
+@pytest.fixture(autouse=True)
 def no_host_clock_controls(monkeypatch):
     """App tests have no access to the host's network time service."""
     from quartermaster.system.clock_health import ClockStatus
@@ -53,6 +68,23 @@ def no_real_home_wifi(monkeypatch):
     """Home Wi-Fi talks to the machine's own NetworkManager: no test sees it unless it brings its own."""
     from quartermaster.online import homewifi
     monkeypatch.setattr(homewifi, "builtin_interface", lambda adapters=None: None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_usb_autoconnect(monkeypatch):
+    """Wardrive tests never change the test machine's NetworkManager device permissions."""
+    from quartermaster.radio import autoconnect
+
+    class OfflineGuard:
+        status = {}
+
+        def sync(self, adapters):
+            self.status = {adapter["interface"]: "unavailable" for adapter in adapters}
+
+        def close(self):
+            self.status = {}
+
+    monkeypatch.setattr(autoconnect, "Guard", OfflineGuard)
 
 
 @pytest.fixture
@@ -92,6 +124,23 @@ def no_real_lora_identity(tmp_path_factory, monkeypatch):
     module = sys.modules.get("quartermaster.lora.identity")
     if module is not None:
         monkeypatch.setattr(module, "PATH", path)
+
+
+@pytest.fixture(autouse=True)
+def no_real_scan_requests(monkeypatch):
+    """Scanner tests only talk to an explicitly injected NetworkManager bus."""
+    from quartermaster.radio import nm_scan
+
+    def refuse():
+        raise OSError("No test requests a scan from the host NetworkManager")
+    monkeypatch.setattr(nm_scan, "system_bus", refuse)
+
+
+@pytest.fixture(autouse=True)
+def no_real_managed_scan_recovery(monkeypatch):
+    """App tests cannot read or recover the host's live scanner ownership journal."""
+    from quartermaster.radio import managed_scan
+    monkeypatch.setattr(managed_scan, "recovery_rows", lambda: [])
 
 
 @pytest.fixture(autouse=True)
@@ -167,6 +216,11 @@ def no_wardrive_left_running(monkeypatch):
     yield
     for drive in started:
         engine.Wardrive.stop(drive)
+        # Production Stop deliberately does not wait for an optional cache
+        # writer. Settle this test's own writer before the next test measures
+        # file descriptors; a caller-owned shared history belongs to its fixture.
+        if drive._own_wifi_names:
+            assert drive.wifi_names.close(timeout=2.0) is not False
 
 
 @pytest.fixture(autouse=True)

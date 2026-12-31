@@ -17,6 +17,7 @@ def translated(monkeypatch):
     monkeypatch.setattr(language, "_messages", {
         "My nodes": "Mes nœuds", "Top connector": "Connecteur supérieur",
         "USB connection": "Connexion USB", "Name": "Nom", "Role": "Rôle",
+        "GPIO link": "Liaison GPIO", "Troubleshooting": "Dépannage",
         "Scanner": "Scanner traduit", "All supported": "Toutes prises en charge",
         "Scanning": "Balayage", "Scans": "Balaye", "Scans channel %s": "Balaye le canal %s",
         "not heard yet": "pas encore reçu", "No Wi-Fi adapter here covers %s GHz.": "Aucun adaptateur pour %s GHz.",
@@ -42,7 +43,7 @@ def translated(monkeypatch):
 
 def test_scout_and_node_menu_routes_stay_english_while_labels_switch(translated):
     assert [(key, str(label)) for key, label, *_ in scout_gpio.ScoutMenu.ENTRIES] == [
-        ("gpio", "Connecteur supérieur"), ("usb", "Connexion USB")]
+        ("gpio", "Liaison GPIO"), ("help", "Dépannage")]
     assert node_screen.ENTRIES[0][0] == "nodes"
     assert str(node_screen.ENTRIES[0][1]) == "Mes nœuds"
     assert node_screen.ENTRIES[0][1] == "My nodes"

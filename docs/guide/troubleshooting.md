@@ -14,6 +14,10 @@ In a terminal on the Cardputer, or over SSH, this command lists the adapters and
 
 ## Hardware screen messages
 
+For a Kali CardputerZero launch that stays at the launcher spinner, see [framebuffer startup diagnostics](framebuffer-startup.md). The reported `FBIOGET_FSCREENINFO` buffer error is a display initialization issue; changing GPS or scan settings does not repair it.
+
+For a listed Wi-Fi adapter that never receives networks, check for a hardware or software radio block in the [Wi-Fi adapter guide](wifi-adapters.md#an-adapter-is-present-but-never-finds-networks). A disconnected radio is not necessarily disabled, and an empty successful scan alone does not prove a fault.
+
 ### Wi-Fi adapters that do not start
 
 An adapter that is plugged in but has not started after 10 seconds gets a line with its name and one of these:
@@ -36,10 +40,14 @@ The wardrive screen also says "X is not starting. See Hardware."
 
 ### Wi-Fi adapters that work
 
+For a tri-band adapter missing 6 GHz, check **Settings > Diagnostics > Wi-Fi availability** and follow the [6 GHz diagnostic guide](six-ghz.md). An OS-disabled channel, an unreported capability and an empty successful scan are different conditions. Quartermaster's Country setting does not change the Pi's own Wi-Fi country.
+
 | Message | Meaning |
 | --- | --- |
 | Bands (2.4, 5, 6 GHz) and a number of sweeps | It scans. |
 | No usable bands reported | The adapter reports no band it can use. Replug it. |
+| Check OS Wi-Fi country for 6 GHz | Linux reports disabled 6 GHz channels and a world regulatory domain. Check the operating system's actual country; see the [6 GHz guide](six-ghz.md). |
+| 6 GHz disabled by Linux | The current driver report disables every reported 6 GHz frequency. Inspect the OS country, driver and firmware. Other enabled bands can continue scanning. |
 | Paused to save USB power | Power guard paused it. See [Power](power.md). |
 | Tuning undone to save USB power | Power guard turned Radio tuning off on it. |
 | Power save off · tx N dBm (limit N) | Radio tuning is on for it. |
@@ -47,6 +55,38 @@ The wardrive screen also says "X is not starting. See Hardware."
 | No Wi-Fi adapter found. Bluetooth still scans. Plug in a USB adapter any time. | No Wi-Fi at all. |
 
 Deep scan lines (**MON** and **DEEP**) are explained in [Deep scan](deep-scan.md#on-the-hardware-screen).
+
+### Wi-Fi scan busy, rejected or paused
+
+`Device or resource busy (-16)` means a scan request was refused at that moment. It does not by itself
+identify a disconnected USB device or a broken driver. An existing scan, an operating-system connection
+attempt or another radio owner can prevent a new request. A NetworkManager rejection and a kernel USB
+disconnect are separate conditions; record the exact message instead of treating them as the same fault.
+
+Channel sharing needs more driver and ownership support than an ordinary scan. If its bounded retries are
+exhausted, an adapter on **Auto** can resume ordinary scanning only after Quartermaster has released its
+previous scan ownership. Such a radio is reported as independent and may overlap coordinated radios. It
+does not count as confirmed shared-channel coverage. An explicit band selection remains paused when the
+available fallback cannot enforce that selection. Unfinished cleanup also remains paused rather than
+starting another scan over an uncertain owner. This compatibility decision uses capabilities and ownership,
+not an adapter brand or a fixed delay after plugging it in.
+
+At startup, a radio whose automatic-connection protection is not ready does not block a ready radio behind
+it. Quartermaster still prepares one owned radio at a time and rechecks waiting radios as their state changes.
+
+Disabling NetworkManager automatic connections is not the same as releasing management of a device.
+Quartermaster preserves preexisting unmanaged devices and does not change saved connection profiles to
+make a fallback work. Do not disable NetworkManager globally or apply an unmanaged rule to every Wi-Fi
+interface; the internal connection may be needed for internet access. See the
+[automatic-connection behavior](wifi-adapters.md#automatic-connections-during-a-wardrive).
+
+For a report, save the recording first, then export **Settings > Diagnostics** before quitting the app.
+The [support export](performance.md#export-a-support-report) includes the application version, kernel,
+driver, USB product ID and scan measurements without network names, coordinates or credentials. Include
+the adapter's exact model and hardware revision, the operating-system image/version, the visible error,
+and whether it happened at boot, hotplug or after scanning for a while. If a local NetworkManager rule or
+service changed the behavior, include its path and relevant lines after removing secrets; the product's
+advertised speed class alone is not enough to identify its Linux driver.
 
 ### USB power
 
@@ -131,7 +171,7 @@ See the message tables in [Aircraft and LoRa mesh](aircraft-and-lora.md).
 
 | Message | What to do |
 | --- | --- |
-| Waiting for GPS fix | Normal at the start. See [First start](first-start.md#waiting-for-a-gps-fix-nothing-is-logged-until-then). |
+| Waiting for GPS fix | Normal at the start. See [First start](first-start.md#waiting-for-a-gps-fix). |
 | No GPS found. Logging pauses until one has a fix. | Plug in a GPS. |
 | GPS fix lost. Logging pauses until it is back. | Give the GPS a view of the sky. |
 | GPS fix is too weak. Logging waits for a better one. | Wait, or lower **Settings > GPS accuracy needed**. |
@@ -186,11 +226,11 @@ A site's logo that stays a lettered badge is not a fault. The WiGLE and WDGWars 
 - "No Wi-Fi adapter found and Bluetooth is off": plug in an adapter, or turn **Settings > Bluetooth scan** on.
 - "Stop Recon first?": Recon and a wardrive never run together. Confirm to switch.
 
-**Nothing is logged.** The GPS has no fix yet. Nothing is counted or logged until it has. See [First start and the GPS](first-start.md).
+**Nothing is logged.** With **Record without GPS** set to **Off**, nothing is counted or logged before the first usable GPS fix. See [First start and the GPS](first-start.md). To retain local Wi-Fi and Bluetooth observations without coordinates, see [Record without a GPS fix](local-recordings.md).
 
-**The summary says "Nothing: GPS never had a fix".** The wardrive was stopped before the first fix. Start again once the GPS has one.
+**The summary says "Nothing: GPS never had a fix".** With **Record without GPS** set to **Off**, the wardrive was stopped before the first fix. Start again once the GPS has one, or enable an optional [local recording](local-recordings.md) mode for observations without coordinates.
 
-**Adapters keep dropping off, or the hub disconnects.** Not enough power. Use a powered hub of 3 to 4 A, fewer adapters, or smaller ones. See [Power and USB hubs](power.md).
+**Adapters keep dropping off, or the hub disconnects.** Power, cables, hubs, adapter firmware and drivers can all cause disconnects. Check the current boot's kernel messages and the Hardware screen before choosing a remedy; a disconnect alone does not identify the cause. Explicit under-voltage or over-current alarms support checking the power supply and using a suitable powered hub or fewer adapters. See [Wi-Fi availability](wifi-adapters.md#wi-fi-availability) and [Power and USB hubs](power.md).
 
 **Messages ask you to restart once.** The install added permissions that only apply after a restart. Restart the Cardputer once.
 
@@ -247,7 +287,7 @@ See also [Troubleshooting](../diy.md#troubleshooting) in the DIY guide.
 | --- | --- |
 | Restart the Pi once | Restart the Pi with `sudo reboot`. |
 | Update Quartermaster | Install the newest Pi package, as **Updating** under [Good to know](../diy.md#good-to-know) in the DIY guide shows. Run only step 3 of the manual install, then restart the Pi. |
-| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.5.9_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
+| Reinstall Quartermaster | Run the commands of step 3 of the [manual install](../diy.md#assemble-and-install-manually), but type the last one with `--reinstall`: `sha256sum --check SHA256SUMS && sudo apt install --reinstall ./quartermaster-pi_1.5.17_all.deb`. Without it, apt does nothing when this version is already installed. Then restart the Pi. |
 | Radio helper not found. Reinstall the Pi package from GitHub. | Switch the radio helper on with `sudo systemctl enable --now quartermaster-radio.socket`. If the message stays, reinstall the Pi package as the line above shows. |
 
 **Quartermaster closed.** After **Quit** on the menu, Quartermaster stays closed until the Pi starts again. Restart the Pi to open it. If Quartermaster stops because of an error, it opens again by itself after a few seconds.

@@ -104,11 +104,13 @@ def test_the_store_description_names_every_node_chip_and_the_node_limit():
 
 
 def test_the_readme_settings_table_lists_every_setting():
+    from quartermaster.ui.screens.settings import Settings
     readme = read(ROOT / "README.md")
     table = readme[readme.index("\n## Settings\n"):readme.index("\n## Logs\n")]
     rows = [line.split("|")[2].strip() for line in table.splitlines() if line.startswith("|") and line.count("|") > 3]
-    for _, items in config.SECTIONS:
-        for _, label, _, _ in items:
+    visible = Settings(cardputer=True).items + Settings(diy=True, waveshare=True).items
+    for key, label, _, _ in visible:
+        if key is not None:
             assert any(row == label or row.startswith(label + " (") for row in rows), label
     for _, label, _, _ in config.NODE_SETTINGS:
         assert label not in rows, label

@@ -57,11 +57,13 @@ def test_player_reports_bounded_pending_coalesced_and_expired_counts(tmp_path, m
     accepted = [player.play("ping", "high", kind="busy", each=True) for _ in range(200)]
     assert sum(accepted) == tones.EACH_MAX
     assert player.audio_status() == {"pending": tones.EACH_MAX, "coalesced": 200 - tones.EACH_MAX,
-                                     "expired": 0, "played": 0, "failures": 0}
+                                     "expired": 0, "played": 0, "failures": 0,
+                                     "custom_decode_failures": 0, "custom_fallbacks": 0}
     clock.advance(tones.EACH_EXPIRE_SECONDS + 0.1)
     assert player.step() is None
     assert player.audio_status() == {"pending": 0, "coalesced": 200 - tones.EACH_MAX,
-                                     "expired": tones.EACH_MAX, "played": 0, "failures": 0}
+                                     "expired": tones.EACH_MAX, "played": 0, "failures": 0,
+                                     "custom_decode_failures": 0, "custom_fallbacks": 0}
 
 
 def test_retry_cannot_hide_overflow_when_new_detections_filled_the_queue(tmp_path, monkeypatch):

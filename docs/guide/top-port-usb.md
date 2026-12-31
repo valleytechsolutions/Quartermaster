@@ -37,7 +37,7 @@ From 1.5.4, in **Settings > Top board**, use **Standard** for this USB board. Ba
 
 1. Save and stop a drive, shut the CardputerZero down, and remove external power before fitting or removing the expansion board. M5Stack does not support hot-swapping the top-port caps.
 2. Align the board's **5V**, **GND**, **D−** and **D+** labels with the matching contacts. Do not fit a Cap LoRa-1262 or CardConverter V2 on the same connector.
-3. Start the CardputerZero and Quartermaster. Set **Settings → GPS → Top port USB → On**.
+3. In the candidate, use **Settings > Top connector > USB board** and follow its powered-off hardware changeover. The saved route applies on the next device boot. Earlier releases use **Settings > GPS > Top port USB > On**. See the [connector guide](top-connector.md) for current status and Scout/C5 Serial restrictions.
 4. Plug the USB peripheral into the socket. Check **Hardware** for the device and its driver. Wi-Fi adapters, receivers and nodes use their usual Quartermaster screens after Linux recognizes them.
 
 The preference is saved. Quartermaster requests USB mode again on later starts after its cap check. A USB peripheral can be connected to the installed socket normally; the power-off rule above is for attaching or removing the expansion board itself.
@@ -71,7 +71,7 @@ All ports share the CardputerZero's USB bandwidth and power budget. A second soc
 ## Shared pins and other boards
 
 - **Cap LoRa-1262:** uses the shared contacts as GPIO. A detected cap keeps USB mode off. Change top-port hardware with power off.
-- **CardConverter V2:** uses GPIO23 for A1 C3 and GPIO26 for its switchable IR/auxiliary signal. Its presence is not detected by the LoRa-cap check. Keep **Top port USB Off** and treat converter support as pending the [integration review](cardconverter-v2.md).
+- **CardConverter V2:** uses GPIO23 for A1 C3 and GPIO26 for its switchable IR/auxiliary signal. Its presence is not detected by the LoRa-cap check. Keep header USB off using the matching Top board profile and treat converter support as pending the [integration review](cardconverter-v2.md).
 - **Top-port TX/RX:** the UART on GPIO14/15 is a different pair from USB D+/D−. An ESP32 node wired to the UART is not a USB device and will not appear in `lsusb`.
 - **DIY Raspberry Pi:** has a separate installation and USB arrangement; this CardputerZero switch is not offered there.
 

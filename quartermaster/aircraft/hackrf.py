@@ -1,4 +1,4 @@
-"""Experimental 2.4 MS/s HackRF receive transport, independent of the aircraft UI.
+"""2.4 MS/s HackRF receive transport, independent of the aircraft UI.
 
 HackRF's recommended hardware rate is >=8 MS/s. This lower-rate compatibility
 path deliberately matches dump1090-fa's 2.4 MS/s demodulator; it does not promise
@@ -171,7 +171,7 @@ def _close(stream):
             pass
 
 
-def _capture(argv, launcher, timeout):
+def _capture(argv, launcher, timeout, cancelled=None):
     """Help/version only, bounded in both bytes and time, including descendants."""
     child = launcher(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                      close_fds=True, start_new_session=True, bufsize=0)
@@ -182,6 +182,8 @@ def _capture(argv, launcher, timeout):
             ready.register(child.stdout, selectors.EVENT_READ)
             until = time.monotonic() + timeout
             while time.monotonic() < until:
+                if cancelled is not None and cancelled():
+                    raise Unavailable("Check cancelled")
                 for key, _ in ready.select(min(POLL, max(0.0, until - time.monotonic()))):
                     block = os.read(key.fd, min(CHUNK, HELP_LIMIT + 1 - len(data)))
                     if not block:
@@ -198,15 +200,15 @@ def _capture(argv, launcher, timeout):
         _close(child.stdout)
 
 
-def probe(transfer, decoder, *, launcher=subprocess.Popen, timeout=3.0):
+def probe(transfer, decoder, *, launcher=subprocess.Popen, timeout=3.0, cancelled=None):
     """Validate the known FlightAware 2.4 MS/s input/stdout contract without RF.
 
 No arbitrary dump1090 fork is assumed compatible merely because it accepts raw
 input. Both help and version requests occur before acquiring or opening USB.
 """
     try:
-        help_transfer = _capture([str(transfer), "-h"], launcher, timeout)
-        help_decoder = _capture([str(decoder), "--help"], launcher, timeout)
+        help_transfer = _capture([str(transfer), "-h"], launcher, timeout, cancelled)
+        help_decoder = _capture([str(decoder), "--help"], launcher, timeout, cancelled)
     except (OSError, subprocess.SubprocessError) as exc:
         raise Unavailable("Install compatible hackrf and dump1090-fa tools: %s" % type(exc).__name__) from exc
     for option in ("-d", "-r", "-f", "-s", "-b", "-a", "-p", "-l", "-g"):
@@ -220,7 +222,7 @@ input. Both help and version requests occur before acquiring or opening USB.
     if not re.search(r"--raw[^\n]*(?:hex|messages)", help_decoder, re.I) or "stdin" not in help_decoder.lower():
         raise Unavailable("The decoder does not advertise the required stdin and raw stdout contract")
     try:
-        version = _capture([str(decoder), "--version"], launcher, timeout)
+        version = _capture([str(decoder), "--version"], launcher, timeout, cancelled)
     except (OSError, subprocess.SubprocessError) as exc:
         raise Unavailable("The decoder could not confirm its version") from exc
     if "dump1090-fa" not in version.lower():
@@ -247,8 +249,11 @@ stays bounded if it stops. stop() cancels even when either pipe is full. There i
 no synthetic pid: use stop(), not a legacy single-process killpg operation.
 """
 
+    decoder_ended = "The aircraft decoder ended (exit %d)"
+    pipe_failed = "The aircraft receiver pipe failed (%s)"
+
     def __init__(self, tools, serial, *, lock_dir=None, prefix=(), lna=32, vga=32, launcher=subprocess.Popen):
-        receive, decode = commands(tools, serial, lna, vga, prefix)
+        receive, decode = self.commands(tools, serial, lna, vga, prefix)
         self._stop = threading.Event()
         self._done = threading.Event()
         self._guard = threading.Lock()
@@ -281,6 +286,14 @@ no synthetic pid: use stop(), not a legacy single-process killpg operation.
         with self._guard:
             return self._error
 
+    @staticmethod
+    def commands(tools, serial, lna, vga, prefix):
+        return commands(tools, serial, lna, vga, prefix)
+
+    @staticmethod
+    def convert_iq(block):
+        return block.translate(XOR)
+
     def stderr_tail(self):
         with self._guard:
             return {name: value.decode("utf-8", "replace") for name, value in self._tails.items()}
@@ -296,7 +309,7 @@ no synthetic pid: use stop(), not a legacy single-process killpg operation.
     def stop(self):
         finished = self._thread is None or not self._thread.is_alive()
         self._stop.set()
-        if self._thread is not None:
+        if self._thread is not None and self._thread.ident is not None:
             self._thread.join(4 * STOP_WAIT + 2 * POLL)
             if self._thread.is_alive():
                 _signal(self._children, signal.SIGKILL)
@@ -387,7 +400,7 @@ no synthetic pid: use stop(), not a legacy single-process killpg operation.
                                     _close(sink)
                                 continue
                             if key.data == "iq":
-                                pending = block.translate(XOR)
+                                pending = self.convert_iq(block)
                                 ready.unregister(source)
                                 ready.register(sink, selectors.EVENT_WRITE, "write")
                             else:
@@ -400,7 +413,7 @@ no synthetic pid: use stop(), not a legacy single-process killpg operation.
                         self._failed(detail)
                         break
                     if decoded is not None:
-                        self._failed("The aircraft decoder ended (exit %d)" % decoded)
+                        self._failed(self.decoder_ended % decoded)
                         break
                     if eof and not pending and time.monotonic() - ended_at > 1.0:
                         # Live capture is not expected to finish without a stop.
@@ -408,7 +421,7 @@ no synthetic pid: use stop(), not a legacy single-process killpg operation.
                         break
         except (OSError, ValueError) as exc:
             if not self._stop.is_set():
-                self._failed("The aircraft receiver pipe failed (%s)" % type(exc).__name__)
+                self._failed(self.pipe_failed % type(exc).__name__)
         finally:
             if self._cleanup():
                 self.returncode = 0 if self._stop.is_set() else 1

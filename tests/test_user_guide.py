@@ -24,7 +24,7 @@ SCREEN_WORDS = {
                                    "Raspberry Pi DIY"),
     "quartermaster/ui/screens": ("Plug in a USB GPS or connect a receiver through gpsd.", "Check adapter",
                                  "GPS searching", "No fix yet", "Start wardrive", "Stop wardrive",
-                                 "New wardrive", "Upload again", "Test keys", "Radio for aircraft (RTL-SDR)",
+                                 "New wardrive", "Upload this log", "Test keys", "Radio for aircraft (RTL-SDR)",
                                  "K3: Aircraft", "Add your upload keys under Settings > Keys.",
                                  "Automatic uploads are off. Hold K3 and choose Upload now.",
                                  "GPS fix lost. Logging pauses until it is back."),
@@ -211,10 +211,10 @@ def test_the_pi_keys_in_the_guide_match_the_buttons_of_the_hat():
 
 
 def test_the_index_says_a_pi_has_nearly_the_same_settings():
-    cardputer, pi = screens.Settings(), screens.Settings(diy=True)
+    cardputer, pi = screens.Settings(cardputer=True), screens.Settings(diy=True)
     missing = {key for key, _, _, _ in cardputer.items if key} - {key for key, _, _, _ in pi.items if key}
-    assert missing == {"lora", "gps_power", "top_port", "top_usb", "top_board", "top_board_status", "top_module",
-                       "usb_warn_ma", "system_clock"}
+    assert missing == {"lora", "gps_power", "top_connector", "top_board", "top_board_status", "top_module",
+                       "usb_warn_ma", "system_clock", "scout_status"}
     assert "same screens and nearly the same settings" in read(GUIDE / "README.md")
     settings = diy_part(read(GUIDE / "settings.md"))
     for key, label, _, _ in cardputer.items:

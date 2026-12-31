@@ -6,7 +6,6 @@ import io
 import json
 import shutil
 import subprocess
-import types
 import urllib.parse
 import wave
 
@@ -238,19 +237,30 @@ def test_mp3_files_copied_in_are_tones_when_ffmpeg_can_play_them(folder, monkeyp
     assert tones.my_tones() == ("my:Power Up (theme)", "my:zap")
     calls = []
 
-    def run(argv, **kwargs):
+    class Decoded:
+        stdout = None
+
+        def __init__(self, raw, returncode=0):
+            self.raw, self.returncode = raw, returncode
+
+        def communicate(self, timeout):
+            return self.raw, None
+
+        def poll(self):
+            return self.returncode
+
+    def decode(argv, **kwargs):
         calls.append(argv)
         whole = wav(1.0, tones.RATE, 1, 2)
         at = whole.find(b"data")
         streamed = bytearray(whole)          # as ffmpeg writes to a pipe: no lengths in the header
         streamed[4:8] = streamed[at + 4:at + 8] = bytes([255]) * 4
-        return types.SimpleNamespace(returncode=0, stdout=bytes(streamed))
-    monkeypatch.setattr(tones.subprocess, "run", run)
+        return Decoded(bytes(streamed))
+    monkeypatch.setattr(tones.subprocess, "Popen", decode)
     samples = tones.render("my:Power Up (theme)", "high")
     assert abs(len(samples) - tones.RATE) <= 2 and calls[0][0] == "/usr/bin/ffmpeg"
     assert calls[0][calls[0].index("-t") + 1] == "6" and calls[0][calls[0].index("-i") + 1].endswith(".MP3")
-    monkeypatch.setattr(tones.subprocess, "run", lambda argv, **kwargs: types.SimpleNamespace(returncode=1,
-                                                                                             stdout=b""))
+    monkeypatch.setattr(tones.subprocess, "Popen", lambda argv, **kwargs: Decoded(b"", returncode=1))
     with pytest.raises(ValueError):
         tones.render("my:Power Up (theme)", "high")
 

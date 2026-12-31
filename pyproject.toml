@@ -30,7 +30,14 @@ version = { attr = "quartermaster.__version__" }
 include = ["quartermaster*"]
 
 [tool.setuptools.package-data]
-quartermaster = ["assets/**/*"]
+quartermaster = [
+    "assets/**/*",
+    "sdr/native/receive_demod.c",
+    "vendor/pingequa_sync2w/LICENSE",
+    "vendor/pingequa_sync2w/ORIGIN.md",
+    "vendor/pingequa_sync2w/sync2w_fast.c",
+    "vendor/pingequa_sync2w/qm_sync2w_worker.c",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

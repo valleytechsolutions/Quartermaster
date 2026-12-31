@@ -92,13 +92,14 @@ that is plugged in or through other nodes on the way.</p>
 channels and leaves the many 5 GHz channels to the C5s. Mix them as you like, up to 20 nodes.</p>
 
 <h2>Flash a board</h2>
-<p class="warn"><strong>Scout Cap:</strong> choose <strong>Scout Cap USB</strong> or
-<strong>Scout Cap GPIO (experimental)</strong> in the CardputerZero app's <strong>Node &gt; Flash a node</strong>.
-Both use detached USB flashing; the GPIO image needs separate host setup for seated operation.
-The buttons on this page install standard node
-images and must not be used for Scout. Power everything off and detach Scout from the CardputerZero before
-connecting its USB cable; keep it detached throughout USB flashing and use.
-<a href="https://github.com/valleytechsolutions/Quartermaster/blob/main/docs/Scout-Cap.md">Scout instructions</a>.</p>
+<p class="warn"><strong>Scout Cap:</strong> choose <strong>Scout Cap Companion</strong> in the
+CardputerZero app's <strong>Node &gt; Flash a node</strong> for the official Pingequa Scout Cap v0.4.1
+firmware and seated SYNC-2W host profile. First install erases Scout settings and requires detached
+native USB. Host GPIO migration remains separate. <strong>Legacy Scout USB</strong> and
+<strong>Legacy Scout FLOW2</strong> serve their matching older workflows.
+The buttons on this page install standard node images and must not be used for Scout.
+Power off and disconnect powered accessories before detaching or reseating; keep Scout USB empty while seated.
+<a href="https://github.com/valleytechsolutions/Quartermaster/blob/main/docs/Scout-Companion.md">Scout Companion instructions</a>.</p>
 <p><strong>Updating an existing C5 or C6 to Node 1.3.1:</strong> install the accompanying Quartermaster
 <strong>1.5.6 application</strong> first. Older stable app versions lack its identity repair. After a browser
 update, open <strong>Node &gt; My nodes</strong>. If it shows <strong>Identity changed</strong>, select the node and

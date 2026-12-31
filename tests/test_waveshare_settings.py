@@ -102,7 +102,7 @@ def test_startup_scopes_saved_rotation_and_hg_to_waveshare(tmp_path, monkeypatch
     from quartermaster import __main__
     from quartermaster.logbook.gnss import GPS
     from quartermaster.modes import engine
-    from quartermaster.system import hg_hat
+    from quartermaster.system import hg_hat, update_client
     from quartermaster.ui import app as app_module, display, hat, keys
 
     panel, keyboard = Mock(profile=profile), Mock()
@@ -131,7 +131,9 @@ def test_startup_scopes_saved_rotation_and_hg_to_waveshare(tmp_path, monkeypatch
             assert options["hw"]._battery_reader is factory.return_value.battery
             panel.set_rotation.assert_called_once_with(180)
             keyboard.set_rotation.assert_called_once_with(180)
-        return Mock(logs_dir=tmp_path)
+        return Mock(logs_dir=tmp_path, _update_target=None)
 
     monkeypatch.setattr(app_module, "App", create)
+    monkeypatch.setattr(update_client, "handoff", lambda *args, **kwargs:
+                        pytest.fail("Ordinary Waveshare startup must not start an update"))
     assert __main__.main(["--display", profile, "--no-splash"]) == 0

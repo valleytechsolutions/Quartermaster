@@ -280,7 +280,8 @@ def test_wdgwars_takes_aircraft_as_signed_records_without_changing_the_saved_fil
     envelope = json.loads(request["body"])
     assert envelope["sig"] == hmac.new(KEYS["wdgwars_key"].encode(),
                                        (envelope["nonce"] + envelope["data"]).encode(), hashlib.sha256).hexdigest()
-    assert json.loads(base64.b64decode(envelope["data"])) == {"aircraft": adsb.wdgwars_records(adsb.load(path))}
+    assert json.loads(base64.b64decode(envelope["data"])) == {
+        "networks": [], "aircraft": adsb.wdgwars_records(adsb.load(path)), "meshcore_nodes": []}
     assert path.read_bytes() == before
     site.replies[("POST", "/api/upload")] = (200, {"ok": True, "aircraft_imported": 0, "aircraft_already_seen": 2})
     assert uploads.upload("wdgwars", path, KEYS, site.endpoints).state == uploads.DUPLICATE
@@ -410,7 +411,7 @@ def test_a_damaged_aircraft_or_mesh_file_is_refused_and_the_logs_after_it_still_
     assert up.ledger.entry(damaged.name, "wardrift")["detail"] == "The %s file cannot be read" % kind
 
 
-def test_with_only_when_asked_no_next_try_is_promised(tmp_path, monkeypatch):
+def test_manual_batch_promises_bounded_retries_then_requires_another_request(tmp_path, monkeypatch):
     from quartermaster.ui import gfx, screens
     monkeypatch.setattr(uploads, "BACKOFF", (0.3,) * 5)
     monkeypatch.setattr(uploads, "IDLE_CHECK", 0.1)
@@ -431,14 +432,19 @@ def test_with_only_when_asked_no_next_try_is_promised(tmp_path, monkeypatch):
     up.start()
     try:
         up.kick(manual=True)
-        assert until(lambda: len(calls) == 3)
-        time.sleep(0.6)
+        assert until(lambda: up.status()["next_try"] is not None)
         status = up.status()
-        assert len(calls) == 3 and status["next_try"] is None
+        assert len(calls) == 3 and status["manual_waiting"] == 3
+        assert "Next try in" in screens.Uploads.headline(status, time.time())[0]
+        assert until(lambda: up.status()["manual_paused"] == 3 and up.status()["next_try"] is None)
+        assert len(calls) == 3 * uploads.MAX_MANUAL_FAILURES
+        time.sleep(0.2)  # Further idle wakeups cannot renew exhausted manual permission.
+        assert len(calls) == 3 * uploads.MAX_MANUAL_FAILURES
+        status = up.status()
         assert screens.Uploads.headline(status, time.time()) == ("3 uploads waiting. Press OK to send", gfx.AMBER)
         cfg["auto_upload"] = True
         up.kick()
-        assert until(lambda: up.status()["next_try"] is not None) and len(calls) >= 6
+        assert until(lambda: up.status()["next_try"] is not None) and len(calls) >= 3 * (uploads.MAX_MANUAL_FAILURES + 1)
         cfg["auto_upload"] = False
         assert up.status()["next_try"] is None
     finally:
@@ -505,7 +511,7 @@ def test_an_upload_list_that_cannot_be_saved_is_noted_and_holds_the_uploads_unti
     accounts.save({"wdgwars_key": "f" * 64}, acc)
     monkeypatch.setattr(faults, "path", tmp_path / "errors.log")
     real = os.replace
-    full = [True]
+    full = [False]
 
     def replace(src, dst):
         if full[0] and str(dst).endswith("uploads.json"):
@@ -515,14 +521,56 @@ def test_an_upload_list_that_cannot_be_saved_is_noted_and_holds_the_uploads_unti
     sends = []
 
     def sender(service, path, *args, **kwargs):
+        info = path.stat()
+        bound = uploads.Ledger(tmp_path / "uploads.json").entry(path.name, service)
+        assert bound["source"] == {"size": info.st_size, "mtime_ns": info.st_mtime_ns}
+        if not sends:
+            full[0] = True  # The initial binding saved; now fail the delivery receipt.
         sends.append(path.name)
         return uploads.Outcome(uploads.DONE, "ok")
     up = uploads.Uploader(tmp_path, {}, accounts_path=acc, sender=sender)
     assert up.run_pass() is True and len(sends) == 1
-    assert not (tmp_path / "uploads.json").exists() and not (tmp_path / ".uploads.json").exists()
+    assert uploads.Ledger(tmp_path / "uploads.json").state(sends[0], "wdgwars") == uploads.RETRY
+    assert not (tmp_path / ".uploads.json").exists()
     assert "Saving the upload list" in (tmp_path / "errors.log").read_text()
     assert up.run_pass() is True and len(sends) == 1
     full[0] = False
     assert up.run_pass() is False and len(sends) == 2
     again = uploads.Uploader(tmp_path, {}, accounts_path=acc, sender=sender)
     assert again.run_pass() is False and len(sends) == 2
+
+
+@pytest.mark.parametrize("status", [302, 404])
+def test_an_upload_address_that_is_away_is_tried_again_before_the_file_is_refused(site, tmp_path, status):
+    log = make_log(tmp_path / "logs")
+    site.accept_everything()
+    site.replies[("POST", "/api/v2/upload-csv")] = (status, {})
+    up = uploader(tmp_path, site)
+    for _ in range(uploads.MISSING_LIMIT - 1):
+        assert up.run_pass() is True
+        assert up.marks(log.name)["wdgwars"] == "waiting"
+    assert "unavailable (%d). Will try again" % status in up.ledger.entry(log.name, "wdgwars")["detail"]
+    site.accept_everything()
+    assert up.run_pass() is False and up.marks(log.name)["wdgwars"] == "done"
+
+
+def test_an_upload_address_that_stays_away_does_not_hold_up_the_files_behind_it(site, tmp_path):
+    log = make_log(tmp_path / "logs")
+    site.accept_everything()
+    site.replies[("POST", "/api/v2/upload-csv")] = (404, {})
+    up = uploader(tmp_path, site)
+    passes = [up.run_pass() for _ in range(uploads.MISSING_LIMIT)]
+    assert passes == [True] * (uploads.MISSING_LIMIT - 1) + [False]
+    entry = up.ledger.entry(log.name, "wdgwars")
+    assert entry["state"] == uploads.REJECTED and entry["detail"].endswith("(404). Tried 5 times")
+    count = len(site.requests)
+    assert up.run_pass() is False and len(site.requests) == count
+
+
+def test_the_saved_keys_reach_the_disk_before_they_replace_the_old_ones(tmp_path, monkeypatch):
+    steps, sync, replace = [], os.fsync, os.replace
+    monkeypatch.setattr(accounts.os, "fsync", lambda fd: (steps.append("sync"), sync(fd)))
+    monkeypatch.setattr(accounts.os, "replace", lambda *args: (steps.append("replace"), replace(*args)))
+    accounts.save(KEYS, tmp_path / "accounts.json")
+    assert steps == ["sync", "replace"] and accounts.load(tmp_path / "accounts.json") == accounts.load(
+        tmp_path / "accounts.json") and json.loads((tmp_path / "accounts.json").read_text())["wdgwars_key"] == "f" * 64

@@ -15,6 +15,7 @@ ENTRIES = (
     ("listen", ui_message("Listen"), "speaker", ui_message("A frequency, heard through the speaker")),
     ("stick", ui_message("Stick"), "chip", ui_message("The RTL-SDR stick itself, and a check of it")),
     ("spectrum", ui_message("Spectrum"), "tower", ui_message("A short band check with RTL-SDR or HackRF")),
+    ("hackrf", "HackRF", "chip", ui_message("Host tools only. No receiver is opened.")),
 )
 HELP = {
     "aircraft": ui_message("Every aircraft heard, its details and route, and captures."),
@@ -22,6 +23,7 @@ HELP = {
     "listen": ui_message("Receive only. What you may listen to differs by country."),
     "stick": ui_message("Which stick it is, who uses it, a health check and its clock."),
     "spectrum": ui_message("Receive only. Stops for collection; no raw recording."),
+    "hackrf": ui_message("Host tools only. No receiver is opened."),
 }
 ROW = 27
 
@@ -31,7 +33,10 @@ def entries(app):
     fits = getattr(app.cap, "cardputer", not app.square) or getattr(app.cap, "usb_supported", False)
     found = tuple(entry for entry in ENTRIES if entry[0] != "lora" or fits)
     if getattr(app, "cfg", {}).get("adsb_source") == "hackrf":
-        return tuple((*entry[:3], ui_message("Aircraft with the selected HackRF (experimental)"))
+        return tuple((*entry[:3], ui_message("Aircraft with the selected HackRF"))
+                     if entry[0] == "aircraft" else entry for entry in found)
+    if getattr(app, "cfg", {}).get("adsb_source") == "adsbee":
+        return tuple((*entry[:3], ui_message("Decoded aircraft with the selected ADSBee USB receiver"))
                      if entry[0] == "aircraft" else entry for entry in found)
     return found
 
@@ -51,26 +56,28 @@ def stick(app):
     if count is not None:
         return ui_message("%d heard") % count, GREEN
     if app.sky is not None:
-        if app.cfg.get("adsb_source") == "hackrf" and app.sky.status()["state"] != adsb.RUNNING:
+        if app.cfg.get("adsb_source") in ("hackrf", "adsbee") and app.sky.status()["state"] != adsb.RUNNING:
             return ui_message("Unavailable"), AMBER
         return ui_message("Listening"), GREEN
-    plugged = bool(getattr(app.hw, "hackrfs" if app.cfg.get("adsb_source") == "hackrf" else "sdr", []))
+    selected_adsbee = app.cfg.get("adsb_source") == "adsbee"
+    plugged = bool(getattr(app.hw, "adsbees" if selected_adsbee else "hackrfs" if app.cfg.get("adsb_source") == "hackrf" else "sdr", []))
+    missing = ui_message("No receiver") if selected_adsbee else ui_message("No stick")
     if app.wardriving:
         live = app.drive.aircraft
         if live is None:
-            return (ui_message("Off in this wardrive"), MUTED) if plugged else (ui_message("No stick"), MUTED)
+            return (ui_message("Off in this wardrive"), MUTED) if plugged else (missing, MUTED)
         state = live.status()["state"]
         if state == adsb.NO_DONGLE:
-            return ui_message("No stick"), MUTED
+            return missing, MUTED
         return (ui_message("Restarting"), AMBER) if state == adsb.FAILED else (ui_message("Unavailable"), AMBER)
     if sky_ready(app)[0]:
         return ui_message("Ready"), GOLD
-    return (ui_message("Unavailable"), AMBER) if plugged else (ui_message("No stick"), MUTED)
+    return (ui_message("Unavailable"), AMBER) if plugged else (missing, MUTED)
 
 
 def value(app, key):
     """What an entry says on the right, and its color."""
-    if key == "spectrum":
+    if key in ("spectrum", "hackrf"):
         return ui_message("On demand"), MUTED
     if key == "stick":
         return stick_screens.value(app)
@@ -85,11 +92,16 @@ def tile(app):
     if count is not None:
         return ui_message("%d aircraft") % count, GREEN
     text, color = stick(app)
+    if getattr(app, "cfg", {}).get("adsb_source") == "adsbee":
+        return text, color
     return {"Ready": (ui_message("SDR ready"), MUTED), "No stick": (ui_message("No SDR"), MUTED), "Off in this wardrive": (ui_message("SDR off"), MUTED),
             "Restarting": (ui_message("SDR restarting"), AMBER), "Unavailable": (ui_message("SDR unavailable"), AMBER)}.get(text, (text, color))
 
 
 def open_entry(app, key):
+    if key == "hackrf":
+        from quartermaster.ui.hackrf_screens import HackRFCheck
+        return app.push(HackRFCheck())
     if key == "spectrum":
         from quartermaster.ui.spectrum_screens import Spectrum
         return app.push(Spectrum())

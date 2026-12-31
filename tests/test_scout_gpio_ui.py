@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from quartermaster.system import hardware
-from quartermaster.ui import node_screen, scout_gpio as ui, screens
+from quartermaster.ui import node_screen, scout_gpio as ui, scout_link, screens
 from quartermaster.ui.scout_usb import ScoutUSB
 from tests.fakes import Boards, Display, FakeNode
 from tests.test_nodes import NATIVE, ONE, Rig
@@ -64,12 +64,12 @@ def test_node_menu_and_both_transport_pages_are_passive(tmp_path, drawn, no_phys
     press(app, "S")
     assert isinstance(app.screen, ui.ScoutMenu)
     text = screen_text(app, drawn)
-    assert "Top connector" in text and "USB connection" in text
+    assert "GPIO link" in text and "Troubleshooting" in text
     press(app, "ENTER")
-    assert isinstance(app.screen, ui.ScoutGPIO)
-    assert "Not checked" in screen_text(app, drawn)
+    assert isinstance(app.screen, scout_link.ScoutLinkStatus)
+    assert "Host check" in screen_text(app, drawn)
     press(app, "ESC", "DOWN", "ENTER")
-    assert isinstance(app.screen, ScoutUSB)
+    assert isinstance(app.screen, scout_link.ScoutHelp)
     assert not no_physical_gpio_checks and not rig.bus.ports and app.cfg == before
 
 
@@ -82,7 +82,7 @@ def test_settings_has_explicit_cardputer_only_status_action(tmp_path, drawn, no_
     app.open("Settings")
     screen = app.screen
     screen.index = next(index for index, row in enumerate(screen.items) if row[0] == "scout_status")
-    assert "Scout Cap status" in screen_text(app, drawn)
+    assert "Scout Cap" in screen_text(app, drawn)
     press(app, "ENTER")
     assert isinstance(app.screen, ui.ScoutMenu)
     assert not no_physical_gpio_checks and not rig.bus.ports and app.cfg == before
@@ -122,7 +122,9 @@ def test_nodes_row_opens_details_and_retains_last_check_without_persisting_a_nod
     app.open_nodes()
     press(app, "ENTER")
     page = app.screen
-    assert isinstance(page, ui.ScoutGPIO)
+    assert isinstance(page, scout_link.ScoutLinkStatus)
+    press(app, "ESC")
+    page = open_gpio(app)
     assert "ESP32-C5" in screen_text(app, drawn)
     checks = []
 
@@ -138,7 +140,7 @@ def test_nodes_row_opens_details_and_retains_last_check_without_persisting_a_nod
     text = screen_text(app, drawn)
     assert "Last verified" in text and "Top connector" in text
     assert "Ready" not in text and "Scanning" not in text
-    press(app, "ENTER")
+    page = open_gpio(app)
     text = screen_text(app, drawn)
     assert "Pingequa 1.1.0" in text and "Verified at last check" in text
     assert len(checks) == 1 and app.cfg == before and not rig.bus.ports
@@ -146,18 +148,18 @@ def test_nodes_row_opens_details_and_retains_last_check_without_persisting_a_nod
     assert not rig.manager.known() and not rig.manager.found()
 
 
-def test_node_and_settings_shortcuts_focus_the_same_scout_entry(tmp_path, monkeypatch):
+def test_unsaved_scout_shortcuts_offer_the_same_passive_gpio_check(tmp_path, monkeypatch):
     monkeypatch.setattr(ui.scout_gpio, "configured", lambda **kwargs: True)
     app, _ = app_with_nodes(tmp_path)
     app.open("Node")
     press(app, "S")
-    assert isinstance(app.screen, screens.Nodes)
-    assert app.screen.rows(app)[app.screen.index][0] == "scout-gpio"
+    assert isinstance(app.screen, ui.ScoutMenu)
+    assert app.screen.ENTRIES[app.screen.index][0] == "gpio"
     app.open("Settings")
     app.screen.index = next(i for i, row in enumerate(app.screen.items) if row[0] == "scout_status")
     press(app, "ENTER")
-    assert isinstance(app.screen, screens.Nodes)
-    assert app.screen.rows(app)[app.screen.index][0] == "scout-gpio"
+    assert isinstance(app.screen, ui.ScoutMenu)
+    assert app.screen.ENTRIES[app.screen.index][0] == "gpio"
 
 
 def test_my_nodes_keeps_detached_usb_status_accessible(tmp_path, monkeypatch, no_physical_gpio_checks):

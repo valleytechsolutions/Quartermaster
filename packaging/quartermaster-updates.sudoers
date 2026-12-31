@@ -1,0 +1,3 @@
+# The accounts that run the DIY app may install only a verified stable Pi app update.
+# The fixed helper independently validates the version, release, package and host state.
+_quartermaster, %quartermaster-radio ALL=(root) NOPASSWD: /usr/bin/python3 ^-I -B /usr/lib/quartermaster/update_install[.]py --platform pi --version [0-9]+[.][0-9]+[.][0-9]+$

@@ -168,11 +168,13 @@ def test_the_readme_says_which_quartermaster_to_get_before_anything_else():
 def test_the_readme_says_which_version_it_is_for_and_that_the_two_versions_can_differ():
     text = read(README)
     which = section(text, "## Which Quartermaster do I need?")
-    assert "version numbers can differ" in which and "This page is for Quartermaster %s." % VERSION in which
+    documented = STABLE_VERSION if "~" in VERSION else VERSION
+    assert "version numbers can differ" in which and "This page is for Quartermaster %s." % documented in which
     assert "**About**" in which and "](CHANGELOG.md)" in which
     assert "\n## %s\n" % VERSION in read(ROOT / "CHANGELOG.md")
     if "~" in VERSION:
-        assert "**local test preview**" in which
+        assert "**%s test candidate**" % VERSION in which
+        assert "Published downloads below remain %s until the candidate passes acceptance." % STABLE_VERSION in which
         assert REPO + "/releases/tag/v" + STABLE_VERSION in which
         assert REPO + "/releases/tag/v" + VERSION not in text
     assert '"Version %s" % __version__' in read(ROOT / "quartermaster/ui/screens/about.py")

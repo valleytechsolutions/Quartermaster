@@ -136,6 +136,11 @@ VOICE = {"oo": ((380, 160, 1.0), (950, 200, 0.7), (2700, 300, 0.4), (3600, 400, 
 # MY_SECONDS are played. An MP3 needs ffmpeg, which plays it once into the tone cache.
 MY = "my:"
 MY_SECONDS = 6.0
+# Decode before an ordinary alert's ten-second queue deadline. A damaged or slow
+# custom file must not hold the audio worker for longer than the alert can live.
+MY_DECODE_TIMEOUT = 5.0
+MY_RETRY_SECONDS = 60.0
+MY_FALLBACK = "beep"
 SOUNDS = "tones"        # the folder, next to logs
 MY_LIMIT = 20
 MY_BYTES = 4 * 1024 * 1024
@@ -144,6 +149,10 @@ MY_ENDINGS = (".wav", ".mp3")       # a WAV wins over an MP3 of the same name
 MY_NAME = re.compile(r"[^\x00-\x1f/\\.][^\x00-\x1f/\\]{0,47}")
 _folder = None
 _ffmpeg = []
+
+
+class SoundCancelled(ValueError):
+    """Preparation was intentionally cancelled; it is not a broken sound file."""
 
 
 def use_folder(folder):
@@ -207,24 +216,49 @@ def known(tone):
     return tone in TONES or my_path(tone) is not None
 
 
-def read_sound(path):
+def read_sound(path, *, cancel=None):
     """One of your sound files as read_wav gives it. An MP3 is played into a WAV by ffmpeg first."""
+    if cancel is not None and cancel.is_set():
+        raise SoundCancelled("sound preparation stopped")
     path = Path(path)
     if path.suffix.lower() == ".wav":
         return read_wav(path)
     command = ffmpeg()
     if command is None:
         raise ValueError("an MP3 needs ffmpeg")
+    child = None
     try:
-        done = subprocess.run([command, "-nostdin", "-v", "error", "-t", "%g" % MY_SECONDS, "-i", str(path),
-                               "-vn", "-ac", "1", "-ar", str(RATE), "-f", "wav", "-"],
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
+        child = subprocess.Popen([command, "-nostdin", "-v", "error", "-threads", "1", "-i", str(path),
+                                  "-t", "%g" % MY_SECONDS, "-vn", "-ac", "1", "-ar", str(RATE),
+                                  "-threads", "1", "-f", "wav", "-"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + MY_DECODE_TIMEOUT
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise SoundCancelled("sound preparation stopped")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired("ffmpeg", MY_DECODE_TIMEOUT)
+            try:
+                data, _ = child.communicate(timeout=min(.1, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                continue
+        if child.returncode or not data:
+            raise ValueError("ffmpeg could not play it")
     except (OSError, subprocess.SubprocessError) as error:
         raise ValueError("ffmpeg could not play it") from error
-    if done.returncode or not done.stdout:
-        raise ValueError("ffmpeg could not play it")
+    finally:
+        if child is not None:
+            try:
+                if child.poll() is None:
+                    child.kill()
+                    child.communicate(timeout=.25)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            if child.stdout is not None:
+                child.stdout.close()
     # ffmpeg writes to a pipe, so its WAV header cannot say how long the sound is: read the samples after it.
-    data = done.stdout
     at = data.find(b"data", 12)
     if at < 0:
         raise ValueError("ffmpeg could not play it")
@@ -329,7 +363,7 @@ def _sing(syllable, angle, freq, n, noise):
     return np.tanh(1.8 * voice) / math.tanh(1.8) * onset * tail
 
 
-def render(tone, volume="high", *, cardputer=False, plain=False):
+def render(tone, volume="high", *, cardputer=False, plain=False, cancel=None):
     """The tone as signed 16-bit samples at RATE. Use the plain levels for aplay."""
     import numpy as np
     alert = cardputer and tone not in DEVICE_TONES
@@ -345,7 +379,7 @@ def render(tone, volume="high", *, cardputer=False, plain=False):
         path = my_path(tone)
         if path is None:
             raise ValueError("not a sound of yours")
-        return encode(read_sound(path))
+        return encode(read_sound(path) if cancel is None else read_sound(path, cancel=cancel))
     noise = np.random.default_rng(7)
     out, phase = [], 0.0
     if tone == "yesohmy":
@@ -464,13 +498,14 @@ def render(tone, volume="high", *, cardputer=False, plain=False):
     return encode(samples)
 
 
-def wav_bytes(tone, volume="high", *, cardputer=False, plain=False):
+def wav_bytes(tone, volume="high", *, cardputer=False, plain=False, cancel=None):
     buffer = io.BytesIO()
     with wave.open(buffer, "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(RATE)
-        out.writeframes(render(tone, volume, cardputer=cardputer, plain=plain).tobytes())
+        options = {"cancel": cancel} if cancel is not None else {}
+        out.writeframes(render(tone, volume, cardputer=cardputer, plain=plain, **options).tobytes())
     return buffer.getvalue()
 
 
@@ -595,6 +630,10 @@ class Player:
         self._pcm_lock = threading.Lock()
         self._prepare_lock = threading.Lock()
         self._prepare_thread, self._prepare_pending = None, {}
+        self._custom_lock = threading.Lock()
+        self._custom_busy, self._custom_retry_at = set(), {}
+        self._custom_failures, self._custom_fallbacks = 0, 0
+        self._decode_stop = threading.Event()
 
     def available(self):
         return bool(self.command) and not self.failed
@@ -607,8 +646,13 @@ class Player:
     def audio_status(self):
         """A numeric snapshot for diagnostics; no sound or device identifiers are included."""
         with self._lock:
-            return {"pending": self.queue.pending_count, "coalesced": self.queue.coalesced,
-                    "expired": self.queue.expired, "played": self.played, "failures": self.failures}
+            result = {"pending": self.queue.pending_count, "coalesced": self.queue.coalesced,
+                      "expired": self.queue.expired, "played": self.played, "failures": self.failures}
+        with self._custom_lock:
+            # Preparation can request a fallback without playing it. These count
+            # decode failures and fallback requests, not lost or audible alerts.
+            result.update(custom_decode_failures=self._custom_failures, custom_fallbacks=self._custom_fallbacks)
+        return result
 
     def start(self):
         """Start an idle worker from the caller's thread, before a detector lowers its own priority."""
@@ -619,6 +663,10 @@ class Player:
         """The caller holds _lock. Starting early plays nothing and the idle worker waits without polling."""
         if self._thread is not None:
             return not self._stopping
+        if self._stopping and self._prepare_thread is not None:
+            return False  # An old warm-up still owns the cancelled decoder token.
+        if self._stopping:
+            self._decode_stop = threading.Event()
         self._stopping = False
         try:
             thread = threading.Thread(target=self._run, daemon=True, name="tones")
@@ -680,6 +728,8 @@ class Player:
                             if self.cardputer and tone not in DEVICE_TONES:
                                 self.samples(path)
                                 self.playback_path(path)
+                    except SoundCancelled:
+                        pass
                     except Exception:
                         from quartermaster.system import faults
                         faults.note("Alert tone")
@@ -689,6 +739,8 @@ class Player:
                         self._prepare_thread = None
 
         with self._prepare_lock:
+            if self._stopping:
+                return None
             for pair in wanted:
                 self._prepare_pending.pop(pair, None)
                 self._prepare_pending[pair] = None
@@ -707,20 +759,25 @@ class Player:
             return thread
 
     def stop(self):
+        deadline = time.monotonic() + 2.0
         with self._lock:
             self._stopping = True
+            self._decode_stop.set()
             self._generation += 1
             self.queue.pending.clear()
             self._end_child()
             thread = self._thread
         with self._prepare_lock:
             self._prepare_pending.clear()
+            preparation = self._prepare_thread
         self._wake.set()
         if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=2)
+            thread.join(timeout=max(0, deadline - time.monotonic()))
             with self._lock:
                 if self._thread is thread and not thread.is_alive():
                     self._thread = None
+        if preparation is not None and preparation is not threading.current_thread():
+            preparation.join(timeout=max(0, deadline - time.monotonic()))
 
     def hush(self):
         """Quiet ordinary alerts and previews while letting device warnings play."""
@@ -1006,15 +1063,68 @@ class Player:
                 plain = False  # Both backends play the same ordinary-alert samples.
         # Off the CardputerZero aplay always plays, so its tones are the plain ones under their own names.
         stem = tone
+        custom = isinstance(tone, str) and tone.startswith(MY)
+        if custom and self._decode_stop.is_set():
+            raise SoundCancelled("sound preparation stopped")
         mine = my_path(tone)
+        if custom and mine is None:
+            return self._custom_fallback(volume, plain)
         if mine is not None:
             # Named after the file as it is now, so a sound replaced under the same name plays new.
-            stat = mine.stat()
-            stem = "my-" + hashlib.sha256(("%s|%d|%d" % (tone, stat.st_mtime_ns, stat.st_size)).encode()).hexdigest()[:16]
+            try:
+                stat = mine.stat()
+            except FileNotFoundError:
+                return self._custom_fallback(volume, plain)
+            identity = "%s|%s|%d|%d|%d" % (tone, mine.resolve(), stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+            stem = "my-v2-" + hashlib.sha256(identity.encode()).hexdigest()[:16]
         path = directory / ("%s-%s%s.wav" % (stem, volume, "-plain" if plain and self.cardputer else ""))
-        if not path.exists():
+        if path.exists():
+            return path
+        if custom:
+            # Warm-up and playback can ask for the same file at once. Never start
+            # another decoder or wait behind the warm-up; use a short built-in
+            # alert while it finishes. Failed files have a bounded retry cadence.
+            with self._custom_lock:
+                fallback = stem in self._custom_busy or self.clock() < self._custom_retry_at.get(stem, 0)
+                if not fallback:
+                    self._custom_busy.add(stem)
+            if fallback:
+                return self._custom_fallback(volume, plain)
+        tmp = path.with_name("." + path.name + ".%d" % threading.get_ident())
+        try:
+            if path.exists():
+                return path  # Another preparation completed before this claim.
             directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-            tmp = path.with_name("." + path.name + ".%d" % threading.get_ident())
-            tmp.write_bytes(wav_bytes(tone, volume, cardputer=self.cardputer, plain=plain))
+            options = {"cancel": self._decode_stop} if custom else {}
+            tmp.write_bytes(wav_bytes(tone, volume, cardputer=self.cardputer, plain=plain, **options))
             os.replace(tmp, path)
+            if custom:
+                with self._custom_lock:
+                    self._custom_retry_at.pop(stem, None)
+        except SoundCancelled:
+            raise
+        except (ValueError, wave.Error, EOFError):
+            if not custom:
+                raise
+            with self._custom_lock:
+                self._custom_failures += 1
+                self._custom_retry_at.pop(stem, None)
+                self._custom_retry_at[stem] = self.clock() + MY_RETRY_SECONDS
+                while len(self._custom_retry_at) > MY_LIMIT:
+                    self._custom_retry_at.pop(next(iter(self._custom_retry_at)))
+            return self._custom_fallback(volume, plain)
+        finally:
+            if custom:
+                with self._custom_lock:
+                    self._custom_busy.discard(stem)
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
         return path
+
+    def _custom_fallback(self, volume, plain):
+        """Keep the saved selection and volume, but do not silently lose its alert."""
+        with self._custom_lock:
+            self._custom_fallbacks += 1
+        return self.path(MY_FALLBACK, volume, plain=plain)

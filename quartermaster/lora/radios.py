@@ -11,7 +11,8 @@ the one that answered last. A cap that misses one answer is opened again first: 
 turn to a stick, and a cap that answers again is found again.
 What the screens say is about the radio that answered last while one listens.
 
-Sticks are used on the CardputerZero only, as the cap is: a DIY Pi has no LoRa settings, screens or mesh files.
+The Cardputer cap, supported USB hosts and an explicitly configured DIY AIO native receiver keep their own
+hardware guards. The AIO receiver does not make ordinary DIY launches probe GPIO or claim Cardputer pins.
 """
 
 import threading
@@ -67,6 +68,39 @@ class Lora:
     def _usable(self, stick):
         return stick is not None and stick[:3] not in self._failed
 
+    def _native_eligible(self):
+        """Whether this host can offer its native LoRa radio, without opening or probing it.
+
+        A saved On preference is not permission to take another cap's pins. An eligible
+        but temporarily absent or busy receiver can still be retried by its listener.
+        """
+        cap = self.cap
+        if not self.cardputer and not getattr(cap, "native", False):
+            return False
+        if (getattr(cap, "reserved", False) or getattr(cap, "usb_selected", False) or
+                getattr(cap, "setup_reason", "")):
+            return False
+        spi = getattr(cap, "spi", None)
+        if spi is not None and not spi.exists():
+            return False
+        mux = getattr(cap, "mux", None)
+        if self.cardputer and mux is not None:
+            try:
+                sx1262._header_gpio(mux)
+            except sx1262.RadioError:
+                return False
+        return True
+
+    def can_listen(self):
+        """Read-only source eligibility for starting a listener, including a later USB arrival.
+
+        Existing listeners retain their own recovery loop; this check only decides
+        whether a new listener has any usable source to try. No settings or pins change.
+        """
+        if self.source != "usb" and self._native_eligible():
+            return True
+        return self.source != "cap" and self._usable(self._scan(force=False))
+
     def _scan(self, force=True):
         """The stick plugged in now, from sysfs, read at most every SCAN_SECONDS unless forced. The first one that has
         not failed is the one used. Another stick, or the same one plugged in again, is looked at afresh."""
@@ -98,11 +132,12 @@ class Lora:
         comes first unless it is plainly not there; a stick that did not answer is as good as not there."""
         if self.source != "auto":
             return "stick" if self.source == "usb" else "cap"
-        if self.cap.state in (sx1262.FOUND, sx1262.CHECKING, sx1262.OFF):
+        native = self._native_eligible()
+        if native and self.cap.state in (sx1262.FOUND, sx1262.CHECKING, sx1262.OFF):
             return "cap"
         if self._opened == "stick":
             return "stick"      # it listened last: pulled out, it is still the radio the listener waits for
-        if not self._usable(self.stick) or self._opened == "cap":
+        if not self._usable(self.stick) or (native and self._opened == "cap"):
             return "cap"
         return "stick"      # the cap cannot listen, whatever the reason, and a stick may
 
@@ -116,14 +151,14 @@ class Lora:
         use was not found."""
         if self.source == "usb":
             return self._wanted and self.stick_state == sx1262.ABSENT
-        return self._wanted and (self.cap.state == sx1262.ABSENT or
+        return self._wanted and (self.cap.state in sx1262.RETRYABLE or
                                  (self.kind == "stick" and self.stick_state == sx1262.ABSENT))
 
     @property
     def label(self):
         if self.kind == "stick":
             return usbstick.label(self.stick or self._last_stick)
-        return "LoRa cap" if self.cardputer else "USB LoRa"
+        return getattr(self.cap, "label", "LoRa cap" if self.cardputer else "USB LoRa")
 
     @property
     def cardputer(self):
@@ -147,7 +182,9 @@ class Lora:
 
     @property
     def found(self):
-        return self.state == sx1262.FOUND
+        if self.kind == "cap":
+            return self._native_eligible() and self.cap.found
+        return self._usable(self.stick) and self.stick_state == sx1262.FOUND
 
     def start(self, wanted=True):
         self._wanted = wanted
@@ -160,8 +197,10 @@ class Lora:
         # While the cap is looked for, or once it is found, the stick is left alone: it is looked at only once the
         # cap turns out not to be there, by look_again.
         stick = self._scan()
-        self._deferred = stick is not None and self.cap.state == sx1262.CHECKING
+        native = self._native_eligible()
+        self._deferred = stick is not None and native and self.cap.state == sx1262.CHECKING
         if self.source != "cap" and stick is not None and (self.source == "usb" or
+                                                         not native or
                                                          self.cap.state not in (sx1262.FOUND, sx1262.CHECKING)):
             self._look_stick(at_start=True)
 
@@ -216,7 +255,7 @@ class Lora:
         for again, and only while nothing listens: the callers make sure of that, as for the cap."""
         if not self._wanted:
             return False
-        if self.source != "usb" and self.cap.look_again():
+        if self.source != "usb" and self._native_eligible() and self.cap.look_again():
             return True
         if self.source == "cap":
             return False
@@ -244,15 +283,23 @@ class Lora:
         if thread is not None:
             thread.join(max(0.0, deadline - time.monotonic()))
 
+    def _unavailable_native(self):
+        # Preserve the native factory's immediate ownership refusal. A USB-only
+        # host instead retains its absent receiver for the existing replug loop.
+        if getattr(self.cap, "reserved", False) and (self.cardputer or getattr(self.cap, "native", False)):
+            raise sx1262.RadioError(sx1262.ABSENT)
+        return _AbsentRadio()
+
     def radio(self):
         """A new radio for a listener to open: the cap when it was found, or when there is no stick that may still
         answer, otherwise the stick. After a stick failed to open, the cap is tried next, then the stick again."""
         if self.source == "cap":
-            return self._watched(self.cap.radio(), None)
+            return self._watched(self.cap.radio(), None) if self._native_eligible() else self._unavailable_native()
         if self.source == "usb":
             stick = self._scan()
             return self._watched(self._radio_class(stick), stick) if self._usable(stick) else _AbsentRadio()
-        if self.cap.found:
+        native = self._native_eligible()
+        if native and self.cap.found:
             return self._watched(self.cap.radio(), None)
         stick = self._scan()
         if (self._opened == "cap" and self.cap.state == sx1262.ABSENT and self._usable(stick) and
@@ -267,10 +314,10 @@ class Lora:
                 self._cap_misses += 1
             if self._cap_misses >= 2:
                 self._cap_turn = False
-        if not self.cardputer and self.usb_supported:
-            # A USB-only host must never fall back to Cardputer GPIO/SPI, including
-            # between an unplug and the listener's next recovery attempt.
-            return self._watched(self._radio_class(stick), stick) if self._usable(stick) else _AbsentRadio()
+        if not native:
+            # A blocked header or USB-only host must never fall back to native
+            # GPIO/SPI, including between an unplug and the next recovery attempt.
+            return self._watched(self._radio_class(stick), stick) if self._usable(stick) else self._unavailable_native()
         if not self._usable(stick) or self._cap_turn:
             return self._watched(self.cap.radio(), None)
         return self._watched(self._radio_class(stick), stick)

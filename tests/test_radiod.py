@@ -406,8 +406,15 @@ def test_a_stop_while_a_monitor_starts_still_puts_the_adapter_back(radios, tmp_p
 
 
 def test_one_client_cannot_flood_the_helper_with_scans(radios, monkeypatch):
-    phy_info, scans, peak = [0], [0], [0]
+    phy_info, scans, active, peak = [0], [0], [0], [0]
     lock = threading.Lock()
+    flood_ids = set(range(10000, 10200))
+    admitted, workers, replies, errors = [], [], {}, []
+    workers_full, overflow_done = threading.Event(), threading.Event()
+    release_workers, query_entered, release_query = threading.Event(), threading.Event(), threading.Event()
+    busy_done, flood_done, parallel = threading.Event(), threading.Event(), threading.Event()
+    together = threading.Barrier(2, timeout=5)
+    parallel_ifaces, results, scans_now = [], [], []
     real = radios.run
 
     def run(args, **kwargs):
@@ -415,36 +422,125 @@ def test_one_client_cannot_flood_the_helper_with_scans(radios, monkeypatch):
         info = words[:2] == ["iw", "phy"] and words[-1] == "info"
         with lock:
             phy_info[0] += info
-            peak[0] = max(peak[0], threading.active_count())
         if info:
-            time.sleep(0.3)
+            query_entered.set()
+            assert release_query.wait(5), "the held capability query was not released"
         if "scan" in words:
             with lock:
                 scans[0] += 1
-            time.sleep(0.5)
+            if parallel.is_set():
+                with lock:
+                    parallel_ifaces.append(words[2])
+                together.wait()
         return real(args, **kwargs)
     monkeypatch.setattr(radios, "run", run)
     helper, client, thread = serve(radios, monkeypatch)
     try:
-        before = threading.active_count()
-        sock = client.sock
-        for _ in range(200):
-            sock.send(json.dumps({"cmd": "scan", "iface": "wlan1", "freqs": [2412]}).encode())
-            peak[0] = max(peak[0], threading.active_count())
-        time.sleep(1.0)
-        assert peak[0] - before <= radiod.SCAN_THREADS
-        assert phy_info[0] <= 2 and scans[0] <= 2
-        results = []
-        scans_now = [threading.Thread(target=lambda name=name: results.append(client.request("scan", iface=name)))
-                     for name in ("wlan1", "wlan2")]
+        assert client.request("hello")["ok"]
+        session = helper.sessions[0]
+        real_scan, real_reply = session.scan_quietly, session.reply
+
+        def scan_quietly(raw):
+            rid = radiod.request_id(raw)
+            with lock:
+                workers.append(threading.current_thread())
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+                if rid in flood_ids:
+                    admitted.append(rid)
+                    if len(admitted) == radiod.SCAN_THREADS:
+                        workers_full.set()
+            try:
+                if rid in flood_ids:
+                    assert release_workers.wait(5), "the admitted flood workers were not released"
+                real_scan(raw)
+            except Exception as exc:
+                with lock:
+                    errors.append(exc)
+            finally:
+                with lock:
+                    active[0] -= 1
+
+        def reply(answer):
+            saved = dict(answer)
+            real_reply(answer)
+            rid = saved.get("id")
+            if rid in flood_ids:
+                with lock:
+                    if rid in replies:
+                        errors.append("duplicate flood reply")
+                    replies[rid] = saved
+                    if len(replies) == len(flood_ids) - radiod.SCAN_THREADS:
+                        overflow_done.set()
+                    if len(replies) == len(flood_ids) - 1:
+                        busy_done.set()
+                    if len(replies) == len(flood_ids):
+                        flood_done.set()
+
+        monkeypatch.setattr(session, "scan_quietly", scan_quietly)
+        monkeypatch.setattr(session, "reply", reply)
+        # Correlated replies cannot be mistaken for either later client request.
+        # Hold every admitted worker until the socket loop refuses the overflow.
+        for rid in sorted(flood_ids):
+            raw = json.dumps({"id": rid, "cmd": "scan", "iface": "wlan1", "freqs": [2412]}).encode()
+            assert client.sock.send(raw) == len(raw)
+        assert workers_full.wait(5), "the helper did not admit its bounded worker pool"
+        assert overflow_done.wait(5), "the helper did not refuse the excess requests"
+        assert len(admitted) == peak[0] == radiod.SCAN_THREADS
+        assert phy_info[0] == scans[0] == 0
+        assert len(replies) == len(flood_ids) - radiod.SCAN_THREADS
+        assert all(not r["ok"] and r["error"] == "busy: a scan is running" for r in replies.values())
+
+        # One worker owns wlan1 while its capability query is held. All other
+        # admitted workers must refuse that same PHY without querying or scanning.
+        release_workers.set()
+        assert query_entered.wait(5), "no admitted scan reached its capability query"
+        assert busy_done.wait(5), "same-adapter requests were not refused while its scan was held"
+        assert phy_info[0] == 1 and scans[0] == 0
+        assert all(not r["ok"] and r["error"] == "busy: a scan is running" for r in replies.values())
+        release_query.set()
+        assert flood_done.wait(5), "the held scan did not finish"
+        deadline = time.monotonic() + 5
+        for worker in workers:
+            worker.join(max(0, deadline - time.monotonic()))
+        assert all(not worker.is_alive() for worker in workers)
+        assert set(replies) == flood_ids and sum(r["ok"] for r in replies.values()) == 1
+        assert phy_info[0] == scans[0] == 1
+        assert session.scan_threads == active[0] == 0 and not helper.scanning
+        assert not errors
+
+        def request_scan(name):
+            try:
+                result = client.request("scan", iface=name)
+                with lock:
+                    results.append(result)
+            except Exception as exc:
+                with lock:
+                    errors.append(exc)
+
+        # The barrier is inside the fake scan, proving separate adapters really
+        # enter their scans concurrently after every flood request has completed.
+        parallel.set()
+        scans_now = [threading.Thread(target=request_scan, args=(name,)) for name in ("wlan1", "wlan2")]
         for scan in scans_now:
             scan.start()
+        deadline = time.monotonic() + 5
         for scan in scans_now:
-            scan.join(timeout=5)
+            scan.join(max(0, deadline - time.monotonic()))
+        assert all(not scan.is_alive() for scan in scans_now)
+        assert sorted(parallel_ifaces) == ["wlan1", "wlan2"]
         assert [r["ok"] for r in results] == [True, True]
+        assert peak[0] <= radiod.SCAN_THREADS and not errors
     finally:
+        release_workers.set()
+        release_query.set()
+        together.abort()
         client.close()
-    thread.join(timeout=5)
+        deadline = time.monotonic() + 5
+        thread.join(max(0, deadline - time.monotonic()))
+        for worker in scans_now + workers:
+            worker.join(max(0, deadline - time.monotonic()))
+    assert not thread.is_alive() and all(not worker.is_alive() for worker in scans_now + workers)
 
 
 def test_only_fixed_tools_with_checked_words_and_never_a_shell(radios):

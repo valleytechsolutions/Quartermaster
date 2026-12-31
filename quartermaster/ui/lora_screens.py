@@ -18,8 +18,11 @@ LORA_STATUSES = (
     ui_message('Looking for it'),
     ui_message('Not found. Plug it in, then switch on.'),
     ui_message('Parts are missing. Reinstall Quartermaster.'),
-    ui_message('No permission yet. Restart once.'),
+    ui_message('LoRa hardware access denied. Check permissions.'),
+    ui_message('Cap power could not be confirmed. Check power and retry.'),
     ui_message('In use by another app'),
+    ui_message('Header USB is active'),
+    ui_message('Header USB route unavailable'),
     ui_message('Off in Settings'),
     ui_message('Starting'),
     ui_message('Listening'),
@@ -98,10 +101,15 @@ class LoraMenu(Picker):
         options = [("chat", ui_message("Messaging"), "Meshtastic / MeshCore"), ("nodes", ui_message("Mesh nodes"), ui_message("Discover nearby nodes")),
                    ("packets", ui_message("Packets"), ui_message("Live receive feed")), ("radio", ui_message("Radio device"), radio_name(app)),
                    ("logs", ui_message("Saved mesh logs"), ui_message("Upload to WDGWars / Wardrift"))]
+        if getattr(app, "cardputer", False):
+            options.append(("cap-check", ui_message("Check LoRa cap"), ui_message("Connection and host status")))
         super().__init__("LoRa", options, None, lambda choice: self.open(app, choice))
 
     @staticmethod
     def open(app, choice):
+        if choice == "cap-check":
+            from quartermaster.ui.lora_cap import LoraCapCheck
+            return app.push(LoraCapCheck())
         if choice == "logs":
             from quartermaster.ui.screens.logs import Logs
             return app.push(Logs("mesh"))
@@ -174,6 +182,11 @@ def why_quiet(app):
     if on is False:
         return ui_message("LoRa is off"), ui_message("Turn on LoRa mesh nodes in Settings to listen.")
     stick = getattr(cap, "kind", "cap") == "stick"
+    if not stick and getattr(app, "cardputer", False):
+        from quartermaster.ui.lora_cap import blocked
+        code, reason = blocked(app)
+        if code:
+            return ui_message("LoRa cap unavailable"), reason
     if cap.state == sx1262.CHECKING:
         return ui_message("Looking for the %s") % (ui_message("stick") if stick else ui_message("cap")), ui_message("This takes a few seconds.")
     if not cap.found and not (on is True and cap.state == sx1262.ABSENT):

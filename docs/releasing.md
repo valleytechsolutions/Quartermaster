@@ -25,6 +25,24 @@ Published tags and versioned packages are immutable. A source correction needs a
 overwrite a package already installed by users. The image workflow has its existing paired replacement
 mechanism for monthly OS rebuilds. Keep previous release assets available for recovery.
 
+An image-builder-only failure can be repaired without replacing the tagged application package. Review
+and test the builder repair first, then dispatch **Raspberry Pi images** from that validated workflow
+commit with the explicit existing Pi tag and `repair_builder: true`. This cannot be combined with
+practice mode. The workflow still checks out the application tag and downloads its checksum-verified
+published `.deb`. It accepts only the reviewed `tools/build_image.sh` override among inputs that create
+image contents; application, packaging, boot-test and other image inputs must match the tag. Test,
+documentation, repair-workflow and verifier changes are permitted as separate release tooling.
+
+Both images and both boot checks must pass before publication. The paired image release includes
+`image-build.json`, recording the unchanged app tag/commit and package checksum separately from the
+builder/workflow commit, run ID and image checksums. The distribution verifier validates this receipt
+and the successful image, boot and publication jobs from that same run. A failed repair run publishes
+no images. Never move the application tag, replace its `.deb`, or treat this repair as new hardware
+acceptance. Ordinary tag-triggered and scheduled builds retain their existing source path.
+Consequently, rebuilding an existing repaired tag requires `repair_builder` again: a default monthly
+run still uses that tag's original builder. A later application release can carry the corrected builder
+in its own immutable tag and return to the normal rebuild path.
+
 ## Publish each destination
 
 - **Stock CardputerZero:** use the official AppBuilder `czdev publish` workflow with the checksum-verified
@@ -52,7 +70,7 @@ M5 registry and stock website can also have different cache lifetimes. Check and
 From a checkout containing this tool, run:
 
 ```sh
-python tools/release_status.py --version 1.5.9 --json build/release-status.json --markdown build/release-status.md
+python tools/release_status.py --version 1.5.17 --json build/release-status.json --markdown build/release-status.md
 ```
 
 Use `--download-images` once when accepting newly published images to stream and hash their full bytes.

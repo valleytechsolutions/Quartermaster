@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from quartermaster.sdr import listen, runner
+from quartermaster.sdr import listen, listen_devices, runner
 from quartermaster.ui import gfx, listen_screens, radio_screens, screens, stick_screens
 from quartermaster.ui.gfx import W, font
 from tests.fakes import SkyHardware
@@ -58,14 +58,15 @@ def radios(app):
 
 def test_radio_lists_listen_before_the_stick_and_says_whether_it_can_play(tmp_path, drawn):
     app = listen_app(tmp_path)
-    assert [entry[0] for entry in radio_screens.entries(app)] == ["aircraft", "lora", "listen", "stick", "spectrum"]
+    assert [entry[0] for entry in radio_screens.entries(app)] == ["aircraft", "lora", "listen", "stick", "spectrum",
+                                                              "hackrf"]
     assert listen_screens.value(app) == ("Ready", gfx.GOLD)
     press(app, "A", "DOWN", "DOWN")
     text = screen_text(app, drawn).split("\n")
     assert "Listen" in text and "Ready" in text and radio_screens.HELP["listen"] in text
     assert font("ui", 9).getlength(radio_screens.HELP["listen"]) <= W - 20
     bare = listen_app(tmp_path / "bare", hw=SkyHardware(sdr=False))
-    assert listen_screens.value(bare) == ("No stick", gfx.MUTED)
+    assert listen_screens.value(bare) == ("No receiver", gfx.MUTED)
     app.start_wardrive()
     assert listen_screens.value(app) == ("Unavailable", gfx.AMBER)
     app.stop_wardrive()
@@ -117,10 +118,10 @@ def test_listen_opens_without_a_stick_and_says_why_it_does_not_play(tmp_path, dr
     app = listen_app(tmp_path, hw=SkyHardware(sdr=False))
     screen = open_listen(app)
     text = screen_text(app, drawn).split("\n")
-    assert "FM radio" in text and "98.100" in text and "MHz" in text and stick_screens.NO_STICK in text
+    assert "FM radio" in text and "98.100" in text and "MHz" in text and listen_devices.NO_DEVICE in text
     assert not screen.running() and app.radio.started == []
     press(app, "ENTER")
-    assert app.toast_text == stick_screens.NO_STICK
+    assert app.toast_text == listen_devices.NO_DEVICE
     press(app, "RIGHT", "RIGHT")
     assert screen.hz == 98500000 and "98.500" in screen_text(app, drawn).split("\n")
     press(app, "ESC")
@@ -195,12 +196,12 @@ def test_a_frequency_can_be_typed_and_a_wrong_one_is_asked_again(tmp_path, drawn
     typed(app, "999")
     press(app, "ENTER")
     assert isinstance(app.screen, screens.TextInput) and app.screen.value == "9999"
-    assert app.toast_text == listen_screens.RANGE and screen.hz == 121500000
+    assert app.toast_text == "Receiver range: 24 to 1766 MHz" and screen.hz == 121500000
     press(app, "ESC")
     assert app.screen is screen
     press(app, "O")
     assert [option[1] for option in app.screen.options] == [
-        "Listen", "Presets", "Type a frequency", "Mode", "Step", "Gain", "Volume", "Record", "Recordings"]
+        "Listen", "Presets", "Type a frequency", "Mode", "Step", "Gain", "Volume", "Mute", "Record", "Recordings", "Receiver"]
     press(app, "DOWN", "DOWN", "ENTER")
     assert isinstance(app.screen, screens.TextInput)
     typed(app, "446.00625")
@@ -421,7 +422,7 @@ def test_the_list_of_commands_does_what_it_said_when_it_was_opened(tmp_path):
     app = listen_app(tmp_path, hw=SkyHardware(sdr=False))
     screen = open_listen(app)
     press(app, "O")
-    assert app.screen.options[0][:2] == ("listen", "Listen") and app.screen.options[7][:2] == ("record_on", "Record")
+    assert app.screen.options[0][:2] == ("listen", "Listen") and app.screen.options[8][:2] == ("record_on", "Record")
     stops = []
     screen.stop = lambda app: stops.append(1)
     screen.job = SimpleNamespace(over=False)
@@ -430,10 +431,10 @@ def test_the_list_of_commands_does_what_it_said_when_it_was_opened(tmp_path):
     press(app, "ENTER")
     assert stops == [], "it began to play while the list was open: Listen does not stop it"
     press(app, "O")
-    assert app.screen.options[0][:2] == ("stop", "Stop") and app.screen.options[7][:2] == ("record_off",
+    assert app.screen.options[0][:2] == ("stop", "Stop") and app.screen.options[8][:2] == ("record_off",
                                                                                          "Stop recording")
     screen.session.recording = False
-    for _ in range(7):
+    for _ in range(8):
         press(app, "DOWN")
     press(app, "ENTER")
     assert stops == [False], "the recording ended by itself meanwhile: Stop recording starts no new one"
@@ -457,7 +458,7 @@ def test_on_a_square_hat_listen_shows_all_of_it_inside_the_screen(tmp_path, monk
     assert app.square is not None
     found = words(on_hat(app, monkeypatch))
     assert "Marine VHF" in found and "156.800 MHz" in found and "Ch 16" in found and "listen" in found
-    assert stick_screens.NO_STICK.split()[0] in found, "why it does not play is on the screen, not beside it"
+    assert listen_devices.NO_DEVICE.split()[0] in found, "why it does not play is on the screen, not beside it"
     screen.job = SimpleNamespace(over=False)
     screen.session = SimpleNamespace(told=(0, "", ""), recording=True, view=listen.View(
         listen.PLAYING, screen.hz, screen.mode, 0.62, True, "auto", listen.LOUD, 75))

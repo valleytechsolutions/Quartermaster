@@ -179,11 +179,11 @@ def test_recent_devices_of_a_rare_or_missing_kind_are_found_without_walking_ever
             assert tracker.recent(limit, kinds) == walked_all(limit, kinds), (limit, kinds)
     tracker.devices.looked = 0
     assert [d.mac for d in tracker.recent(50, (BLE, BT))] == ["AA:BB:CC:00:0B:AE", "AA:BB:CC:00:05:DC"]
-    assert tracker.devices.looked == 1500
+    assert tracker.devices.looked == 0  # The preceding identical display query is still current.
     tracker.devices.looked = 0
     assert tracker.recent(50, (BT,)) == [] and tracker.devices.looked == 0
     tracker.observe(BT, "AA:BB:CC:00:00:06", -60, NOW + 900, FIX)
-    assert [d.mac for d in tracker.recent(50, (BT,))] == ["AA:BB:CC:00:00:06"] and tracker.devices.looked == 1
+    assert [d.mac for d in tracker.recent(50, (BT,))] == ["AA:BB:CC:00:00:06"] and tracker.devices.looked == 0
 
 
 def test_extremes_wait_until_a_device_is_left_behind():
@@ -951,7 +951,7 @@ def test_advertisement_bytes_are_asked_for_as_byte_arrays_and_read_the_same():
     scanner.started, scanner.manager, scanner.adapter_path = True, Manager(), "/org/bluez/hci0"
     scanner.dbus = types.SimpleNamespace(exceptions=types.SimpleNamespace(DBusException=RuntimeError))
     found = scanner.scan()
-    assert asked == [{"byte_arrays": True}]
+    assert asked == [{"byte_arrays": True, "timeout": 4}]
     as_lists = dict(device, ManufacturerData={76: [2, 21, 1]}, ServiceData={"0000fef3-0000-1000-8000-00805f9b34fb": [9]})
     assert found == [ble.BleScanner._record(as_lists)]
     assert found[0]["manufacturer"] == {76: b"\x02\x15\x01"}
@@ -990,7 +990,8 @@ def test_bluetooth_discovery_that_blue_z_dropped_is_started_again_without_spinni
         def __init__(self, obj, name):
             pass
 
-        def GetManagedObjects(self, byte_arrays=False):
+        def GetManagedObjects(self, byte_arrays=False, *, timeout):
+            assert timeout == 4
             dev = {"Address": "AA:BB:CC:DD:EE:01", "AddressType": "random"}
             if state["discovering"]:
                 dev["RSSI"] = -60
@@ -1000,24 +1001,31 @@ def test_bluetooth_discovery_that_blue_z_dropped_is_started_again_without_spinni
                 objects["/org/bluez/hci0"] = {"org.bluez.Adapter1": adapter}
             return objects
 
-        def Get(self, *args):
+        def Get(self, *args, timeout):
+            assert timeout == 4
             return True
 
-        def Set(self, *args):
-            pass
+        def Set(self, *args, timeout):
+            assert timeout == 4
 
-        def SetDiscoveryFilter(self, value):
-            pass
+        def SetDiscoveryFilter(self, value, *, timeout):
+            assert timeout == 4
 
-        def StartDiscovery(self):
+        def StartDiscovery(self, *, timeout):
+            assert timeout == 4
             state["starts"] += 1
             state["discovering"] = state["adapter"] and state.get("works", True)
 
-        def StopDiscovery(self):
+        def StopDiscovery(self, *, timeout):
+            assert timeout == 3
             state["discovering"] = False
 
+    def system_bus(*, private):
+        assert private is True
+        return types.SimpleNamespace(get_object=lambda *args: object(), close=lambda: None)
+
     fake = types.ModuleType("dbus")
-    fake.SystemBus = lambda: types.SimpleNamespace(get_object=lambda *args: object())
+    fake.SystemBus = system_bus
     fake.Interface, fake.Boolean, fake.String = Iface, bool, str
     fake.exceptions = types.SimpleNamespace(DBusException=DBusException)
     monkeypatch.setitem(sys.modules, "dbus", fake)

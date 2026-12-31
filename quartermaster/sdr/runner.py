@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from quartermaster.aircraft import adsb
-from quartermaster.system import faults
+from quartermaster.system import faults, rtl_tools
 
 WAITING, RUNNING, DONE, STOPPED, FAILED = "waiting", "running", "done", "stopped", "failed"
 BUSY = "busy"
@@ -35,7 +35,7 @@ def launch(*args, **more):
 
 def find(name):
     """Where a program is installed, or None."""
-    return shutil.which(name)
+    return rtl_tools.find(name, shutil.which)
 
 
 def run_dir():

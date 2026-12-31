@@ -12,6 +12,8 @@ from tests.test_ui import make_app, press, screen_text
 
 def test_diagnostics_opens_from_settings_and_exports_without_private_data(tmp_path, drawn):
     app = make_app(tmp_path)
+    app.hw.stalled = [{"usb_id": "0e8d:7961", "why": "USB error", "label": "private device label",
+                       "serial": "private USB serial", "startup": {"log_readable": True}}]
     app.home()
     press(app, "S")
     app.screen.index = next(i for i, item in enumerate(app.screen.items) if item[0] == "diagnostics")
@@ -27,6 +29,9 @@ def test_diagnostics_opens_from_settings_and_exports_without_private_data(tmp_pa
     found = json.loads((tmp_path / "logs" / diagnostics.FILE).read_text())
     assert "settings" in found and "radios" in found and "kernel" in found
     assert "accounts" not in found and "gps" not in found
+    assert found["usb_startup"] == [{"usb_id": "0e8d:7961", "reason": "USB error",
+                                     "evidence": {"log_readable": True}}]
+    assert "private" not in json.dumps(found)
 
 
 def test_diagnostic_export_waits_for_recording_to_stop(tmp_path):

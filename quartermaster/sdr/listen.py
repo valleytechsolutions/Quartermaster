@@ -25,6 +25,7 @@ from quartermaster.alerts import tones
 from quartermaster.logbook import wigle
 from quartermaster.sdr import bands as names
 from quartermaster.sdr import check, runner
+from quartermaster.system import rtl_tools
 from quartermaster.sdr.bands import EUROPE, EVERYWHERE, NORTH_AMERICA, PACIFIC, but, holds
 
 BINARY, PLAYER, NAME = "rtl_fm", "pw-play", "listen"
@@ -37,9 +38,9 @@ RATES = {AM: 12000, NFM: 16000, WFM: 32000}
 MODE_ARGS = {AM: ["-M", "am", "-s", "12000"], NFM: ["-M", "fm", "-s", "16000"], WFM: ["-M", "wbfm"]}
 LOW_HZ, HIGH_HZ = 24_000_000, 1_766_000_000
 # 8333 stands for a third of 25 kHz, the channels of the European airband.
-STEPS = (5000, 8333, 12500, 25000, 100000, 200000, 1000000)
+STEPS = (5000, 8333, 9000, 10000, 12500, 25000, 100000, 200000, 1000000)
 STEP_WORDS = {5000: "5 kHz", 8333: "8.33 kHz", 12500: "12.5 kHz", 25000: "25 kHz", 100000: "100 kHz",
-              200000: "200 kHz", 1000000: "1 MHz"}
+              9000: "9 kHz", 10000: "10 kHz", 200000: "200 kHz", 1000000: "1 MHz"}
 # Tenths of a dB the common tuner offers. -1 lets the tuner choose.
 GAINS = (-1, 0, 77, 144, 197, 254, 297, 338, 372, 402, 445, 496)
 # How loud the sound may peak, as a share of full.
@@ -74,15 +75,18 @@ NO_NUMPY = "Listen needs numpy. Reinstall Quartermaster"
 STUCK = "The stick did not let go. Unplug it once if it stays busy"
 UNPLUGGED = "The stick was unplugged"
 NO_TUNE = "The stick cannot tune to this frequency"
+NO_RATE = "The stick could not set the requested sample rate"
 NO_GAIN = "The gain could not be set"
 NO_PPM = "The clock correction could not be set"
+V4_DRIVER = "Blog V4 driver not confirmed. Check Radio > Stick."
+V4L_DRIVER = "Blog V4L driver not confirmed. Check Radio > Stick."
 OTHER_STICK = "Two sticks are plugged in. Listen chose one itself"
 LOUD = "Very strong signal. A lower gain sounds better"
 FULL = "Storage is almost full (under 32 MB free)"
 SAVED = "Recording saved in quartermaster/listen"
 RULE = "Receive only. What you may listen to, record or pass on differs by country."
 
-Want = namedtuple("Want", "hz mode gain ppm index")
+Want = namedtuple("Want", "hz mode gain ppm index direct", defaults=(False,))
 View = namedtuple("View", "state hz mode level open gain note rec")
 Band = namedtuple("Band", "key name mode where low high step start channels")
 
@@ -142,7 +146,7 @@ def clamp(hz):
 def guess(hz, country=""):
     """The way a frequency is most likely sent: aircraft speak AM, broadcast is wide FM, the rest narrow FM."""
     mhz = hz / 1e6
-    if 108.0 <= mhz < 137.0 or 225.0 <= mhz < 400.0:
+    if mhz < 2.0 or 108.0 <= mhz < 137.0 or 225.0 <= mhz < 400.0:
         return AM
     low, high = (76.0, 95.0) if country == "JP" else (87.5, 108.0)
     return WFM if low <= mhz <= high else NFM
@@ -211,13 +215,13 @@ def title(hz, country="", within=None):
     return names.label(hz / 1e6, country)
 
 
-def parse_mhz(text):
+def parse_mhz(text, low=LOW_HZ, high=HIGH_HZ):
     """A typed frequency in MHz as Hz, or None when it is no frequency a stick can tune."""
     try:
         mhz = float(str(text).strip().replace(",", "."))
     except ValueError:
         return None
-    if mhz != mhz or not LOW_HZ / 1e6 <= mhz <= HIGH_HZ / 1e6:
+    if mhz != mhz or not low / 1e6 <= mhz <= high / 1e6:
         return None
     return int(round(mhz * 1e6))
 
@@ -229,7 +233,12 @@ def gain_words(tenths):
 # The programs
 def command(binary, want):
     """rtl_fm on one frequency. No squelch of its own: it then stops giving sound, and with it the level."""
-    argv = [binary, "-d", str(int(want.index)), "-f", str(int(want.hz))] + MODE_ARGS[want.mode]
+    selector = str(want.index)
+    if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", selector):
+        raise ValueError("Invalid RTL receiver selection")
+    argv = [binary, "-d", selector, "-f", str(int(want.hz))] + MODE_ARGS[want.mode]
+    if want.direct and want.hz < 24_000_000:
+        argv += ["-E", "direct2"]
     if want.gain >= 0:
         argv += ["-g", "%.1f" % (want.gain / 10.0)]
     if want.ppm:
@@ -260,7 +269,10 @@ class Ear:
     def __init__(self, path):
         self.path, self.at, self.text = Path(path), 0, ""
         self.opened = self.gone = self.flooded = False
+        self.v4 = self.v4l = False
         self.serial = self.gain = ""
+        self.blog_model = ""
+        self.failure = ""
         self.notes = []
 
     def read(self):
@@ -276,17 +288,26 @@ class Ear:
         if not fresh:
             return
         self.at += len(fresh)
-        self.text = (self.text + fresh.decode("utf-8", "replace"))[-16384:]
-        text, low = self.text, self.text.lower()
+        # Inspect this bounded read before trimming retained history: a valid
+        # opening announcement must survive a busy first diagnostic chunk.
+        text = self.text + fresh.decode("utf-8", "replace")
+        self.text = text[-16384:]
+        low = text.lower()
+        self.failure = self.failure or setup_error(low)
+        self.v4 = self.v4 or check.V4_SEEN in text
+        self.v4l = self.v4l or check.V4L_SEEN in text
         if _OPEN.search(text):
             self.opened = True
         if "cb transfer status" in low or "library error" in low:
             self.gone = True
         using = check._USING.search(text)
         if using is not None and not self.serial:
-            for index, _, number in check._LISTED.findall(text):
+            for index, description, number in check._LISTED.findall(text):
                 if index == using.group(1):
                     self.serial = number.strip()[:40]
+                    model = tuple(part.strip() for part in description.split(","))
+                    self.blog_model = {("RTLSDRBlog", "Blog V4"): "v4",
+                                       ("RTLSDRBlog", "Blog V4L"): "v4l"}.get(model, "")
         gain = _GAIN.findall(text)
         if gain:
             self.gain = "auto" if gain[-1] == "automatic" else gain[-1]
@@ -297,11 +318,28 @@ class Ear:
                 self.notes.append(note)
 
 
+def setup_error(said):
+    """A rejected tuner setting is not usable reception, even if rtl_fm still emits PCM.
+
+    A bare PLL diagnostic can precede a successful tune, so only the tool's explicit
+    setting rejection is terminal. Its WFM 'Output at' line names an intermediate
+    rate; it must not be compared with the final 32 kHz playback rate.
+    """
+    low = said.lower()
+    if "failed to set center freq" in low:
+        return NO_TUNE
+    if "failed to set sample rate" in low:
+        return NO_RATE
+    return ""
+
+
 def ended_words(said, plugged, heard, pi=False):
     """Why rtl_fm ended by itself, in words, from what it said last. heard: it had given sound before."""
     low = said.lower()
     if not plugged:
         return UNPLUGGED
+    if setup_error(low):
+        return setup_error(low)
     if check.NO_TUNER in low:
         return "This stick's tuner is not supported"
     if "usbfs" in low:
@@ -666,12 +704,15 @@ class Session:
     `view` and `told`; body() does the work on the thread that has the stick."""
 
     def __init__(self, want, squelch=0, volume="medium", folder=None, plugged=None, serial="", pi=False, gain=None,
-                 epoch=time.time, free=shutil.disk_usage, ready=None):
+                 epoch=time.time, free=shutil.disk_usage, ready=None, v4=False, v4l=False):
         self.want, self.squelch, self.volume = want, squelch, volume
+        self.muted = False          # this session's speaker only; recordings and saved volume stay unchanged
         self.folder, self.plugged, self.serial, self.pi = folder, plugged or (lambda: True), serial, pi
         self.gain = gain or tones.speaker_gain
         self.epoch, self.free = epoch, free
         self.ready = ready or _ready
+        self.v4 = bool(v4)
+        self.v4l = bool(v4l)
         self.view = View(STARTING, want.hz, want.mode, 0.0, True, "", "", None)
         # (how many things were told, the words, "good", "warn" or "bad"): the screen shows each new one once.
         self.told = (0, "", "")
@@ -681,6 +722,7 @@ class Session:
         self._recorder = None
         self._late = []             # recordings that were ended and had not said how it went in that time
         self._loudness = [None, None, False]       # the answer, when it was asked, whether an answer is awaited
+        self._direct_checked = None
 
     # The screen's side
     def tune(self, want):
@@ -748,9 +790,9 @@ class Session:
             return ""
         if np is None:
             return NO_NUMPY
-        binary, out = hold.find(BINARY), hold.find(PLAYER)
+        binary, out = self._radio_binary(hold), hold.find(PLAYER)
         if not binary:
-            return adsb.WORDS[adsb.NO_TOOLS]
+            return rtl_tools.INVALID if rtl_tools.configured() else adsb.WORDS[adsb.NO_TOOLS]
         if not out:
             return NO_SPEAKER
         self._ask_loudness(hold.clock())
@@ -775,12 +817,12 @@ class Session:
                         pacer = Pacer(rate)
                     pacer.clear()
                     try:
-                        with open(said, "wb") as beside:
-                            radio = hold.spawn(runner.gentle(hold.find, ("setpriv", "nice")) + command(binary, want),
-                                               stick=True, stdout=subprocess.PIPE, stderr=beside)
+                        radio = self._spawn_radio(hold, binary, want, said)
+                    except ValueError as exc:
+                        return str(exc)
                     except (OSError, subprocess.SubprocessError) as exc:
                         return "Listen could not start: %s" % (getattr(exc, "strerror", None) or "it failed")
-                    ear, spawned, first, last, carry = Ear(said), now, None, now, b""
+                    ear, spawned, first, last, carry = self._ear(said, radio), now, None, now, b""
                     self._show(TUNING, running, 0.0, True, ear)
                     continue
                 if want != running:
@@ -803,22 +845,37 @@ class Session:
                 if sound is None:
                     # rtl_fm closed its sound: it ended by itself.
                     ear.read()
-                    hold.let_go(radio)
+                    self._release(hold, radio, ear, spawned)
                     radio = None
-                    return ended_words(ear.text, self.plugged(), first is not None, self.pi)
+                    return ear.failure or ended_words(ear.text, self.plugged(), first is not None, self.pi)
                 if sound:
+                    # A V4 or V4L can produce PCM with an incompatible driver.
+                    # Confirm the running driver before playing or saving it;
+                    # stderr may arrive in pieces, so the normal startup budget
+                    # remains available. Generic receivers keep their old path.
+                    if first is None or not self._compatible(ear):
+                        ear.read()
+                    if ear.failure:
+                        return ear.failure
                     sound, carry = carry + sound, b""
                     if len(sound) % 2:
                         sound, carry = sound[:-1], sound[-1:]
                     first, last = first if first is not None else now, now
-                    if want == running and sound:
+                    if want == running and sound and self._compatible(ear):
                         level, opened, played, kept = chain.feed(sound, self.squelch, VOLUMES.get(self.volume, 0.2))
                         pacer.add(played)
                         if self._recorder is not None:
                             self._recorder.put(kept)
                         self._show(PLAYING if opened else QUIET, running, level, opened, ear, chain)
-                if speaker is not None and (self._loudness[0] is not None or now - spawned > 2.5):
+                # Do not open a player merely to pace silence before any radio
+                # PCM arrives: the pending startup may still reject its setup.
+                if (speaker is not None and first is not None and self._compatible(ear) and
+                        (self._loudness[0] is not None or now - spawned > 2.5)):
                     for piece in pacer.due(now):
+                        # Gate at dispatch so already paced audio is muted too. Keep draining at the normal
+                        # rate: unmuting resumes the live stream, not a backlog, and recording stays upstream.
+                        if self.muted:
+                            piece = bytes(len(piece))
                         if not speaker.play(piece, pacer.rate, self._loudness[0] or 1.0, now):
                             return NO_SPEAKER
                 if now - checked >= 0.1:
@@ -834,16 +891,56 @@ class Session:
             speaker.shut()
         return ""
 
+    def _radio_binary(self, hold):
+        return hold.find(BINARY)
+
+    def _spawn_radio(self, hold, binary, want, said):
+        if want.direct and want.hz < 24_000_000 and self._direct_checked != binary:
+            # Old rtl_fm builds interpret "direct" as the I branch. Blog V3 HF
+            # is wired to Q; never silently run the wrong path.
+            from quartermaster.aircraft import hackrf
+            try:
+                help_text = hackrf._capture([binary, "-h"], hold.broker.launcher or subprocess.Popen,
+                                            3, hold.stopping)
+            except hackrf.Unavailable as exc:
+                raise ValueError(str(exc)) from exc
+            if not re.search(r"\bdirect2\b", help_text):
+                raise ValueError("Install compatible RTL-SDR tools for Q-branch HF reception")
+            self._direct_checked = binary
+        with open(said, "wb") as beside:
+            return hold.spawn(runner.gentle(hold.find, ("setpriv", "nice")) + command(binary, want),
+                              stick=True, stdout=subprocess.PIPE, stderr=beside)
+
+    def _ear(self, said, radio):
+        return Ear(said)
+
+    def _required_model(self, ear):
+        # The sysfs identity is only a claim about the intended receiver. If
+        # rtl_fm chose a different serial, use its selected-device listing.
+        # Another identified V4/V4L must not bypass the same compatibility check.
+        other = self.serial and ear.serial and self.serial != ear.serial
+        if other or not (self.v4 or self.v4l):
+            return ear.blog_model
+        return "v4l" if self.v4l else "v4"
+
+    def _compatible(self, ear):
+        model = self._required_model(ear)
+        return ear.v4l if model == "v4l" else ear.v4 if model == "v4" else True
+
     def _watch(self, ear, speaker, now, spawned, first, last, steady):
         """What is looked at ten times a second: what rtl_fm said, whether sound still comes, the recording and
         the speaker's slider. "" or why Listen must end."""
         ear.read()
+        if ear.failure:
+            return ear.failure
         if ear.flooded:
             return "The radio program reported too many errors"
         if ear.gone or (first is not None and now - last > self.silent):
             return UNPLUGGED if not self.plugged() else "The stick stopped sending. Unplug it and plug it in again"
         if first is None and now - spawned > self.start_wait:
             return UNPLUGGED if not self.plugged() else "The stick opened but sent nothing. Check it in Stick"
+        if first is not None and not self._compatible(ear) and now - spawned > self.start_wait:
+            return V4L_DRIVER if self._required_model(ear) == "v4l" else V4_DRIVER
         for late in [item for item in self._late if item.done.is_set()]:
             self._late.remove(late)
             self.tell(late.note, "good" if late.saved else "warn")
@@ -852,7 +949,7 @@ class Session:
         if speaker.proc is not None and wanted is not None and abs(wanted - speaker.gain) > 0.05 * speaker.gain:
             speaker.shut()          # the slider moved: the next piece opens a player at the new loudness
         recorder = self._recorder
-        if self.recording and recorder is None and first is not None and steady is not None:
+        if self.recording and recorder is None and first is not None and steady is not None and self._compatible(ear):
             recorder = self._recorder = Recorder(self.folder, steady.hz, steady.mode, self.epoch, self.free)
             recorder.start()
         elif not self.recording and recorder is not None and not recorder.ending:

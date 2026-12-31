@@ -205,14 +205,19 @@ class Node:
         return out
 
     def summary_row(self):
+        def text(value):
+            # Strangers choose these names, and a spreadsheet would run one that starts like a formula.
+            return "'" + value if value and value[0] in "=+-@" else value
+
         def place(point):
             if point is None:
                 return [""] * 5
             return ["%.1f" % point[0], "%.7f" % point[3], "%.7f" % point[4], "" if point[5] is None else point[5],
                     _utc(point[6])]
         best = self.best
-        return [self.network, self.id, self.name, self.short_name, self.role, _utc(self.first), _utc(self.last),
-                self.heard, "" if best is None else "%.1f" % best[0], "" if best is None else "%.2f" % best[1],
+        return [self.network, self.id, text(self.name), text(self.short_name), text(self.role),
+                _utc(self.first), _utc(self.last), self.heard,
+                "" if best is None else "%.1f" % best[0], "" if best is None else "%.2f" % best[1],
                 "" if best is None or best[2] is None else best[2], *place(self.near), *place(self.far),
                 *(["%.7f" % self.own[0], "%.7f" % self.own[1], _utc(self.own[2])] if self.own else ["", "", ""])]
 
@@ -499,8 +504,10 @@ class Listener:
 
     def status(self):
         detail = self.profile.short if self.state == LISTENING else WORDS.get(self.reason or self.state, "")
+        if self.state == FAILED and not self._opened and not self.reason:
+            detail = "Could not start. Trying again soon."
         return {"state": self.state, "nodes": len(self.mesh), "packets": self.packets, "detail": detail,
-                "reason": self.reason}
+                "reason": self.reason, "opened": self._opened}
 
     def now(self):
         """The time a packet heard now would be stamped with, to say how long ago a node was heard."""

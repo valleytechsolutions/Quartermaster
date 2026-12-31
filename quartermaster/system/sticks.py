@@ -1,4 +1,4 @@
-"""What USB itself says about each RTL-SDR stick: its serial number, whether it is an RTL-SDR Blog V4, and whether the
+"""What USB itself says about each RTL-SDR stick: its serial number, whether it is a Blog V4 or V4L, and whether the
 kernel's TV driver sits on it. All of it is read from sysfs, so no program opens the stick to find out and a stick a
 wardrive listens with is never disturbed."""
 
@@ -13,6 +13,7 @@ from quartermaster.system.names import one_line
 TV_DRIVERS = ("dvb_usb_rtl28xxu", "dvb_usb_v2", "rtl2832", "rtl2832_sdr")
 # The RTL-SDR Blog V4 is told by these two strings, which is also how its driver knows it.
 V4_MAKER, V4_PRODUCT = "RTLSDRBlog", "Blog V4"
+V4L_PRODUCT = "Blog V4L"
 TEXT = 40
 
 Stick = namedtuple("Stick", "port usb_id maker product serial driver")
@@ -23,12 +24,19 @@ def v4(stick):
     return stick is not None and stick.maker == V4_MAKER and stick.product == V4_PRODUCT
 
 
+def v4l(stick):
+    """The V4 Lite has its own driver support; V4 support alone is insufficient."""
+    return stick is not None and stick.maker == V4_MAKER and stick.product == V4L_PRODUCT
+
+
 def model(stick):
     """The name a stick goes by on the screen."""
     if stick is None:
         return "RTL-SDR"
     if v4(stick):
         return "RTL-SDR Blog V4"
+    if v4l(stick):
+        return "RTL-SDR Blog V4L (Lite)"
     return " ".join(part for part in (stick.maker, stick.product) if part) or "RTL-SDR"
 
 

@@ -187,7 +187,8 @@ def test_flash_return_matches_the_selected_scout_family(profile):
     nodes = SimpleNamespace(known=lambda: [], found=lambda: [returned])
     job = SimpleNamespace(state="done", path="/dev/ttyACM0", target={"node": None, "profile": profile})
     result = ui.Flashing(job).offer(SimpleNamespace(nodes=nodes))
-    assert result == (("add", returned) if profile == "scout-gpio" else ("wait", None))
+    expected = ("", None) if profile == "scout-companion" else ("add", returned) if profile == "scout-gpio" else ("wait", None)
+    assert result == expected
 
 
 def test_gpio_packager_requires_explicit_flow_configuration_before_creating_output(tmp_path):

@@ -18,7 +18,11 @@ ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 MANIFEST = os.path.join(ASSETS, "node", "quartermaster-node.json")
 SCOUT_MANIFEST = os.path.join(ASSETS, "node", "scout", "quartermaster-node.json")
 SCOUT_GPIO_MANIFEST = os.path.join(ASSETS, "node", "scout", "gpio", "quartermaster-node.json")
-SCOUT_PROFILES = ("scout", "scout-gpio")
+SCOUT_COMPANION_MANIFEST = os.path.join(ASSETS, "node", "scout", "companion", "quartermaster-node.json")
+SCOUT_PROFILES = ("scout", "scout-gpio", "scout-companion")
+COMPANION_VERSION = "0.4.1"
+COMPANION_SOURCE = "b529da7fcae00802cc6e989720292a28fb4833b4"
+COMPANION_PROJECT = "PINGEQUA-scout-cap"
 
 FLASH_BEGIN, FLASH_DATA, SYNC, WRITE_REG, READ_REG = 0x02, 0x03, 0x08, 0x09, 0x0A
 SPI_SET_PARAMS, SPI_ATTACH, CHANGE_BAUDRATE = 0x0B, 0x0D, 0x0F
@@ -88,6 +92,8 @@ GPS_PORT = "This port belongs to a GPS. Select the ESP32 USB port instead."
 SCOUT_USB = "Scout needs its native USB port. GPIO flashing is not supported."
 SCOUT_PROFILE = "This Scout needs its selected Scout firmware profile."
 SCOUT_DETACH = "Detach Scout from the top connector and use only its USB socket."
+COMPANION_FIRST = "Scout Companion needs an explicit first install, which clears the Scout's settings."
+COMPANION_SIZE = "This Scout Companion image requires a 4 MB ESP32-C5. Nothing was written."
 CHIP_MISMATCH = "Selected %s, but found %s. Nothing was written."
 
 
@@ -143,8 +149,9 @@ def chip_named(key):
 
 
 def manifest_for(profile="standard"):
-    """Keep the ordinary, Scout USB and Scout GPIO images in separate asset folders."""
-    return {"standard": MANIFEST, "scout": SCOUT_MANIFEST, "scout-gpio": SCOUT_GPIO_MANIFEST}[profile]
+    """Keep native USB, legacy FLOW2 and Companion firmware families separate."""
+    return {"standard": MANIFEST, "scout": SCOUT_MANIFEST, "scout-gpio": SCOUT_GPIO_MANIFEST,
+            "scout-companion": SCOUT_COMPANION_MANIFEST}[profile]
 
 
 def firmware_profile(version):
@@ -200,6 +207,12 @@ def load(manifest_path=MANIFEST, chip="esp32c5"):
         if profile == "scout-gpio" and (top.get("gpio_transport") != "scout-gpio-poll-v2" or
                                         type(top.get("gpio_baudrate")) is not int or top["gpio_baudrate"] != 38400):
             raise ValueError("invalid Scout GPIO transport metadata")
+        if profile == "scout-companion" and (
+                top.get("gpio_transport") != "scout-gpio-sync2w-v1" or
+                top.get("sync2w_version") != 4 or type(top.get("sync2w_version")) is not int or
+                top.get("version") != COMPANION_VERSION or top.get("source_commit") != COMPANION_SOURCE or
+                top.get("project") != COMPANION_PROJECT or top.get("install_modes") != ["first"]):
+            raise ValueError("invalid Scout Companion transport or release metadata")
         manifest.setdefault("version", top.get("version"))
         manifest["profile"] = profile
     except (TypeError, ValueError, AttributeError) as e:
@@ -246,7 +259,11 @@ def checked_images(manifest, piece, chip):
         version = manifest["version"]
         if not isinstance(version, str) or not version:
             raise ValueError("missing firmware version")
-        if firmware_profile(version) != manifest["profile"]:
+        companion = manifest["profile"] == "scout-companion"
+        if companion and (version != COMPANION_VERSION or chip != "esp32c5" or len(merged) != 4 * 1024 * 1024
+                          or app_offset != 0x10000 or boot != 0x2000):
+            raise ValueError("invalid Scout Companion image layout")
+        if not companion and firmware_profile(version) != manifest["profile"]:
             raise ValueError("firmware version does not match its profile")
         if base != 0 or boot < base or boot >= app_offset or app_offset < base:
             raise ValueError("invalid firmware offsets")
@@ -267,7 +284,8 @@ def checked_images(manifest, piece, chip):
                 raise ValueError("invalid application descriptor")
             actual_version = data[48:80].split(b"\0", 1)[0].decode("utf-8")
             project = data[80:112].split(b"\0", 1)[0].decode("utf-8")
-            if actual_version != version or project != "quartermaster-node":
+            expected_project = COMPANION_PROJECT if companion else "quartermaster-node"
+            if actual_version != version or project != expected_project:
                 raise ValueError("application does not match its manifest")
 
         image_header(merged[boot - base:])
@@ -404,6 +422,11 @@ class Flasher:
             raise FlashError(SECURITY_UNKNOWN)
         manifest, piece = load(manifest_path, self.chip.key if self.chip else "esp32c5")
         verify_selection(self.chip, profile=manifest["profile"], native=self.native)
+        if manifest["profile"] == "scout-companion":
+            if mode != "first":
+                raise FlashError(COMPANION_FIRST)
+            if self.flash_size != 4 * 1024 * 1024:
+                raise FlashError(COMPANION_SIZE)
         (merged, base), app = checked_images(manifest, piece, self.chip.key)
         if mode == "first":
             parts = [(merged, base)]

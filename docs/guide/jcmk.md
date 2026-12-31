@@ -22,6 +22,11 @@ The Dual Band Wardriver can also be a node of Quartermaster: with ESP-NOW encryp
 
 ## What you need
 
+The same capability check runs on CardputerZero and both DIY Waveshare displays: an eligible USB
+adapter must expose usable 6 GHz channels, monitor support and the channel-6 control link. An ESP32-C5
+is a 2.4/5 GHz radio and does not provide 6 GHz reception. Node mode's temporary monitor interface
+does not change the saved wardrive Monitor selection.
+
 - A **6 GHz USB Wi-Fi adapter**: a Wi-Fi 6E adapter with an MT7921AU or MT7925U chip, such as the ALFA AWUS036AXM. The built-in Wi-Fi has no 6 GHz. See [Wi-Fi adapters](wifi-adapters.md).
 - A Wi-Fi country that allows 6 GHz. In most countries it does.
 - An ESP32 Dual Band Wardriver in **Core** mode, with **ESP-NOW encryption off**. Its 6 GHz nodes only work with encryption off, as with the Pager node. Firmware v2.4.1 or newer, which JustCallMeKoko's Pager node needs too, confirms each network it gets.
@@ -65,13 +70,40 @@ While node mode runs, a wardrive and Recon wait: node mode scans 6 GHz and nothi
 | Encryption on | The core talks to its own nodes encrypted. Turn ESP-NOW encryption off on the core. Its 6 GHz nodes need it off. Nothing is sent while it is on. A core with encryption on and no nodes of its own shows **Not confirmed** instead. |
 | Not confirmed | The core confirms none of the networks it gets. A core with ESP-NOW encryption on never confirms them, and neither does firmware older than v2.4.1. Turn encryption off, or update the Dual Band Wardriver. Quartermaster keeps sending every network, without waiting. |
 | Plug in a 6 GHz USB adapter | No USB adapter is plugged in. |
-| No 6 GHz channels on the USB adapter | The adapter has no Wi-Fi 6E chip, or the Wi-Fi country allows no 6 GHz. |
+| USB Wi-Fi capability check unavailable | The helper could not obtain a usable channel report. Open Wi-Fi availability and retry; this does not establish that the adapter lacks 6 GHz. |
+| Linux has disabled 6 GHz on the USB adapter | Linux lists 6 GHz frequencies but marks them disabled. Check the actual OS Wi-Fi country, driver and firmware; Quartermaster does not enable these frequencies. |
+| USB driver reports no 6 GHz channels | The channel query succeeded without any 6 GHz frequencies. Check the exact adapter model, driver and firmware. A model label alone does not grant 6 GHz support. |
+| No 6 GHz channels on the USB adapter | An older helper reports no enabled 6 GHz channels without distinguishing a failed query, disabled frequencies and absent frequencies. See [6 GHz troubleshooting](six-ghz.md). |
 | Node mode needs a 6 GHz adapter with an MT7921AU or MT7925U chip | The adapter has 6 GHz, but node mode works only with these two chips, such as the ALFA AWUS036AXM. |
 | The 6 GHz adapter has no monitor mode | The adapter's driver gives no monitor mode, so it cannot hear or send node messages. |
 | Node mode talks on 2.4 GHz channel 6, and the 6 GHz adapter does not have it | The Wi-Fi country leaves out channel 6. |
 | The 6 GHz adapter is in use for a network | Disconnect the adapter from the network first. |
 | The 6 GHz adapter went away. Plug it back in and press OK to start again. | The adapter was pulled out or lost power while node mode ran. Plug it back in and press **OK**. |
 | The radio helper is still the last version. Try again in a minute. | You updated Quartermaster a moment ago. The helper of the older version is still running, and it closes by itself. Wait a minute and press **OK** again. |
+
+## Connection and receipt checks
+
+The host preserves early live replies during startup and ignores callbacks from an old connection.
+Stopping while startup is pending prevents the remaining startup steps after that cancellation is
+observed, and a late helper connection is closed. Short receive interruptions or buffer overruns are
+retried within a bounded budget; persistent failure or removal stops the node through normal cleanup.
+
+`Adapter ACK unavailable` reports a driver that could not create the optional active radio
+acknowledgment interface. The existing compatibility path remains available. This is separate from
+the Core's application-level receipt for a network.
+
+JCMK text control frames must have the protocol's fixed 212-byte size and a declared text length no
+greater than 200 bytes. A receipt must come from the selected Core and match both the outstanding
+counter and the exact expected `W6,<MHz>` text. A malformed or wrong-frequency receipt does not
+clear the pending network, including when a late receipt is checked after a retry interval.
+
+The legacy type-6 receipt confirms reception by the Core, not that its recording has reached durable
+storage. Quartermaster retains the established `C5P1;ROLE=EXTERNAL;BANDS=6` capability and legacy
+receipt format. These are checked against the
+[v2.5.3 Core source](https://github.com/justcallmekoko/ESP32DualBandWardriver/tree/db98fed549079bb5f1e899e131bdcd75c553d3d0)
+and [Pager reference](https://github.com/justcallmekoko/wifipineapplepager-payloads/blob/691a3ef6d565c258b52724160f1c3e3a4c89d1f8/library/user/reconnaissance/c5_wardriver_node/c5_pager_node.py).
+Tests using protocol fixtures do not establish RF reception, pairing or saved delivery on a physical
+Core. Those require a compatible adapter and the actual receiver firmware.
 
 ## Credits
 

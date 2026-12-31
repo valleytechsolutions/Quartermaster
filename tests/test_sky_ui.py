@@ -6,7 +6,7 @@ from quartermaster.aircraft import adsb, skyview
 from quartermaster.ui import gfx, screens, sky_screens
 from tests.fakes import FIX, NO_FIX, Display, FakeRtlAdsb, SkyHardware, frames_for, plane
 from tests.test_adsb import wait_until
-from tests.test_ui import hear as drive_hears, placed, press, screen_text, sky_app
+from tests.test_ui import focus_hardware_card, hear as drive_hears, placed, press, screen_text, sky_app
 
 SIZES = {0: None, 128: "st7735-128", 240: "st7789-240"}
 
@@ -84,7 +84,7 @@ def test_the_hardware_screen_opens_the_viewer_only_when_the_stick_can_listen(tmp
         ready = with_viewer(sky_app(tmp_path / name, hw=hw), tmp_path / name)
         press(ready, "H")
         hints = ready.screen.hints(ready)
-        assert ("OK", "Choose") not in hints and ("A", "Aircraft") in hints
+        assert ("OK", "Choose") in hints and ("A", "Aircraft") in hints
         assert "A: viewer" in screen_text(ready, drawn)
         press(ready, "A")
         assert isinstance(ready.screen, sky_screens.AircraftList) and ready.sky is not None
@@ -371,7 +371,8 @@ def test_a_wardrive_whose_receiver_only_reports_its_status_still_opens_the_viewe
     press(app, "W", "ESC", "H")
     assert isinstance(made[0].aircraft, Listening)
     assert screens.sky_ready(app) == (True, adsb.WORDS[adsb.RUNNING])
-    assert "23 aircraft · A: viewer" in screen_text(app, drawn) and ("A", "Aircraft") in app.screen.hints(app)
+    text = focus_hardware_card(app, drawn, lambda card: card["tag"] == "SDR")
+    assert "23 aircraft · A: viewer" in text and ("A", "Aircraft") in app.screen.hints(app)
     app.stop_wardrive()
 
 

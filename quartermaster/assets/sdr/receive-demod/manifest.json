@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "protocol": "quartermaster-receive-demod 1 s8iq-8000000-offset250000 s16le am12000 nfm16000 wfm32000",
+  "source_sha256": "f922c218a2c7eb473df86f91c11d464264fda6aab0feb332232c9266b29301b4",
+  "targets": {
+    "armv7l": {
+      "sha256": "757702d3bee11b4665e834833726ce490dcfd00176f868fd8504a19378e266a1",
+      "bytes": 70116,
+      "compiler": "arm-linux-gnueabihf-gcc (Debian 14.2.0-19) 14.2.0",
+      "flags": [
+        "-O3",
+        "-std=c99",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-fno-ident",
+        "-Wl,--build-id=none"
+      ],
+      "glibc_required": "2.35",
+      "self_test": "SELF-TEST PASS",
+      "verification": "emulated"
+    },
+    "aarch64": {
+      "sha256": "567309c833b241f5fe0b1d1b58db04dc05295cf77c25ca9d438c8abdd79acc98",
+      "bytes": 71376,
+      "compiler": "aarch64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0",
+      "flags": [
+        "-O3",
+        "-std=c99",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-fno-ident",
+        "-Wl,--build-id=none"
+      ],
+      "glibc_required": "2.35",
+      "self_test": "SELF-TEST PASS",
+      "verification": "emulated"
+    },
+    "x86_64": {
+      "sha256": "c14ef557f68cb602d0cec31efc5cc4d8dd8296a7b23a2aeb0a369f8c9b986059",
+      "bytes": 20848,
+      "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+      "flags": [
+        "-O3",
+        "-std=c99",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-fno-ident",
+        "-Wl,--build-id=none"
+      ],
+      "glibc_required": "2.35",
+      "self_test": "SELF-TEST PASS",
+      "verification": "native"
+    }
+  }
+}

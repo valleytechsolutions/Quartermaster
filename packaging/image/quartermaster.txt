@@ -4,5 +4,11 @@
 #   1.3 inch HAT (240x240):   st7789-240
 #
 # Put the name of your HAT after display= on the last line.
+#
+# Wi-Fi country, optional. Until the Pi has one, Linux keeps every 6 GHz channel off.
+# Put the two-letter code of the country you are in after country= below, such as country=US.
+# Leave it empty to keep the country set in Raspberry Pi Imager or raspi-config.
+#
 # Then save this file and put the card back in the Pi.
+country=
 display=@HAT@

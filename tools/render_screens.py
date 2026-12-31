@@ -60,7 +60,11 @@ DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware
        "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "home-wifi", "keyboard", "aircraft",
        "aircraft-detail", "aircraft-route", "recon", "about", "node-menu", "biscuit", "biscuit-node", "jcmk",
        "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed", "pairing",
-       "settings-monitor", "settings-monitor-debug", "performance", "diagnostics", "diagnostics-audio", "radio-assignments", "radio-bands",
+       "settings-monitor", "settings-monitor-debug", "settings-no-gps", "settings-no-gps-options",
+       "performance", "diagnostics", "diagnostics-audio", "hardware-wifi-availability",
+       "diagnostics-wifi-availability", "diagnostics-wifi-bands", "radio-assignments", "radio-bands",
+       "settings-coordinated", "coordinated-options", "hardware-coordinated", "coordinated-waiting",
+       "performance-coordinated",
        "radio-bluetooth", "logs-aircraft", "logs-mesh-filter")
 NODE_SECONDS = 754
 # What the three sites answer for the pictures of the Stats screens, and how much each main number grew in a week.
@@ -224,6 +228,17 @@ def spectrum_pages(app, shot):
     screen.job.out = "2026-12-13,12:00:00,910000000,911000000,250000,20,-72.2,-45.1,-68.4,-70.0\n"
     shot("spectrum-results")
     app.pop()
+    from quartermaster.ui.hackrf_screens import HackRFCheck
+    check = HackRFCheck()
+    app.push(check)
+    shot("hackrf-check")
+    check.result = {"ready": True, "device": {"serial": "0123456789abcdef" * 2}, "spectrum": True,
+                    "checks": [{"name": "Receiver", "ok": True, "detail": "HackRF Pro"},
+                               {"name": "USB", "ok": True, "detail": "OK"},
+                               {"name": "Status", "ok": True, "detail": "Quartermaster reservation available"},
+                               {"name": "Software", "ok": True, "detail": "dump1090-fa 11.1"}]}
+    shot("hackrf-check-results")
+    app.pop()
 
 
 def lora_pages(app, shot):
@@ -385,11 +400,12 @@ def radio_assignment_screens(app, shot):
     previous = app.cfg.get("radio_assignments", {})
     adapters, bluetooth = app.hw.adapters, app.hw.bluetooth
     try:
-        app.hw.adapters = [dict(ADAPTERS[0], radio_id="wifi:" + "1" * 32),
-                           dict(ADAPTERS[-1], radio_id="wifi:" + "2" * 32)]
+        app.hw.adapters = [dict(ADAPTERS[0], radio_id="wifi:" + "1" * 32,
+                                freqs=[2412, 2437, 5180, 5745, 5955, 6115]),
+                           dict(ADAPTERS[-1], radio_id="wifi:" + "2" * 32, freqs=[2412, 2437, 2462])]
         app.hw.bluetooth = [{"name": "hci0", "external": False, "label": "Built-in Bluetooth",
                              "radio_id": "bt:" + "3" * 32}]
-        app.cfg["radio_assignments"] = radio_choices.changed(app.cfg, app.hw.adapters[0], "auto")
+        app.cfg["radio_assignments"] = radio_choices.changed(app.cfg, app.hw.adapters[0], "5+6")
         app.cfg["radio_assignments"] = radio_choices.changed(app.cfg, app.hw.bluetooth[0], "selected")
         app.push(RadioAssignments())
         shot("radio-assignments")
@@ -405,10 +421,208 @@ def radio_assignment_screens(app, shot):
         app.hw.adapters, app.hw.bluetooth = adapters, bluetooth
 
 
+def coordinated_screens(app, shot):
+    """Synthetic two-USB role states; no scanner, ownership or device is started."""
+    from quartermaster.system.language import message as ui_message
+    from quartermaster.ui.screens.performance import DrivePerformance
+    depth = len(app.stack)
+    options = {key: app.cfg.get(key) for key in
+               ("wifi_channel_priority", "deep_scan", "direct_scan", "radio_tuning")}
+    state, radio_status, priority_status = app.recon.state, app.recon.radio_status, app.recon._channel_priority_status
+    adapters = app.hw.adapters
+    try:
+        app.cfg.update(wifi_channel_priority="coordinated", deep_scan=False, direct_scan=False, radio_tuning=False)
+        page = screens.Settings()
+        page.index = next(i for i, row in enumerate(page.items) if row[0] == "wifi_channel_priority")
+        app.push(page)
+        shot("settings-coordinated")
+        _, label, choices, _ = page.items[page.index]
+        app.push(screens.Picker(label, [(value, text, "") for value, text in choices], "coordinated", lambda _: None))
+        shot("coordinated-options")
+        app.pop()
+        app.pop()
+        app.hw.adapters = [dict(ADAPTERS[0]), dict(ADAPTERS[0], interface="wlan2", phy="phy2"), ADAPTERS[-1]]
+        current = {"policy": "shared", "visit_mode": "coordinated", "state": "active", "phase": "shared",
+                   "generation": 3, "participant_count": 2, "fixed_participant_count": 0,
+                   "internal_scan_independent_count": 1, "internal_background_uncontrolled": True,
+                   "independent_participant_count": 1, "uncovered_channels": 0,
+                   "priority_usb_participant_count": 1, "full_usb_participant_count": 1}
+        app.recon.state = "running"
+        app.recon.radio_status = lambda: [dict(interface=adapter["interface"], bands=adapter["bands"], sweeps=12,
+                active_bands=adapter["bands"], active_policy="selected-bands" if index < 2 else "auto")
+                for index, adapter in enumerate(app.hw.adapters)]
+        app.recon._channel_priority_status = lambda: current
+        page = screens.Hardware()
+        app.push(page)
+        page.top = next(i for i, row in enumerate(page.cards(app)) if row["title"].startswith("Channel priority"))
+        shot("hardware-coordinated")
+        current.update(state="pending", phase="expanding", priority_usb_participant_count=0, full_usb_participant_count=0)
+        shot("coordinated-waiting")
+        app.pop()
+        current.update(state="active", phase="shared", priority_usb_participant_count=1, full_usb_participant_count=1)
+        app.recon.state = state
+        page = DrivePerformance(app.root / "logs" / "sample-coordinated.performance.json")
+        page.found = {"seconds": 180, "channel_priority": current}
+        app.push(page)
+        canvas = gfx.Canvas()
+        if app.square:
+            lines = []
+            for label, value, *_ in page.rows(app):
+                line = ui_message("%s: %s") % (label, value) if label else value
+                lines += canvas.wrap(line, app.square.size - 10, app.square.small)
+            page.top = lines.index(str(ui_message("Channel priority")))
+        else:
+            page.top = next(i for i, row in enumerate(page.layout(canvas, app))
+                            if row[1] == str(ui_message("Channel priority")))
+        shot("performance-coordinated")
+    finally:
+        while len(app.stack) > depth:
+            app.pop()
+        app.cfg.update(options)
+        app.hw.adapters = adapters
+        app.recon.state, app.recon.radio_status, app.recon._channel_priority_status = state, radio_status, priority_status
+
+
+def wifi_availability_screens(app, shot):
+    """Mock a kernel-disabled band; no country query, scan or device change is made."""
+    from quartermaster.system import diagnostics
+    from quartermaster.system.language import message as ui_message
+    from quartermaster.ui.screens.performance import Diagnostics
+    depth = len(app.stack)
+    adapters, collect = app.hw.adapters, diagnostics.collect
+    had_assignments = "radio_assignments" in app.cfg
+    assignments = app.cfg.get("radio_assignments")
+    try:
+        adapter = dict(ADAPTERS[0], bands=["2.4", "5"], band_label="dual-band",
+                       radio_id="wifi:" + "e" * 32, driver="mt7921u", usb_id="0e8d:7961",
+                       band_availability={"state": "known", "six_ghz": "disabled",
+                           "enabled_counts": {"2.4": 11, "5": 28, "6": 0},
+                           "disabled_counts": {"2.4": 3, "5": 0, "6": 59}},
+                       wifi_regulatory={"state": "known", "country": "00", "source": "phy",
+                                        "self_managed": True})
+        app.hw.adapters = [adapter]
+        app.cfg["radio_assignments"] = {}
+        page = screens.Hardware()
+        app.push(page)
+        page.top = next(i for i, card in enumerate(page.cards(app)) if card.get("radio") is adapter)
+        shot("hardware-wifi-availability")
+        app.pop()
+        report = {"version": __version__, "peak_process_mib": 64.0, "error_counts": {},
+                  "radios": [dict(driver=adapter["driver"], usb_id=adapter["usb_id"],
+                                  **diagnostics.wifi_band_status(adapter))]}
+        diagnostics.collect = lambda *args, **kwargs: report
+        page = Diagnostics()
+        app.push(page)
+        canvas = gfx.Canvas()
+        for name, anchor in (("diagnostics-wifi-availability", ui_message("Wi-Fi availability")),
+                             ("diagnostics-wifi-bands", "6 GHz")):
+            if app.square:
+                offset = 0
+                for label, value, *_ in page.rows(app):
+                    if str(label) == str(anchor) or str(value) == str(anchor):
+                        break
+                    line = ui_message("%s: %s") % (label, value) if label else str(value)
+                    offset += len(canvas.wrap(line, app.square.size - 10, app.square.small))
+                else:
+                    raise AssertionError("Availability preview anchor is missing")
+            else:
+                offset = next(i for i, row in enumerate(page.layout(canvas, app))
+                              if row[0] == str(anchor) or row[1] == str(anchor))
+            page.top = page.index = offset
+            shot(name)
+    finally:
+        while len(app.stack) > depth:
+            app.pop()
+        app.hw.adapters, diagnostics.collect = adapters, collect
+        if had_assignments:
+            app.cfg["radio_assignments"] = assignments
+        else:
+            app.cfg.pop("radio_assignments", None)
+
+
+def shared_screens(app, shot):
+    """Read-only sample handovers. No scan, helper lease or node command is issued."""
+    depth = len(app.stack)
+    options = {key: app.cfg.get(key) for key in
+               ("wifi_channel_priority", "deep_scan", "direct_scan", "radio_tuning")}
+    state, radio_status, priority_status = app.recon.state, app.recon.radio_status, app.recon._channel_priority_status
+    adapters = app.hw.adapters
+    current = {"policy": "shared", "visit_mode": "auto", "state": "pending", "phase": "preparing", "generation": 3,
+               "participant_count": 2, "usb_participant_count": 2, "node_participant_count": 0,
+               "fixed_participant_count": 0, "uncovered_channels": 0, "independent_participant_count": 1,
+               "internal_scan_independent_count": 1, "internal_background_uncontrolled": True}
+    try:
+        app.cfg.update(wifi_channel_priority="auto", deep_scan=False, direct_scan=False, radio_tuning=False)
+        app.hw.adapters = [dict(ADAPTERS[0]), dict(ADAPTERS[0], interface="wlan2", phy="phy2"),
+                           dict(ADAPTERS[-1])]
+        app.recon.state = "running"
+
+        def sample_radios():
+            shared = current["state"] == "active" and current["phase"] == "shared"
+            pending = current["phase"] in ("preparing", "recovering", "restoring")
+            return [dict(interface=adapter["interface"], bands=adapter["bands"], sweeps=12,
+                         active_bands=adapter["bands"],
+                         active_policy="selected-bands" if shared and index < 2 else
+                                       "shared-pending" if pending and index < 2 else "auto")
+                    for index, adapter in enumerate(app.hw.adapters)]
+
+        app.recon.radio_status = sample_radios
+        app.recon._channel_priority_status = lambda: current
+        page = screens.Hardware()
+        app.push(page)
+        page.top = next(i for i, row in enumerate(page.cards(app)) if row["title"] == "Channel priority")
+        shot("shared-preparing")
+        current.update(state="active", phase="shared")
+        shot("shared-active")
+        current.update(state="pending", phase="recovering", recovering_participant_count=1)
+        shot("shared-reassigning")
+        current.update(state="active", phase="shared", uncovered_channels=12, recovering_participant_count=0)
+        shot("shared-degraded")
+        current["uncovered_channels"] = 0
+        current.update(state="failed", phase="restoring", ordinary_restored=False,
+                       failure_phase="scan", failure_category="buffers")
+        shot("shared-recovering")
+        current.update(phase="ordinary", ordinary_restored=True)
+        shot("shared-fallback")
+    finally:
+        while len(app.stack) > depth:
+            app.pop()
+        app.cfg.update(options)
+        app.hw.adapters = adapters
+        app.recon.state, app.recon.radio_status, app.recon._channel_priority_status = state, radio_status, priority_status
+
+
+def shared_previews(root, out, theme="dark"):
+    """Write native-size samples separately; never replace an existing picture."""
+    written = []
+    for profile, size in (("cardputer", None), *HATS):
+        home = root / profile
+        home.mkdir(parents=True, exist_ok=True)
+        folder = out / "shared" / ("cardputer" if size is None else "diy-%d" % size)
+        folder.mkdir(parents=True, exist_ok=True)
+        app = build(home, None if size is None else Hat(profile, size), theme=theme)
+        if size is not None:
+            app.hw.battery = None
+
+        def shot(name):
+            picture = steady(app)
+            path = folder / (name + ".png")
+            with path.open("xb") as stream:
+                picture.save(stream, format="PNG")
+            written.append(path)
+
+        try:
+            shared_screens(app, shot)
+        finally:
+            app.shutdown()
+    return written
+
+
 def scout_status_pages(app, shot):
     """Sample status only: rendering these pages never calls the GPIO backend."""
     if not app.cardputer:
         return
+    from quartermaster.nodes import scout_gpio as scout_backend
     from quartermaster.nodes.scout_gpio import Status
     from quartermaster.ui.node_screen import NodeMenu
     from quartermaster.ui.scout_gpio import LastCheck, ScoutGPIO, ScoutMenu
@@ -419,9 +633,12 @@ def scout_status_pages(app, shot):
     original_fix = app.gps.fix
     original_presence = getattr(app, "_scout_gpio_presence", None)
     original_check = getattr(app, "_scout_gpio_last_check", None)
+    original_configured = scout_backend.configured
     depth = len(app.stack)
     try:
         # Explicit sample binding only. No sysfs or UART query is needed for these pictures.
+        # Slow renders may outlive the UI cache; its refresh must keep the same sample setup.
+        scout_backend.configured = lambda *, cardputer: cardputer is True
         app._scout_gpio_presence = (time.monotonic(), True)
         app._scout_gpio_last_check = None
         app.push(ScoutMenu())
@@ -448,6 +665,7 @@ def scout_status_pages(app, shot):
         app.push(page)
         shot("scout-gpio-unavailable")
     finally:
+        scout_backend.configured = original_configured
         app.gps.fix = original_fix
         app._scout_gpio_presence = original_presence
         app._scout_gpio_last_check = original_check
@@ -459,6 +677,7 @@ def scout_managed_pages(app, shot):
     """Rendered examples of the opt-in GPIO UI; never create a transport or radio worker."""
     if not app.cardputer:
         return
+    from quartermaster.nodes import scout_gpio as scout_backend
     from quartermaster.nodes.scout_managed import FirmwareProfile
     from quartermaster.ui import scout_gpio
     from quartermaster.ui.scout_link import ScoutLink, ScoutLinkStatus
@@ -467,6 +686,7 @@ def scout_managed_pages(app, shot):
     saved = {name: getattr(manager, name) for name in ("node", "known", "found", "hub")}
     profile = app._scout_profile
     presence = getattr(app, "_scout_gpio_presence", None)
+    configured = scout_backend.configured
     recovery_required = scout_gpio.recovery_required
     sample = manager.node("aabbccddeeff")
     sample.update(name="Scout Cap", board="scout-c5", configured=True, connected=True, ready=True,
@@ -477,6 +697,7 @@ def scout_managed_pages(app, shot):
                   transport_status={"sampled_at": time.monotonic(), "queued": 0, "capacity_refusals": 0,
                                     "abandoned": 0, "invalid": 0, "unplaced": 0, "rejected": 0, "reset_reason": 1})
     try:
+        scout_backend.configured = lambda *, cardputer: cardputer is True
         app._scout_profile = FirmwareProfile("1.3.2-scout-gpio-exp.3", accepted=True, baudrate=38400,
                                             clock_rate_error_ppm=10000, allow_historical_placement=True)
         app._scout_gpio_presence = (time.monotonic(), True)
@@ -500,12 +721,109 @@ def scout_managed_pages(app, shot):
         app.push(ScoutLink())
         shot("scout-recover")
     finally:
+        scout_backend.configured = configured
         scout_gpio.recovery_required = recovery_required
         while len(app.stack) > depth:
             app.pop()
         for name, method in saved.items():
             setattr(manager, name, method)
         app._scout_profile, app._scout_gpio_presence = profile, presence
+
+
+def scout_companion_pages(app, shot):
+    """Current Scout controls with fixed host results, without touching GPIO."""
+    if not app.cardputer:
+        return
+    from unittest.mock import patch
+    from quartermaster.nodes import scout_companion_profile
+    from quartermaster.nodes.scout_companion import CompanionProfile
+    from quartermaster.ui import scout_gpio
+    from quartermaster.ui.scout_link import ScoutHelp, ScoutLinkStatus
+
+    manager, depth = app.nodes, len(app.stack)
+    profile, mode = app._scout_profile, app._top_connector_effective
+    sample = manager.node("aabbccddeeff")
+    sample.update(name="Scout Cap", board="scout-c5", configured=True, connected=False,
+                  ready=False, firmware="0.4.1", state="disconnected", transport="",
+                  top_port=True, wireless=False, hub=False, wifi_band="all", ble=True,
+                  capabilities=["wifi24", "wifi5", "ble", "espnow"], error="", in_use=False)
+    try:
+        app._scout_profile = CompanionProfile(accepted=True, expected_factory_id=sample["id"])
+        app._top_connector_effective = "scout"
+        with patch.object(manager, "node", return_value=sample), \
+                patch.object(manager, "known", return_value=[sample]), \
+                patch.object(manager, "found", return_value=[]), \
+                patch.object(manager, "hub", return_value=None), \
+                patch.object(scout_gpio, "blocked", return_value=""), \
+                patch.object(scout_gpio, "recovery_required", return_value=False), \
+                patch.object(scout_gpio, "recovery_view", return_value=None), \
+                patch.object(scout_companion_profile, "host_ready", return_value=(True, "")) as host:
+            app.push(screens.NodeDetail(sample["id"]))
+            app.screen.index = next(i for i, row in enumerate(app.screen.actions(sample, app)) if row[0] == "transport")
+            shot("scout-controls")
+            app.pop()
+            app.push(ScoutLinkStatus(sample["id"]))
+            shot("scout-check-ready")
+            app.pop()
+            host.return_value = False, "Top connector USB mux must already be disabled"
+            app.push(ScoutLinkStatus(sample["id"]))
+            shot("scout-check-header-usb")
+            app.pop()
+            host.return_value = True, ""
+            sample.update(connected=True, ready=True, state="run", transport="scout-gpio-sync2w-v1",
+                          transport_status={"sampled_at": time.monotonic(), "received": 124,
+                                            "queued": 0, "uplink_data_frames": 18,
+                                            "uplink_crc_retries": 0, "unplaced": 0, "rejected": 0})
+            page = ScoutLinkStatus(sample["id"])
+            app.push(page)
+            shot("scout-companion-live")
+            page.show_check = True
+            shot("scout-check-live")
+            app.pop()
+            app.push(ScoutHelp())
+            shot("scout-help")
+    finally:
+        while len(app.stack) > depth:
+            app.pop()
+        app._scout_profile, app._top_connector_effective = profile, mode
+
+
+def top_connector_pages(app, shot):
+    """Fixed connector examples; no host probes, writes or saved preferences."""
+    if not app.cardputer:
+        return
+    from unittest.mock import patch
+    from quartermaster.ui import top_connector
+
+    depth, cfg = len(app.stack), dict(app.cfg)
+    names = ("_top_connector_effective", "_top_connector_boot", "_top_connector_fault",
+             "_top_serial_enabled", "companion_top_reserved")
+    previous = {name: getattr(app, name) for name in names}
+    boot = "12345678-1234-1234-1234-123456789012"
+    try:
+        app.cfg.update(top_connector_mode="scout", top_connector_previous="scout", top_connector_after_boot=boot,
+                       top_port="gps", top_connector_uart_previous="gps", top_connector_uart_after_boot="")
+        app._top_connector_effective, app._top_connector_boot = "scout", boot
+        app._top_connector_fault, app._top_serial_enabled = False, False
+        app.companion_top_reserved = True
+        with patch.object(top_connector.TopConnector, "prerequisites", return_value=(True, "", "gpio")), \
+                patch.object(top_connector, "busy_reason", return_value=""):
+            page = top_connector.TopConnector()
+            page.index = 2
+            app.push(page)
+            shot("top-connector")
+            app.cfg.update(top_connector_mode="usb", top_port="node", top_connector_uart_after_boot=boot)
+            page.index = 0
+            shot("top-connector-pending")
+            press(app, "ENTER")
+            shot("top-connector-confirm")
+    finally:
+        while len(app.stack) > depth:
+            app.pop()
+        app.cfg.clear()
+        app.cfg.update(cfg)
+        for name, value in previous.items():
+            setattr(app, name, value)
 
 
 def plug_in_nodes(app, root):
@@ -691,6 +1009,8 @@ def diy(root):
         app.open("Settings")
         shot("settings")
         radio_assignment_screens(app, shot)
+        coordinated_screens(app, shot)
+        wifi_availability_screens(app, shot)
         performance_screens(app, shot)
         app.open("Logs")
         shot("logs")
@@ -963,7 +1283,8 @@ def fly(app, root, shot):
     shot("wardrive-aircraft")
     app.open("Hardware")
     cards = app.screen.cards(app)
-    app.screen.top = max(0, next(i for i, card in enumerate(cards) if card["tag"] == "SDR") - 2)
+    app.screen.top = next(i for i, card in enumerate(cards) if card["tag"] == "SDR")
+    app.screen.offset = max(0, app.screen.top - 2)
     shot("hardware-aircraft")
     app.stop_wardrive()
     app.screen.s.update(ble=187, elapsed=1574)
@@ -1060,7 +1381,8 @@ def listen(app, root, shot):
     shot("wardrive-mesh")
     app.open("Hardware")
     cards = app.screen.cards(app)
-    app.screen.top = max(0, next((i for i, card in enumerate(cards) if card["tag"] == "LORA"), 0) - 2)
+    app.screen.top = next((i for i, card in enumerate(cards) if card["tag"] == "LORA"), 0)
+    app.screen.offset = max(0, app.screen.top - 2)
     shot("hardware-mesh")
     app.stop_wardrive()
     app.screen.s.update(ble=187, elapsed=1574)
@@ -1090,6 +1412,11 @@ def performance_screens(app, shot):
     press(app, "ENTER")
     app.screen.index = next(i for i, item in enumerate(app.screen.options) if item[0] == "debug")
     shot("settings-monitor-debug")
+    app.pop()
+    settings.index = next(i for i, item in enumerate(settings.items) if item[0] == "log_without_fix")
+    shot("settings-no-gps")
+    press(app, "ENTER")
+    shot("settings-no-gps-options")
     app.pop()
     settings.index, settings.top = index, top
     found = {"schema": 1, "seconds": 1800, "gps_missing_seconds": 8, "gps_longest_gap_seconds": 5,
@@ -1136,14 +1463,24 @@ def main():
                         help="also write both Waveshare HAT screens as waveshare-preview.png")
     parser.add_argument("--diy", action="store_true",
                         help="write only the pictures of the DIY screens, in diy/128 and diy/240 under --out")
+    parser.add_argument("--shared", action="store_true",
+                        help="write separate native-size shared-channel samples for Cardputer and both DIY displays")
     parser.add_argument("--theme", default="dark", choices=sorted(gfx.THEMES), help="the theme the screens are in")
     args = parser.parse_args()
-    if args.diy and not features.check("raqm"):
+    if args.shared and (args.diy or args.hats or args.gif):
+        parser.error("--shared must be used separately from --diy, --hats and --gif")
+    if (args.diy or args.shared) and not features.check("raqm"):
         sys.exit(NO_RAQM + " Install libraqm0 and libfribidi0 first.")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="quartermaster-shots-"))
     scale = args.scale
+    if args.shared:
+        os.environ["TZ"] = "UTC"
+        time.tzset()
+        written = shared_previews(root, out, args.theme)
+        print("%d native-size shared-channel pictures in %s" % (len(written), out / "shared"))
+        return
     if args.diy:
         os.environ["TZ"] = "UTC"
         time.tzset()
@@ -1246,9 +1583,12 @@ def tour(app, root, shot):
     press(app, "ESC", "ESC", "ESC", "H")
     shot("hardware")
     radio_assignment_screens(app, shot)
+    coordinated_screens(app, shot)
+    wifi_availability_screens(app, shot)
     press(app, "ESC", "S")
     shot("settings")
     performance_screens(app, shot)
+    top_connector_pages(app, shot)
     from quartermaster.system.topboard import TopBoard
     from quartermaster.ui.screens.topboard import TopBoardStatus
     previous_board = app.top_board
@@ -1280,6 +1620,7 @@ def tour(app, root, shot):
     app.cfg["top_module"] = previous_module
     scout_status_pages(app, shot)
     scout_managed_pages(app, shot)
+    scout_companion_pages(app, shot)
     press(app, "ENTER")
     shot("picker")
     press(app, "ESC")

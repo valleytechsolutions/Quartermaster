@@ -1,6 +1,7 @@
 """LoRa mesh wardriving with the Cap LoRa-1262: the radio, the packets, the nodes, the file and the uploads."""
 
 import base64
+import csv
 import errno
 import gzip
 import hashlib
@@ -77,7 +78,7 @@ class Chip:
     def __init__(self, monkeypatch, tmp_path, expander_id=0xA2, gpio_error=None, modules=True):
         self.supply, self.mux, self.spi_path = tmp_path / "supply", tmp_path / "mux", tmp_path / "spidev0.1"
         self.supply.write_text("0")
-        self.mux.write_text("1")
+        self.mux.write_text("0")  # Legitimate header LoRa owns a GPIO route, never active USB.
         self.spi_path.write_text("")
         self.expander = {0x01: expander_id, 0x03: 0x40, 0x05: 0xC0, 0x07: 0x0F}
         self.registers, self.sent, self.irq, self.packet = {}, [], 0, b""
@@ -232,7 +233,7 @@ def test_the_radio_is_powered_for_lora_and_the_gps_never_cuts_that_power(monkeyp
     assert radio.receive(0) is None and radio.counts["header_errors"] == 1
     radio.close()
     radio.close()
-    assert chip.supply.read_text() == "0" and chip.mux.read_text() == "1"
+    assert chip.supply.read_text() == "0" and chip.mux.read_text() == "0"
     assert chip.expander == {0x01: 0xA2, 0x03: 0x40, 0x05: 0xC0, 0x07: 0x0F}
     assert chip.released == chip.spi_closed == chip.bus_closed == 1 and chip.sent[-1] == 0x80
     with pytest.raises(sx1262.RadioError):
@@ -280,7 +281,7 @@ def test_a_cap_that_is_not_there_or_not_usable_is_left_as_it_was(monkeypatch, tm
     with pytest.raises(sx1262.RadioError) as raised:
         chip.radio().open(US[0])
     assert str(raised.value) == state
-    assert chip.supply.read_text() == "0" and chip.mux.read_text() == "1" and chip.sent == []
+    assert chip.supply.read_text() == "0" and chip.mux.read_text() == "0" and chip.sent == []
     assert chip.expander == {0x01: chip.expander[0x01], 0x03: 0x40, 0x05: 0xC0, 0x07: 0x0F}
 
 
@@ -341,7 +342,7 @@ def test_a_cap_plugged_in_after_the_start_is_found_by_looking_again(tmp_path, mo
     assert cap.found and cap.look_again() is False
 
 
-def test_the_cap_is_only_looked_for_again_when_it_was_not_found_and_not_too_often(tmp_path, monkeypatch):
+def test_the_cap_does_not_reprobe_an_identified_or_disabled_receiver_or_retry_too_often(tmp_path, monkeypatch):
     (tmp_path / "spidev0.1").write_text("")
     looks = []
 
@@ -353,7 +354,7 @@ def test_the_cap_is_only_looked_for_again_when_it_was_not_found_and_not_too_ofte
     cap.wait(5)
     assert cap.look_again() is False and len(looks) == 1
     monkeypatch.setattr(sx1262, "LOOK_AGAIN_SECONDS", 0.0)
-    for state in (sx1262.FOUND, sx1262.OFF, sx1262.DENIED, sx1262.MISSING, sx1262.BUSY_ELSEWHERE, sx1262.CHECKING):
+    for state in (sx1262.FOUND, sx1262.OFF, sx1262.CHECKING):
         cap.state = state
         assert cap.look_again() is False
     assert len(looks) == 1
@@ -759,7 +760,16 @@ def test_wardrift_mesh_batches_already_confirmed_are_not_sent_again(site, tmp_pa
     rejected = uploads.Outcome(uploads.REJECTED, "Wardrift did not confirm the nodes", sent=100)
     up.ledger.record(path.name, "wardrift", rejected, NOW)
     up.ledger.reopen(path.name)
-    assert up.ledger.entry(path.name, "wardrift") == {}
+    resumed = uploads.Ledger(up.ledger.path).entry(path.name, "wardrift")
+    assert resumed["state"] == uploads.RETRY and resumed["sent"] == 100
+    restarted = uploader(tmp_path, site)
+    assert restarted.run_pass() is False
+    resumed_bodies = [json.loads(r["body"]) for r in site.requests if r["path"] == "/v1/ingest/mesh"][4:]
+    assert [len(body["nodes"]) for body in resumed_bodies] == [100, 50]
+    assert [body["nodes"] for body in resumed_bodies] == [bodies[1]["nodes"], bodies[2]["nodes"]]
+    entry = restarted.ledger.entry(path.name, "wardrift")
+    assert entry["state"] == uploads.DONE and "sent" not in entry
+    assert entry["detail"] == "Wardrift confirmed 250 nodes; acceptance count unavailable"
 
 
 def test_mesh_files_never_go_to_wigle_and_the_uploader_sends_them_to_the_others(site, tmp_path):
@@ -1068,3 +1078,15 @@ def test_a_mesh_journal_that_cannot_be_removed_is_told_when_the_wardrive_is_thro
         unlink(path, missing_ok=missing_ok)
     monkeypatch.setattr(Path, "unlink", refuse)
     assert listener.discard() is False and listener.journal.exists() and listener.count == 0
+
+
+def test_a_node_name_that_looks_like_a_formula_is_plain_text_in_the_summary_only(tmp_path):
+    path = tmp_path / "quartermaster_20261118-110640.mesh.json.gz"
+    store = heard_store()
+    node = next(iter(store.nodes.values()))
+    node.name, node.short_name = '=HYPERLINK("x")', "+1"
+    assert mesh.write(path, store, NOW + 60)
+    row = next(csv.DictReader(mesh.summary_path(path).open(newline="")))
+    values = list(row.values())
+    assert values[2] == "'=HYPERLINK(\"x\")" and values[3] == "'+1" and values[4] == "ROUTER"
+    assert mesh.load(path)["nodes"][0]["name"] == '=HYPERLINK("x")'

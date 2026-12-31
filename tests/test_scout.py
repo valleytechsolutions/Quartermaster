@@ -364,7 +364,7 @@ def test_unknown_board_selected_as_scout_refuses_a_custom_standard_manifest_befo
     assert log == [] and hardware.port_holder(target["path"]) is None
 
 
-@pytest.mark.parametrize("profile", ["standard", "scout", "scout-gpio"])
+@pytest.mark.parametrize("profile", ["standard", "scout-companion", "scout", "scout-gpio"])
 def test_known_native_c5_can_deliberately_select_a_first_install_profile(tmp_path, profile):
     from quartermaster.ui import screens
     from tests.test_ui import node_app, press
@@ -377,7 +377,7 @@ def test_known_native_c5_can_deliberately_select_a_first_install_profile(tmp_pat
     assert app.screen.options[app.screen.index][0] == "update"
     press(app, "DOWN", "ENTER")
     assert isinstance(app.screen, screens.Picker) and app.screen.title == "Node firmware"
-    assert [row[0] for row in app.screen.options] == ["standard", "scout", "scout-gpio"]
+    assert [row[0] for row in app.screen.options] == ["standard", "scout-companion", "scout", "scout-gpio"]
     assert app.screen.options[app.screen.index][0] == "standard" and flashed == []
     app.screen.index = [row[0] for row in app.screen.options].index(profile)
     press(app, "ENTER")
@@ -410,7 +410,7 @@ def test_known_scout_first_install_cannot_select_standard_firmware_even_from_a_s
     app.flash = lambda target, mode: flashed.append((target, mode))
     app.ask_flash(target)
     press(app, "DOWN", "ENTER")
-    assert [row[0] for row in app.screen.options] == ["scout", "scout-gpio"]
+    assert [row[0] for row in app.screen.options] == ["scout-companion", "scout", "scout-gpio"]
     press(app, "ENTER", "Y")
     assert len(flashed) == 1 and flashed[0][1] == "first"
     assert flashed[0][0]["profile"] == "scout" and target["profile"] == "standard"

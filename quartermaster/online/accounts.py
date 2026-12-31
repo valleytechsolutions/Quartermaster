@@ -60,6 +60,8 @@ def save(accounts, path=None):
     with os.fdopen(fd, "w", encoding="utf-8") as out:
         json.dump({field: clean(accounts.get(field)) for field, _, _ in FIELDS}, out, indent=1)
         out.write("\n")
+        out.flush()
+        os.fsync(out.fileno())
     os.replace(tmp, path)
 
 

@@ -59,6 +59,19 @@ NAMES = ("pager", "quartermaster")
 RUNNING = ui_message("Stop the node to change its name.")
 
 
+def link_notice(status):
+    """Report missing link evidence without treating optional driver support as a failed join."""
+    if status.get("state") in (biscuit.OFF, biscuit.STOPPING, biscuit.FAILED):
+        return ""
+    if status.get("ack_support") is False:
+        return ui_message("Adapter ACK unavailable")
+    age, ack = status.get("last_contact_age"), status.get("last_ack_age")
+    if status.get("state") in (biscuit.JOINED, biscuit.SCANNING) and isinstance(age, (int, float)) and age >= 10 \
+            and (ack is None or isinstance(ack, (int, float)) and ack >= 10):
+        return ui_message("No recent core reply")
+    return ""
+
+
 def summary(app, link=None, words=WORDS):
     """The word the Node menu shows for a node mode, and its color."""
     link = app.biscuit if link is None else link
@@ -151,8 +164,11 @@ class BiscuitNode(Screen):
             y = ui.paragraph(c, word, y, color, face=ui.bold)
             if link.name:
                 y = whole(link.name, y, TEXT, 0)
+            notice = link_notice(s)
             if not scanning:
                 y = whole(detail, y, MUTED)
+            if notice:
+                y = whole(notice, y, AMBER)
             counts = [(label, s.get(key) or 0) for label, key in ((ui_message("6 GHz heard"), "heard"), (ui_message("Sent"), "sent"),
                                                                   (ui_message("Waiting"), "queued"))]
             if (scanning or any(count for _, count in counts)) and \
@@ -203,8 +219,11 @@ class BiscuitNode(Screen):
         x0 = 170
         c.paste(c.art(LOGO, (24, 24)), (W - 30, TOP + 2))
         c.text((x0, TOP + 2), word, font("display", 15), color, width=W - x0 - 36)
-        y = self.paragraph(c, detail, TOP + 24, TEXT, 9, x=x0, width=W - x0 - 6, lines=3)
-        lines = [app.biscuit.name or ui_message("No Biscuit yet")]
+        notice = link_notice(s)
+        primary = notice if s["state"] == biscuit.SCANNING else ""
+        y = self.paragraph(c, primary or detail, TOP + 24, AMBER if primary else TEXT, 9,
+                           x=x0, width=W - x0 - 6, lines=3)
+        lines = ([notice] if notice and not primary else []) + [app.biscuit.name or ui_message("No Biscuit yet")]
         if s.get("adapter"):
             lines.append(ui_message("Adapter ") + s["adapter"])
         if s.get("channel"):
@@ -214,5 +233,6 @@ class BiscuitNode(Screen):
         for line in lines:
             if y + 10 > CONTENT_BOTTOM:
                 break
-            c.text((x0, y + 1), line, font("ui", 8), FAINT if line in said else MUTED, width=W - x0 - 6)
+            c.text((x0, y + 1), line, font("ui", 8), AMBER if line == notice else FAINT if line in said else MUTED,
+                   width=W - x0 - 6)
             y += 11

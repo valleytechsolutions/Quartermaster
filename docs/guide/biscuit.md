@@ -20,6 +20,11 @@ In node mode Quartermaster works exactly like the Biscuit Pager node for the Hak
 
 ## What you need
 
+These requirements apply to CardputerZero and both DIY Waveshare displays. Node mode checks the
+USB adapter's available frequencies and driver capabilities before taking ownership of it. An
+ESP32-C5 or the CardputerZero's internal Wi-Fi cannot substitute for a 6 GHz adapter. The temporary
+monitor interface used by this mode does not change the saved Monitor setting for wardriving.
+
 - A **6 GHz USB Wi-Fi adapter**: a Wi-Fi 6E adapter with an MT7921AU or MT7925U chip, such as the ALFA AWUS036AXM. The built-in Wi-Fi has no 6 GHz. See [Wi-Fi adapters](wifi-adapters.md).
 - A Wi-Fi country that allows 6 GHz. In most countries it does.
 - The Biscuit set to **Extended** node mode. Secure node mode does not take Pager nodes. The Biscuit also needs firmware v1.7.0 or newer, the release that added Pager nodes.
@@ -58,13 +63,41 @@ While node mode runs, a wardrive and Recon wait: node mode scans 6 GHz and nothi
 | Secure mode | Set the Biscuit to Extended node mode. |
 | Old firmware | This Biscuit's firmware takes no 6 GHz nodes. Update it to v1.7.0 or newer. |
 | Plug in a 6 GHz USB adapter | No USB adapter is plugged in. |
-| No 6 GHz channels on the USB adapter | The adapter has no Wi-Fi 6E chip, or the Wi-Fi country allows no 6 GHz. |
+| USB Wi-Fi capability check unavailable | The helper could not obtain a usable channel report. Open Wi-Fi availability and retry; this does not establish that the adapter lacks 6 GHz. |
+| Linux has disabled 6 GHz on the USB adapter | Linux lists 6 GHz frequencies but marks them disabled. Check the actual OS Wi-Fi country, driver and firmware; Quartermaster does not enable these frequencies. |
+| USB driver reports no 6 GHz channels | The channel query succeeded without any 6 GHz frequencies. Check the exact adapter model, driver and firmware. A model label alone does not grant 6 GHz support. |
+| No 6 GHz channels on the USB adapter | An older helper reports no enabled 6 GHz channels without distinguishing a failed query, disabled frequencies and absent frequencies. See [6 GHz troubleshooting](six-ghz.md). |
 | Node mode needs a 6 GHz adapter with an MT7921AU or MT7925U chip | The adapter has 6 GHz, but node mode works only with these two chips, such as the ALFA AWUS036AXM. |
 | The 6 GHz adapter has no monitor mode | The adapter's driver gives no monitor mode, so it cannot hear or send node messages. |
 | Node mode talks on 2.4 GHz channel 6, and the 6 GHz adapter does not have it | The Wi-Fi country leaves out channel 6. |
 | The 6 GHz adapter is in use for a network | Disconnect the adapter from the network first. |
 | The 6 GHz adapter went away. Plug it back in and press OK to start again. | The adapter was pulled out or lost power while node mode ran. Plug it back in and press **OK**. |
 | The radio helper is still the last version. Try again in a minute. | You updated Quartermaster a moment ago and chose the longer name. The helper of the older version is still running, and it closes by itself. Wait a minute and press **OK** again. |
+
+## Link diagnostics
+
+`Adapter ACK unavailable` means the driver did not create the optional active monitor interface
+used to acknowledge addressed radio frames. Quartermaster continues the existing compatibility
+path, but reports this limitation instead of silently treating support as available. This is a
+driver capability indication, not confirmation that the Biscuit received or saved a network.
+Older helpers that do not report this capability leave it unknown rather than claiming failure.
+
+`No recent core reply` means a joined or scanning node has received neither a recent recognized
+manager message nor a recent radio acknowledgment. The warning appears after ten seconds and clears
+when fresh evidence arrives. Scanning is not terminated solely because a driver hides acknowledgments.
+The scanning label describes the local receiver; it does not guarantee delivery to the Biscuit.
+
+Temporary interrupted or overrun socket reads get a small, bounded retry on the owned interface.
+Packets already read are still processed. Persistent errors and a physically missing adapter still
+stop the node and use its normal cleanup path. No global NetworkManager restart or USB reset is used.
+
+Stopping during startup closes any connection that arrives late. Status from an old connection
+cannot replace the new run, and a live reply received during startup is preserved.
+
+The implementation is compared with the public Pager reference at commit
+[`e92a14ac44dbd19c0921cc0f18bc731c8a7089db`](https://github.com/CodeHedge/wifipineapplepager-payloads/tree/e92a14ac44dbd19c0921cc0f18bc731c8a7089db/library/user/reconnaissance/biscuit_pager_node).
+Protocol fixtures and display tests do not replace a live pairing and recording test on the
+particular Biscuit model and firmware version.
 
 ## The name on the Biscuit
 

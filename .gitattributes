@@ -4,3 +4,15 @@
 # Debian executes these extensionless scripts directly through their Linux shebangs.
 packaging/postinst text eol=lf
 packaging/prerm text eol=lf
+
+# Generated web content and verified vendor sources use canonical LF bytes.
+docs/flasher/index.html text eol=lf
+quartermaster/vendor/pingequa_sync2w/* text eol=lf
+quartermaster/assets/node/scout/companion/LICENSE text eol=lf
+
+# Packaged receiver tools are verified by hash and must keep their exact bytes.
+quartermaster/assets/sdr/rtl-runtime/*/bin/* binary
+quartermaster/assets/sdr/rtl-runtime/*/lib/* binary
+quartermaster/assets/sdr/rtl-runtime/*.tar.xz binary
+quartermaster/assets/sdr/rtl-runtime/COPYING text eol=lf
+quartermaster/assets/sdr/rtl-runtime/*/runtime.json text eol=lf

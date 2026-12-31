@@ -13,7 +13,8 @@ from tools import build_deb
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = b"\x00firmware\r\n\xff\x00\r\n"
 SUPPORT = ("postinst", "prerm", "quartermaster-radio.service", "quartermaster-radio.socket",
-           "quartermaster@.service", "quartermaster.tmpfiles", "70-quartermaster.rules")
+           "quartermaster@.service", "quartermaster.tmpfiles", "70-quartermaster.rules",
+           "quartermaster-updates.sudoers", "quartermaster-update-resume.service", "update_install.py")
 
 
 @pytest.fixture
@@ -34,17 +35,33 @@ def crlf_checkout(tmp_path, monkeypatch):
     (assets.parent / "__init__.py").write_bytes(b'__version__ = "test"\r\n')
     (assets / "node-firmware-notices.txt").write_bytes(b"Notices\r\n")
     (assets / "node.bin").write_bytes(BINARY)
+    # The real release also requires source-matched helpers. Keep their bytes
+    # intact while exercising CRLF normalization for the C source separately.
+    shutil.copytree(ROOT / "quartermaster/assets/sdr/receive-demod", assets / "sdr/receive-demod")
+    shutil.copytree(ROOT / "quartermaster/assets/sdr/rtl-runtime", assets / "sdr/rtl-runtime")
+    native = source / "quartermaster/sdr/native/receive_demod.c"
+    native.parent.mkdir(parents=True)
+    native.write_bytes((ROOT / "quartermaster/sdr/native/receive_demod.c").read_bytes()
+                       .replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
     support = source / "tools"
     support.mkdir()
-    for name in ("scout_gpio_setup.py", "scout_gpio_trial.py"):
+    for name in ("scout_gpio_setup.py", "scout_gpio_trial.py", "scout_companion_setup.py", "scout_companion_migrate.py",
+                 "cap_profile_plan.py", "cap_profile_client.py", "cap_profile_switch.py", "cap_handoff_owner.py",
+                 "cap_runtime.py", "cap_preference.py", "update_client.py"):
         (support / name).write_bytes(b'"""Package fixture."""\r\n')
+    (support / "pi_aio_setup.py").write_bytes(b'"""AIO setup fixture."""\r\n')
     (support / "scout_gpio_trial").mkdir()
     (support / "scout_gpio_trial/scout-header-reserve.dtbo").write_bytes(BINARY)
     (support / "scout_gpio_trial/manifest.json").write_bytes(b'{}\r\n')
+    (support / "cap_runtime").mkdir()
+    (support / "cap_runtime/cap-lora-runtime.dtbo").write_bytes(BINARY)
     pictures = source / "docs/screens/diy"
     pictures.mkdir(parents=True)
     (pictures.parent / "waveshare-preview.png").write_bytes(BINARY)
     (source / "docs/diy.md").write_bytes(b"DIY guide\r\n")
+    (source / "docs/pi5-aio-hat.md").write_bytes(b"Pi AIO guide\r\n")
+    (source / "docs/Scout-Companion.md").write_bytes(b"Companion guide\r\n")
+    (source / "docs/Scout-Companion-Migration.md").write_bytes(b"Migration guide\r\n")
     monkeypatch.setattr(build_deb, "HERE", source)
     return source
 
@@ -53,21 +70,33 @@ def check_stage(stage, target, source):
     pi = target == "pi"
     app = stage / ("usr/lib/quartermaster/app" if pi else "usr/share/APPLaunch/apps/quartermaster")
     assert (app / "quartermaster/assets/node.bin").read_bytes() == BINARY
-    text_files = ["DEBIAN/control", "DEBIAN/postinst", "DEBIAN/prerm",
+    text_files = ["DEBIAN/control", "DEBIAN/postinst", "DEBIAN/prerm", "usr/lib/quartermaster/update_install.py",
                   "usr/lib/systemd/system/quartermaster-radio.service",
                   "usr/lib/systemd/system/quartermaster-radio.socket", "usr/lib/udev/rules.d/70-quartermaster.rules"]
     if pi:
         text_files += ["usr/bin/quartermaster", "etc/quartermaster/display", "DEBIAN/conffiles",
-                       "usr/lib/systemd/system/quartermaster@.service", "usr/share/doc/quartermaster-pi/diy.md"]
+                       "etc/sudoers.d/quartermaster-updates",
+                       "usr/lib/systemd/system/quartermaster-update-resume.service",
+                       "usr/lib/systemd/system/quartermaster@.service", "usr/share/doc/quartermaster-pi/diy.md",
+                       "usr/share/doc/quartermaster-pi/pi5-aio-hat.md",
+                       "usr/lib/quartermaster/app/tools/pi_aio_setup.py"]
         assert (stage / "usr/share/doc/quartermaster-pi/screens/waveshare-preview.png").read_bytes() == BINARY
     else:
         text_files += ["usr/share/APPLaunch/bin/quartermaster", "usr/share/APPLaunch/applications/quartermaster.desktop",
                        "usr/lib/tmpfiles.d/quartermaster.conf"]
         assert (stage / "usr/share/APPLaunch/share/images/quartermaster.png").read_bytes() == \
             (source / "packaging/icon-launcher.png").read_bytes()
-        for name in ("scout_gpio_setup.py", "scout_gpio_trial.py"):
+        for name in ("scout_gpio_setup.py", "scout_gpio_trial.py", "scout_companion_setup.py", "scout_companion_migrate.py",
+                     "cap_profile_plan.py", "cap_profile_client.py", "cap_profile_switch.py", "cap_handoff_owner.py",
+                     "cap_runtime.py", "cap_preference.py"):
             assert b"\r" not in (app / "tools" / name).read_bytes()
+        assert b"\r" not in (stage / "usr/share/doc/quartermaster/Scout-Companion-Migration.md").read_bytes()
         assert (app / "tools/scout_gpio_trial/scout-header-reserve.dtbo").read_bytes() == BINARY
+        assert (app / "tools/cap_runtime/cap-lora-runtime.dtbo").read_bytes() == BINARY
+        assert not (app / "tools/pi_aio_setup.py").exists()
+        assert not (stage / "usr/share/doc/quartermaster/pi5-aio-hat.md").exists()
+    assert not (stage / "etc/quartermaster/pi-aio.json").exists()
+    assert b"\r" not in (app / "tools/update_client.py").read_bytes()
     for name in text_files:
         data = (stage / name).read_bytes()
         assert b"\r" not in data, name
@@ -104,7 +133,7 @@ def test_crlf_checkout_package_scripts_execute_directly_without_changing_the_hos
     commands.mkdir()
     # Every external command in these real scripts is inert, including the Pi bytecode-removal path.
     for name in ("getent", "awk", "addgroup", "usermod", "python3", "systemd-tmpfiles", "systemctl",
-                 "udevadm", "find", "rm"):
+                 "udevadm", "find", "rm", "visudo"):
         command = commands / name
         command.write_bytes(b"#!/bin/sh\nexit 0\n")
         command.chmod(0o755)
@@ -112,6 +141,10 @@ def test_crlf_checkout_package_scripts_execute_directly_without_changing_the_hos
     for name, action in (("postinst", "configure"), ("prerm", "upgrade"), ("prerm", "remove")):
         script = stage / "DEBIAN" / name
         assert script.stat().st_mode & 0o111
+        if target == "pi" and name == "postinst":
+            data = script.read_bytes()
+            assert data.count(b"/usr/sbin/visudo -cf /etc/sudoers.d/quartermaster-updates") == 1
+            script.write_bytes(data.replace(b"/usr/sbin/visudo", str(commands / "visudo").encode()))
         # Invoke the script itself so a bad /bin/sh\r interpreter cannot be hidden by `sh -c` or read_text().
         subprocess.run([str(script), action], check=True, env=env, timeout=10)
 

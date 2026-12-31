@@ -10,7 +10,7 @@ cores that answer and the one picked is kept for later starts. The core must run
 import re
 import threading
 
-from quartermaster.nodes.biscuit import OLD_HELPER, NodeLink
+from quartermaster.nodes.biscuit import OLD_HELPER, NodeLink, _Stopped
 from quartermaster.radio import helper_client
 
 PAIRING, SEARCHING, SCANNING, SECURE, UNCONFIRMED = "pairing", "searching", "scanning", "secure", "unconfirmed"
@@ -41,16 +41,16 @@ class JcmkLink(NodeLink):
 
     def _begin(self, client, vif):
         try:
-            client.request("jcmk_node", vif=vif, **({"core": self.core} if self.core else {}))
+            return client.request("jcmk_node", vif=vif, **({"core": self.core} if self.core else {}))
         except helper_client.HelperError as exc:
             if "unknown command" in str(exc):
                 raise helper_client.HelperError(OLD_HELPER)
             raise
 
-    def _message(self, message):
+    def _message(self, message, *, run=None, client=None):
         if message.get("kind") == "status" and message.get("state") == PAIRING and self.core:
             message = dict(message, state=SEARCHING)
-        super()._message(message)
+        super()._message(message, run=run, client=client)
 
     def cores(self):
         """[(address, dBm or None)] of the cores that answered in the last seconds, in the order they first did."""
@@ -71,12 +71,16 @@ class JcmkLink(NodeLink):
             if not core or client is None or vif is None or self.state != PAIRING:
                 return False
             self.core, self.state = core, SEARCHING
-        threading.Thread(target=self._pair, args=(client, vif, core), daemon=True, name="jcmk-pair").start()
+            run = self._run_id
+        threading.Thread(target=self._pair, args=(run, client, vif, core), daemon=True, name="jcmk-pair").start()
         return True
 
-    def _pair(self, client, vif, core):
+    def _pair(self, run, client, vif, core):
         try:
+            self._check_run(run, client)
             client.request("jcmk_pair", vif=vif, core=core)
+        except _Stopped:
+            return
         except helper_client.HelperError as exc:
-            self.error = str(exc)[:120]
-            client.close()
+            if self._run_error(run, client, str(exc)[:120]):
+                client.close()

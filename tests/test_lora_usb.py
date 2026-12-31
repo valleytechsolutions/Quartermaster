@@ -576,7 +576,9 @@ def test_anything_else_is_still_the_caps():
     assert cap.state == sx1262.CHECKING
     either.cardputer = False
     either.the_radio = FakeRadio()
-    assert cap.cardputer is False and either.radio() is cap.the_radio and not either.cardputer
+    assert cap.cardputer is False and either.the_radio is cap.the_radio and not either.cardputer
+    with pytest.raises(sx1262.RadioError, match=sx1262.ABSENT):
+        either.radio().open()       # forwarding attributes cannot grant an unsupported host native pins
 
 
 def test_a_diy_pi_never_uses_a_stick_as_it_has_no_lora_at_all():

@@ -9,9 +9,28 @@ from quartermaster.ui.screens import TOP, ListMixin, Screen, empty_state
 from quartermaster.ui.scout_gpio import scout_error
 
 
-def _blocked(app):
+def current_companion(app):
+    """The legacy factory protocol never competes with the current GPIO path."""
+    from quartermaster.nodes.scout_companion import CompanionProfile
+    from quartermaster.ui import scout_gpio
+    return (type(getattr(app, "_scout_profile", None)) is CompanionProfile or
+            getattr(app, "companion_top_reserved", False) or
+            app.cfg.get("scout_companion_enabled") is True or
+            scout_gpio.companion_ready_to_enable(app))
+
+
+def _blocked(app, own_worker=None):
     if not app.cardputer or not app.nodes.allow_scout:
         return ui_message("CardputerZero only")
+    from quartermaster.ui import scout_gpio
+    if current_companion(app):
+        return ui_message("Use GPIO link for the current Companion setup. Legacy USB checks are unavailable.")
+    if app.nodes.scout_top_connected() or scout_gpio.recovery_busy(app):
+        return ui_message("Scout GPIO link is busy")
+    auto_worker = getattr(app, "_scout_auto_worker", None)
+    if auto_worker is not None and auto_worker.is_alive() or any(
+            worker is not own_worker for worker, _ in scout_gpio.active_checks(app)):
+        return ui_message("Finishing the previous Scout check")
     return app.flash_blocked() or (ui_message("Wait for flashing to finish") if app.flashing() else "")
 
 
@@ -75,7 +94,8 @@ class ScoutUSB(Screen, ListMixin):
         def run():
             status, error = None, ""
             try:
-                status = scout_usb.check(app.nodes, target, self.cancel.is_set)
+                status = scout_usb.check(app.nodes, target,
+                                         lambda: self.cancel.is_set() or bool(_blocked(app, self.worker)))
             except scout_usb.CheckError as exc:
                 error = str(exc)
             except Exception:
@@ -85,6 +105,10 @@ class ScoutUSB(Screen, ListMixin):
                 app.call_soon(lambda: finish(status, error))
 
         self.worker = threading.Thread(target=run, name="scout-usb", daemon=True)
+        # A cancelled checker may still be closing its USB handle after the UI
+        # leaves this page. Existing Scout cleanup/admission guards retain it.
+        from quartermaster.ui import scout_gpio
+        app._scout_gpio_workers = scout_gpio.active_checks(app) + [(self.worker, self.cancel)]
         self.worker.start()
 
     def closed(self, app):
@@ -134,7 +158,7 @@ class ScoutUSB(Screen, ListMixin):
         c.text((10, TOP + 48), "Scout C5", font("ui", 11), MUTED)
         c.text((112, TOP + 48), ui_message("No available USB port"), font("bold", 11), GOLD)
         c.text((10, TOP + 77), ui_message("The top connector can supply GPS."), font("ui", 10), TEXT)
-        c.text((10, TOP + 92), ui_message("For GPIO, choose Top connector in Scout Cap."), font("ui", 10), TEXT)
+        c.text((10, TOP + 92), ui_message("For GPIO, choose GPIO link in Scout Cap."), font("ui", 10), TEXT)
         c.text((10, TOP + 115), ui_message("Power off and detach before connecting USB."), font("bold", 10), GOLD)
 
     def _details(self, c, app):

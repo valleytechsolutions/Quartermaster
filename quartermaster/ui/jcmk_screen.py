@@ -4,7 +4,7 @@ as his Pager node does. The first start lists the cores that answer, and the one
 
 from quartermaster.system.language import message as ui_message
 from quartermaster.nodes import biscuit, jcmk
-from quartermaster.ui.biscuit_screen import BUSY, OTHER, node_mode_error, summary
+from quartermaster.ui.biscuit_screen import BUSY, OTHER, link_notice, node_mode_error, summary
 from quartermaster.ui.gfx import (AMBER, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, MUTED, RED, SURFACE, TEXT, W, clock,
                                   font)
 from quartermaster.ui.screens import TOP, Screen
@@ -160,7 +160,10 @@ class JcmkNode(Screen):
         c.text((10, TOP + 2), word, font("display", 15), color, width=W - 46)
         if not cores:
             self.chosen = None
-            self.paragraph(c, LOOKING, TOP + 26, TEXT, 10, width=W - 20, lines=4)
+            notice = link_notice(app.jcmk.status())
+            y = self.paragraph(c, LOOKING, TOP + 26, TEXT, 10, width=W - 20, lines=4)
+            if notice and y + 12 <= CONTENT_BOTTOM:
+                c.text((10, y + 1), notice, font("ui", 9), AMBER, width=W - 20)
             return
         y = self.paragraph(c, detail, TOP + 24, MUTED, 9, lines=1) + 2
         chosen = self.picked(cores)
@@ -191,9 +194,13 @@ class JcmkNode(Screen):
         x0 = 170
         c.paste(c.art(LOGO, (24, 24)), (W - 30, TOP + 2))
         c.text((x0, TOP + 2), word, font("display", 15), color, width=W - x0 - 36)
-        y = self.paragraph(c, detail, TOP + 24, TEXT, 9, x=x0, width=W - x0 - 6, lines=3)
+        notice = link_notice(s)
+        primary = notice if s["state"] == jcmk.SCANNING else ""
+        y = self.paragraph(c, primary or detail, TOP + 24, AMBER if primary else TEXT, 9,
+                           x=x0, width=W - x0 - 6, lines=3)
         core = app.jcmk.core
-        lines = [ui_message("Core ") + core.upper() if core else ui_message("No core yet")]
+        lines = ([notice] if notice and not primary else []) + \
+            [ui_message("Core ") + core.upper() if core else ui_message("No core yet")]
         if s.get("adapter"):
             lines.append(ui_message("Adapter ") + s["adapter"])
         if s.get("channel"):
@@ -202,7 +209,7 @@ class JcmkNode(Screen):
         for line in lines:
             if y + 10 > CONTENT_BOTTOM:
                 break
-            c.text((x0, y + 1), line, font("ui", 8), MUTED, width=W - x0 - 6)
+            c.text((x0, y + 1), line, font("ui", 8), AMBER if line == notice else MUTED, width=W - x0 - 6)
             y += 11
 
     def square(self, ui, c, app):
@@ -225,7 +232,10 @@ class JcmkNode(Screen):
             y = ui.paragraph(c, WORDS[jcmk.PAIRING][0], y, AMBER, face=ui.bold)
             if not cores:
                 self.chosen = None
-                whole(LOOKING, y, TEXT, 3)
+                notice = link_notice(s)
+                y = whole(LOOKING, y, TEXT, 3)
+                if notice:
+                    whole(notice, y, AMBER)
                 return ui_message("K3 actions · K2 back")
             addresses = [address for address, _ in cores]
             ui.rows(c, addresses, addresses.index(self.picked(cores)), start=y + 3)
@@ -236,8 +246,11 @@ class JcmkNode(Screen):
             y = ui.paragraph(c, word, y, color, face=ui.bold)
             if link.core:
                 y = whole(ui_message("Core ") + link.core.upper(), y, TEXT, 0)
+            notice = link_notice(s)
             if not scanning:
                 y = whole(detail, y, MUTED)
+            if notice:
+                y = whole(notice, y, AMBER)
             counts = [(label, s.get(key) or 0) for label, key in ((ui_message("6 GHz heard"), "heard"), (ui_message("Sent"), "sent"),
                                                                   (ui_message("Waiting"), "queued"))]
             if (scanning or any(count for _, count in counts)) and \

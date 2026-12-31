@@ -3,6 +3,7 @@ import errno
 import gzip
 import io
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,7 @@ import signal
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -1103,13 +1105,35 @@ def test_a_flood_of_lines_is_dropped_past_the_limit_each_second():
     assert decoder.frames == 200 and decoder.dropped == 50 + 30 + 50 + 2 + 1
 
 
-def test_rtl_adsb_writing_each_frame_in_pieces_wakes_the_reader_once_per_pause_not_once_per_piece():
+@pytest.mark.parametrize("gap", [0.0002, 0.005], ids=["rapid-pieces", "delayed-pieces"])
+def test_rtl_adsb_writing_each_frame_in_pieces_wakes_the_reader_once_per_pause_not_once_per_piece(monkeypatch, gap):
     from quartermaster.aircraft import mode_s
     frames = frames_for(plane("a1b2c3", *NEAR)) * 6
     pieces = [piece for frame in frames for piece in [frame[:1]] + [frame[i:i + 2] for i in range(1, len(frame) - 3, 2)]
               + [frame[-3:]]]
     assert len(pieces) >= 14 * len(frames)
-    reads = []
+    reads, pauses, sent, now = [], [], [], [0.]
+    reader, writer = os.pipe()
+    # The real pipe still coalesces separate writes, but its producer follows
+    # virtual time: sub-millisecond sleeps otherwise depend on host scheduling.
+    # Nonblocking reads make a missing pause fail rather than hang this test.
+    os.set_blocking(reader, False)
+
+    def release():
+        nonlocal writer
+        while len(sent) < len(pieces) and len(sent) * gap <= now[0]:
+            piece = pieces[len(sent)]
+            assert os.write(writer, piece) == len(piece)
+            sent.append(piece)
+        if len(sent) == len(pieces) and writer is not None:
+            os.close(writer)
+            writer = None
+
+    def pause(seconds):
+        assert seconds == adsb.READ_PAUSE
+        pauses.append(seconds)
+        now[0] += seconds
+        release()
 
     def read(fd, size):
         reads.append(size)
@@ -1123,15 +1147,24 @@ def test_rtl_adsb_writing_each_frame_in_pieces_wakes_the_reader_once_per_pause_n
 
         def __exit__(self, *exc):
             return False
-    stream, thread = piped(pieces, gap=0.0002)
     decoder = mode_s.Decoder()
-    started = time.monotonic()
-    with stream:
-        adsb.listen(stream, decoder, Lock(), read=read)
-    took = time.monotonic() - started
-    thread.join()
-    assert decoder.frames == len(frames) and decoder.dropped == 0 and len(decoder.aircraft(time.monotonic())) == 1
-    assert max(len(reads), Lock.taken) <= took / adsb.READ_PAUSE + 2 < len(frames)
+    monkeypatch.setattr(adsb, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=pause))
+    try:
+        with os.fdopen(reader, "rb") as stream:
+            release()
+            adsb.listen(stream, decoder, Lock(), read=read)
+    finally:
+        if writer is not None:
+            os.close(writer)
+    assert decoder.frames == len(frames) and decoder.dropped == 0 and len(decoder.aircraft(now[0])) == 1
+    assert sent == pieces and reads == [65536] * (len(pauses) + 1)
+    assert Lock.taken == len(pauses)
+    # Derive the bound from the producer's schedule, not the observed sleeps:
+    # its last piece arrives after this many pauses, followed by one EOF read.
+    scheduled = math.ceil((len(pieces) - 1) * gap / adsb.READ_PAUSE)
+    assert len(reads) <= scheduled + 2 < len(pieces)
+    if gap == 0.0002:
+        assert scheduled + 2 < len(frames)
 
 
 def test_rtl_adsb_frames_are_read_and_decoded_cheaply():

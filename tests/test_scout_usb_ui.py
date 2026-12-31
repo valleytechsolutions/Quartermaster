@@ -13,6 +13,7 @@ from quartermaster.nodes import scout_gpio
 from quartermaster.ui import node_screen, screens
 from quartermaster.ui.app import serial_ports
 from quartermaster.ui.scout_gpio import ScoutMenu
+from quartermaster.ui.scout_link import ScoutHelp
 from quartermaster.ui.scout_usb import ScoutUSB
 from tests.fakes import Boards, Display, FakeNode, Talker
 from tests.test_nodes import BRIDGE, GPS_LINK, NATIVE, ONE, Rig
@@ -84,6 +85,9 @@ def open_check(app):
     press(app, "S")
     assert isinstance(app.screen, ScoutMenu)
     press(app, "DOWN", "ENTER")
+    assert isinstance(app.screen, ScoutHelp)
+    assert ("U", "Legacy USB check") in app.screen.hints(app)
+    press(app, "U")
     assert isinstance(app.screen, ScoutUSB)
 
 
@@ -128,7 +132,7 @@ def test_host_gps_does_not_identify_a_seated_scout(tmp_path, drawn, valid, expec
     open_check(app)
     text = screen_text(app, drawn)
     assert "Host GPS" in text and expected in text
-    assert "No available USB port" in text and "Top connector in Scout Cap" in text
+    assert "No available USB port" in text and "GPIO link in Scout Cap" in text
     assert "Power off and detach" in text and "Pingequa Scout Cap" not in text
     press(app, "ENTER")
     assert isinstance(app.screen, ScoutUSB) and app.cfg == before
@@ -174,8 +178,12 @@ def test_existing_quartermaster_scout_uses_cached_identification_without_factory
     commands, ports, before = list(scout.commands), len(rig.bus.ports), copy.deepcopy(app.cfg)
     app.open("Node")
     press(app, "S")
-    assert isinstance(app.screen, screens.Nodes)
-    assert ("U", "Scout USB") in app.screen.hints(app)
+    assert isinstance(app.screen, screens.NodeDetail) and app.screen.node_id == ONE
+    actions = app.screen.actions(app.screen.node(app), app)
+    app.screen.index = next(i for i, row in enumerate(actions) if row[0] == "scout-help")
+    press(app, "ENTER")
+    assert isinstance(app.screen, ScoutHelp)
+    assert ("U", "Legacy USB check") in app.screen.hints(app)
     press(app, "U")
     assert isinstance(app.screen, ScoutUSB)
     text = screen_text(app, drawn)
@@ -188,17 +196,48 @@ def test_existing_quartermaster_scout_uses_cached_identification_without_factory
     assert app.cfg == before and app.flash_job is None
 
 
-@pytest.mark.parametrize("block", ["drive", "flash"])
+@pytest.mark.parametrize("block", ["drive", "flash", "gpio-scanner", "gpio-hub", "recovery", "retained-worker",
+                                  "companion", "reserved", "eligible"])
 def test_check_blocked_after_opening_confirmation(tmp_path, monkeypatch, block, drawn):
     app, rig, scout = factory_app(tmp_path)
     open_check(app)
     press(app, "ENTER")
     if block == "drive":
         monkeypatch.setattr(app, "flash_blocked", lambda: "Stop the wardrive first")
-    else:
+    elif block == "flash":
         monkeypatch.setattr(app, "flashing", lambda: True)
+    elif block in ("gpio-scanner", "gpio-hub"):
+        assert app.nodes.owner is None  # Idle Scout ownership still excludes legacy USB commands.
+        monkeypatch.setattr(app.nodes, "scout_top_connected", lambda: True)
+        monkeypatch.setattr(app.nodes, "hub", lambda: {"id": ONE, "ready": True} if block == "gpio-hub" else None)
+    elif block == "recovery":
+        monkeypatch.setattr(app.nodes, "scout_recovery_status", lambda **_: {"state": "recovering"})
+    elif block == "retained-worker":
+        from quartermaster.ui import scout_gpio as ui_gpio
+        monkeypatch.setattr(ui_gpio, "active_checks", lambda _: [(object(), threading.Event())])
+    elif block == "companion":
+        from quartermaster.nodes.scout_companion import CompanionProfile
+        app._scout_profile = CompanionProfile(accepted=True)
+    elif block == "reserved":
+        app.companion_top_reserved = True
+    else:
+        from quartermaster.ui import scout_gpio as ui_gpio
+        monkeypatch.setattr(ui_gpio, "companion_ready_to_enable", lambda _: True)
     press(app, "RIGHT", "ENTER")
     assert "Check unavailable" in screen_text(app, drawn)
+    assert not rig.bus.ports and not scout.heard
+
+
+def test_current_companion_help_does_not_advertise_legacy_diagnostics(tmp_path):
+    from quartermaster.nodes.scout_companion import CompanionProfile
+    app, rig, scout = factory_app(tmp_path)
+    app._scout_profile = CompanionProfile(accepted=True)
+    app.push(ScoutHelp())
+    assert app.screen.hints(app) == [("Esc", "Back")]
+    press(app, "G")
+    assert isinstance(app.screen, ScoutHelp)
+    press(app, "U", "ENTER")
+    assert isinstance(app.screen, ScoutUSB)
     assert not rig.bus.ports and not scout.heard
 
 
@@ -231,8 +270,10 @@ def test_leaving_mid_check_releases_the_port_and_discards_completion(tmp_path, m
     monkeypatch.setattr(scout, "receive", pause)
     press(app, "ENTER", "RIGHT", "ENTER")
     assert started.wait(1)
+    assert any(worker is screen.worker and cancel is screen.cancel
+               for worker, cancel in app._scout_gpio_workers)
     press(app, "ESC")
-    assert isinstance(app.screen, ScoutMenu)
+    assert isinstance(app.screen, ScoutHelp)
     assert screen.cancel.is_set() and screen.status is None and not screen.worker.is_alive()
     assert scout.commands == ["PING"] and not scout.taken
     assert hardware.port_holder(rig.path("ttyACM0")) is None

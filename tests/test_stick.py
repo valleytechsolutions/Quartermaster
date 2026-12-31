@@ -142,10 +142,10 @@ def test_a_stick_without_a_known_tuner_is_bad_and_its_made_up_gain_is_not_believ
     assert check.measured(check.parse(readings(8), said), True)[::2] == (check.BAD, None)
 
 
-def test_a_blog_v4_on_an_rtl_sdr_too_old_for_it_is_told_apart_from_a_healthy_one():
+def test_a_blog_v4_without_driver_confirmation_is_told_apart_from_a_healthy_one():
     old = check.parse("", V4.replace("RTL-SDR Blog V4 Detected\n", ""))
     level, words = check.verdict(old, 5, v4=True)
-    assert level == check.BAD and "too old for a Blog V4" in words
+    assert (level, words) == (check.BAD, check.V4_DRIVER)
     assert check.verdict(check.parse("", OLD), 5, v4=False)[0] == check.OK, "an ordinary stick needs no such line"
 
 

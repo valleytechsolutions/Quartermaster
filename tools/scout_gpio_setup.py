@@ -151,6 +151,10 @@ def check_idle(paths):
 
 
 def host(paths, *, normal=False):
+    require(not lexists(paths.at('/var/lib/quartermaster/cap-preference/preference.json')),
+            'A remembered cap owns the startup baseline; use Switch cap to change it')
+    require(not lexists(paths.at('/var/lib/quartermaster/cap-profile-switch/receipt.json')),
+            'Cap profiles are managed by cap_profile_switch.py; use that owner first')
     require(paths.at("/proc/device-tree/model").read_bytes().rstrip(b"\0") == trial.EXPECTED_MODEL,
             "This setup supports only the reviewed CardputerZero CM0 image")
     require(paths.at("/sys/class/leds/ext_usb_gpio_fun/brightness").is_file(),
@@ -411,8 +415,12 @@ def check(paths, folder):
 
 
 def enable(paths, folder):
+    require(not lexists(paths.at("/etc/quartermaster/scout-companion.json")),
+            "Companion approval is present; revoke it before enabling the separate FLOW2 setup")
     check(paths, folder)
     with locked(paths):
+        require(not lexists(paths.at("/etc/quartermaster/scout-companion.json")),
+                "Companion approval is present; no FLOW2 setup changes made")
         current = check(paths, folder)
         if current["configured_for_next_boot"]:
             return result("already-enabled", configured=True, pending=current["reboot_required"])
@@ -490,6 +498,7 @@ def disable(paths):
     with locked(paths):
         receipt, original = load_receipt(paths)
         owned_files(paths, receipt, original)  # Check all targets before changing any.
+        host(paths)  # Recheck the selector owner after acquiring the shared lock.
         receipt["state"] = "disabling"
         write_receipt(paths, receipt)
         _restore(paths, receipt, original)

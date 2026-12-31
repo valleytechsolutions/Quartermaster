@@ -1,0 +1,1334 @@
+diff --git a/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_handoff.cpp b/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_handoff.cpp
+new file mode 100644
+index 0000000..ca9e921
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_handoff.cpp
+@@ -0,0 +1,83 @@
++#include <cassert>
++#include <cstdio>
++#include <thread>
++#include <vector>
++#include "qm_adsbee_handoff.hh"
++
++int main() {
++    using namespace QuartermasterADSB;
++    struct Config { uint8_t ap, sta, remote_id, other; };
++    SettingsSnapshotHandoff<Config> startup;
++    Config boot_defaults{1, 0, 0, 7};
++    const uint8_t received_settings[]{0, 0, 0, 7};
++    assert(startup.Stage(received_settings, 4, 0));
++    // Init publishes only the received settings, without servicing a pending relay ON or starting default AP.
++    assert(startup.Publish(boot_defaults));
++    int radio_initializations = boot_defaults.ap || boot_defaults.sta;
++    assert(radio_initializations == 0);
++    assert(!startup.Publish(boot_defaults));
++    SettingsSnapshotHandoff<Config> snapshots;
++    Config active{0, 0, 0, 7};
++    const uint8_t part1[]{1, 1};
++    const uint8_t part2[]{0, 8};
++    assert(snapshots.Stage(part1, 2, 0));
++    assert(!snapshots.Publish(active) && active.ap == 0 && active.other == 7);
++    assert(snapshots.Stage(part2, 2, 2));
++    assert(active.ap == 0);  // SPI cannot expose new radio settings before owner-task publication.
++    assert(snapshots.Publish(active) && active.ap == 1 && active.sta == 1 && active.other == 8);
++    assert(!snapshots.Publish(active));
++    const uint8_t snapshot1[]{0, 0, 1, 9}, snapshot2[]{0, 0, 0, 10};
++    assert(snapshots.Stage(snapshot1, 4, 0));
++    assert(snapshots.Stage(snapshot2, 4, 0));
++    assert(snapshots.Publish(active) && active.remote_id == 0 && active.other == 10);
++    assert(!snapshots.Stage(snapshot1, 5, 0));
++    SettingsSnapshotHandoff<Config> incomplete;
++    Config untouched{0, 0, 0, 7};
++    const uint8_t tail[]{9}, head[]{1}, middle[]{2, 3};
++    assert(!incomplete.Stage(tail, 1, 3));  // Tail-only write cannot claim completeness.
++    assert(!incomplete.Publish(untouched) && untouched.other == 7);
++    assert(incomplete.Stage(head, 1, 0));
++    assert(incomplete.Stage(head, 1, 0));  // Exact current-chunk retry is acknowledged.
++    assert(!incomplete.Stage(tail, 1, 3));  // Missing middle bytes cannot inherit old configuration.
++    assert(!incomplete.Publish(untouched) && untouched.ap == 0);
++    assert(incomplete.Stage(middle, 2, 1));
++    assert(!incomplete.Stage(part2, 2, 1));  // A changed retry cannot overwrite already accepted bytes.
++    assert(incomplete.Stage(middle, 2, 1));
++    assert(incomplete.Stage(tail, 1, 3));
++    assert(incomplete.Publish(untouched) && untouched.ap == 1 && untouched.sta == 2 &&
++           untouched.remote_id == 3 && untouched.other == 9);
++    assert(incomplete.Stage(tail, 1, 3));  // Lost final ACK after owner publication does not reapply settings.
++    assert(!incomplete.Publish(untouched));
++    assert(incomplete.Stage(head, 1, 0));
++    assert(incomplete.Stage(snapshot2, 4, 0));  // New zero-offset transfer resets an incomplete one.
++    assert(incomplete.Publish(untouched) && untouched.ap == 0 && untouched.other == 10);
++    assert(!incomplete.Stage(tail, 0, 4));
++    SettingsApplyHandoff handoff;
++    bool radio_owned = true;
++    std::vector<int> order;
++    auto release = [&]() { order.push_back(1); radio_owned = false; return true; };
++    // SPI and initialization-before-owner calls queue a bounded request and do not stop the radio.
++    std::thread writer([&]() { for (int i = 0; i < 1000; ++i) assert(handoff.Defer(false)); });
++    writer.join();
++    assert(radio_owned && order.empty() && handoff.TakePending() && !handoff.TakePending());
++    assert(!handoff.Defer(true));
++    // Applying unchanged or unrelated settings does not call the radio-acquisition boundary.
++    assert(radio_owned && order.empty());
++    // A conflicting AP/STA or standalone Remote ID claimant releases only on the owner task, before init.
++    assert(!YieldOwnedRadio(false, radio_owned, release));
++    assert(radio_owned && order.empty());
++    assert(YieldOwnedRadio(true, radio_owned, release));
++    assert(!radio_owned);
++    order.push_back(2);
++    assert((order == std::vector<int>{1, 2}));
++    // An upstream-owned radio, or the disabled-build no-op path, never invokes relay cleanup.
++    assert(YieldOwnedRadio(true, false, release));
++    assert(YieldOwnedRadio(false, false, release));
++    assert(order.size() == 2);
++    // A failed release forbids initialization rather than continuing into ESP_ERROR_CHECK.
++    assert(!YieldOwnedRadio(true, true, []() { return false; }));
++    // A settings update arriving while the previous request is being processed remains pending.
++    assert(handoff.Defer(false) && handoff.TakePending());
++    assert(handoff.Defer(false) && handoff.TakePending() && !handoff.TakePending());
++    puts("ADSBee settings handoff: complete contiguous snapshots, exact retries, coalescing, initialization, no-op/unrelated apply, ownership and release ordering passed");
++}
+diff --git a/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_record.cpp b/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_record.cpp
+new file mode 100644
+index 0000000..c575e9d
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_record.cpp
+@@ -0,0 +1,58 @@
++#include <cassert>
++#include <cstdio>
++#include <cstring>
++#include "qm_adsbee_record.hh"
++
++// Record projection test double. The enabled target build independently verifies the real dictionary API.
++struct AircraftSample {
++    enum { kBitFlagIsAirborne = 0, kBitFlagBaroAltitudeValid = 1, kBitFlagGNSSAltitudeValid = 2,
++           kBitFlagPositionValid = 3 };
++    uint32_t last_message_timestamp_ms = 1000, last_position_update_ms = 900;
++    uint32_t icao_address = 0xabcdef, num_frames_received = 7;
++    uint32_t latitude_awb = 0x20000000, longitude_awb = 0xe0000000;
++    int32_t baro_altitude_ft = 12000, gnss_altitude_ft = 12500;
++    uint32_t flags = (1u << kBitFlagIsAirborne) | (1u << kBitFlagPositionValid) | (1u << kBitFlagBaroAltitudeValid);
++    char callsign[9] = "TEST123";
++    bool HasBitFlag(int bit) const { return flags & (1u << bit); }
++};
++
++int main() {
++    using QuartermasterADSB::MakeRecord;
++    AircraftSample a;
++    qm_adsbee_record_t r{};
++    assert(MakeRecord(a, 1100, 49000, r));
++    assert(r.observed_ms == 50000 && r.position_ms == 49900);
++    assert(r.flags == 3 && r.lat_e7 == 450000000 && r.lon_e7 == -450000000);
++    assert(r.altitude_ft == 12000 && r.icao == 0xabcdef && r.messages == 7);
++    assert(!r.has_speed && !r.has_track && !r.has_vertical_rate && !strcmp(r.callsign, "TEST123"));
++    // Re-reporting an unchanged aircraft increases age; it never gives the cached position a new observation time.
++    assert(MakeRecord(a, 2100, 49000, r));
++    assert(r.observed_ms == 50000 && r.position_ms == 49900);
++    a.last_message_timestamp_ms = 16000;
++    assert(MakeRecord(a, 16001, 50000, r));
++    assert(r.flags == 0 && r.position_ms == 0 && r.altitude_ft == 0);
++    a.last_message_timestamp_ms = 1000;
++    assert(!MakeRecord(a, 16001, 50000, r));
++    a.last_message_timestamp_ms = 0xfffffff0u;
++    a.last_position_update_ms = 0xffffffe0u;
++    assert(MakeRecord(a, 0x10, 0x1000, r));
++    assert(r.observed_ms == 0xff0 && r.position_ms == 0xfe0);
++    a.icao_address = 0;
++    assert(!MakeRecord(a, 0x10, 0x1000, r));
++    a.icao_address = 0xffffff;
++    assert(!MakeRecord(a, 0x10, 0x1000, r));
++    a.icao_address = 0xabcdef;
++    a.flags = 1u << AircraftSample::kBitFlagPositionValid;
++    assert(MakeRecord(a, 0x10, 0x1000, r));
++    assert(r.flags == 9 && !r.altitude_ft);
++    a.flags |= 1u << AircraftSample::kBitFlagGNSSAltitudeValid;
++    strcpy(a.callsign, "BAD\rKEY");
++    assert(MakeRecord(a, 0x10, 0x1000, r));
++    assert(r.flags == 9 && r.altitude_ft == 0 && r.callsign[0] == 0);
++    a.flags |= 1u << AircraftSample::kBitFlagIsAirborne;
++    assert(MakeRecord(a, 0x10, 0x1000, r));
++    assert(r.flags == 5 && r.altitude_ft == 12500);
++    a.latitude_awb = 0x60000000;  // 135 degrees is not a valid latitude.
++    assert(!MakeRecord(a, 0x10, 0x1000, r));
++    puts("ADSBee record projection: clocks, stale positions, wrap, validity and callsigns passed");
++}
+diff --git a/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_timing.cpp b/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_timing.cpp
+new file mode 100644
+index 0000000..9c5b0a8
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/host_test/test_qm_adsbee_timing.cpp
+@@ -0,0 +1,68 @@
++#include <cassert>
++#include <cstdio>
++#include "qm_adsbee_timing.hh"
++
++int main() {
++    using namespace QuartermasterADSB;
++    SourceTimes<2> timing;
++    PositionStamp absent{}, position{100, 10, 20, true};
++    uint32_t observed = 0, stamp = 0;
++    bool has_position = false;
++    assert(!timing.Record(1, 48000000, 48048000, 5000, absent, position));
++    timing.UpdateClock(true, 1);
++    assert(!timing.Record(1, 0, 48000000, 5000, absent, position));
++    assert(!timing.Record(1, 48000000, 0, 5000, absent, position));
++    timing.UpdateClock(true, 48000000);
++    assert(!timing.Record(1, 48000001, 48000000, 5000, absent, position));
++    assert(timing.Record(1, 48000000, 48048000, 5000, absent, position));
++    assert(timing.Read(1, 5000, position, observed, stamp, has_position));
++    assert(observed == 4998 && stamp == 4998 && has_position);
++    // Later serialization leaves both source timestamps immutable.
++    assert(timing.Read(1, 9000, position, observed, stamp, has_position));
++    assert(observed == 4998 && stamp == 4998);
++    // A new identity/velocity message cannot refresh a sticky cached position.
++    assert(timing.Record(1, 96000000, 96048000, 6000, position, position));
++    assert(timing.Read(1, 6000, position, observed, stamp, has_position));
++    assert(observed == 5998 && stamp == 4998);
++    // Repeated/out-of-order receive frames do not refresh any ages.
++    assert(!timing.Record(1, 96000000, 96096000, 7000, position, position));
++    assert(timing.Read(1, 7000, position, observed, stamp, has_position) && observed == 5998);
++    // A stalled forwarding queue fails closed even if the decoder accepts an old position just now.
++    PositionStamp delayed{7000, 30, 40, true};
++    assert(!timing.Record(1, 97000000, 97000000 + 15000ull * 48000, 8000, position, delayed));
++    assert(timing.Read(1, 8000, delayed, observed, stamp, has_position) && !has_position);
++    // No position from before first observed direct frame is adopted as current.
++    assert(timing.Record(2, 820000000, 820048000, 10000, delayed, delayed));
++    assert(timing.Read(2, 10000, delayed, observed, stamp, has_position) && !has_position);
++    assert(!timing.Read(1, 22000, position, observed, stamp, has_position));
++    // Reboot of the RP2040 clock invalidates old provenance without altering the dictionary.
++    assert(timing.Record(3, 48000, 96000, 23000, absent, position));
++    assert(!timing.Read(2, 23000, delayed, observed, stamp, has_position));
++    assert(timing.Read(3, 23000, position, observed, stamp, has_position) && stamp == 22998);
++    timing.UpdateClock(false, 0);
++    assert(!timing.Read(3, 23000, position, observed, stamp, has_position));
++    assert(!timing.Record(3, 144000, 192000, 23001, position, position));
++    // Reacquiring synchronization cannot resurrect the pre-loss cached position.
++    timing.UpdateClock(true, 1);
++    assert(timing.Record(3, 240000, 288000, 23002, position, position));
++    assert(timing.Read(3, 23002, position, observed, stamp, has_position) && !has_position);
++    // Update observes RP reset even when no new valid aircraft frame arrives.
++    assert(timing.UpdateClock(true, 96));
++    assert(!timing.Read(3, 23003, position, observed, stamp, has_position));
++    assert(timing.Record(4, 144, 192, 23004, absent, position));
++    // Retire cache before rejecting an old queued frame whose timestamp is now in the future.
++    assert(!timing.Record(4, 144, 48, 23005, position, position));
++    assert(!timing.Read(4, 23005, position, observed, stamp, has_position));
++    timing.Clear();
++    timing.UpdateClock(true, 1);
++    assert(timing.Record(1, 480000, 528000, 1, absent, position));
++    assert(timing.Read(1, 2, position, observed, stamp, has_position));
++    assert(observed == 0xffffffffu && stamp == 0xffffffffu);
++    timing.Clear();
++    timing.UpdateClock(true, 1);
++    // AIR sampled at 5000, RF clock sampled 20ms later: the frame is dated older, never at the later sample.
++    assert(timing.Record(5, 48000000, 48000000 + 20 * 48000, 5000, absent, position));
++    assert(timing.Read(5, 5020, position, observed, stamp, has_position));
++    assert(observed == 4979 && stamp == 4979);
++    puts("ADSBee source timing: RF age, delayed queues, sticky fields, replay, expiry, sync loss and clock reset passed");
++}
+diff --git a/firmware/adsbee_1090/esp/main/CMakeLists.txt b/firmware/adsbee_1090/esp/main/CMakeLists.txt
+index e98cb77..682a257 100644
+--- a/firmware/adsbee_1090/esp/main/CMakeLists.txt
++++ b/firmware/adsbee_1090/esp/main/CMakeLists.txt
+@@ -1,5 +1,9 @@
+ set(COMMON_DIR "../../../common")
+ set(MODULES_DIR "../../../modules")
++set(QM_ADSBEE_REQUIRES "")
++if(CONFIG_QM_ADSBEE_RELAY)
++    list(APPEND QM_ADSBEE_REQUIRES qm_adsbee)
++endif()
+ 
+ idf_component_register(
+     SRC_DIRS
+@@ -38,6 +42,7 @@ idf_component_register(
+         "server"
+         "target_test"
+         "winglet"
++        "quartermaster"
+     INCLUDE_DIRS
+         "."
+         "${COMMON_DIR}"
+@@ -73,6 +78,8 @@ idf_component_register(
+         "server"
+         "target_test"
+         "winglet"
++        "quartermaster"
++    REQUIRES ${QM_ADSBEE_REQUIRES}
+     # EMBED_FILES keeps the file at its exact length, which is what the server sends. EMBED_TXTFILES would append a
+     # NUL terminator that then reached the browser.
+     EMBED_FILES
+diff --git a/firmware/adsbee_1090/esp/main/comms/comms_wifi.cpp b/firmware/adsbee_1090/esp/main/comms/comms_wifi.cpp
+index f558434..474a6b4 100644
+--- a/firmware/adsbee_1090/esp/main/comms/comms_wifi.cpp
++++ b/firmware/adsbee_1090/esp/main/comms/comms_wifi.cpp
+@@ -1,3 +1,4 @@
++#include "qm_adsbee_bridge.hh"
+ #include <string.h>
+ 
+ #include <functional>  // for std::bind
+@@ -316,6 +317,8 @@ static void WiFiAPOfferLocalOnly(esp_netif_t* ap_netif) {
+ }
+ 
+ bool CommsManager::WiFiInit() {
++    // Release only an experimental relay-owned driver before creating netifs or initializing Wi-Fi.
++    if (!QuartermasterADSB::ReleaseForUpstreamRadio()) return false;
+     // Locals so a rejected interface doesn't change the settings comparison in SettingsManager::Apply().
+     bool ap_enabled = wifi_ap_enabled, sta_enabled = wifi_sta_enabled;
+     if (ap_enabled && !WiFiPasswordIsValid(wifi_ap_password, false)) {
+diff --git a/firmware/adsbee_1090/esp/main/quartermaster/README.md b/firmware/adsbee_1090/esp/main/quartermaster/README.md
+new file mode 100644
+index 0000000..2e61327
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/main/quartermaster/README.md
+@@ -0,0 +1,123 @@
++# Experimental Quartermaster ADS-B node
++
++This optional component sends decoded direct 1090 MHz and 978 MHz ICAO aircraft
++reports to a compatible Quartermaster ESP-NOW bridge. ADSBee's RP2040 and CC1312
++remain the aircraft receivers. Its ESP32-S3 supplies a 2.4 GHz data link.
++
++The component is disabled at build time and after every boot. It does not turn
++ADSBee into a Wi-Fi scanning node. A compatible bridge and the matching
++Quartermaster host support are required; an ordinary ESP-NOW receiver is not enough.
++
++## Build
++
++Export the `qm_adsbee` component from Quartermaster's `firmware/adsbee-node` into
++`firmware/adsbee_1090/esp/components/qm_adsbee`. Its `SOURCE.json` records the
++native transport sources and their hashes. Keep its GPL-3.0 license and notices.
++
++Use the ESP-IDF 5.4.4 environment pinned by this repository. In that environment,
++create a separate configuration. The combined RP2040 build embeds the S3 output
++from `build/Release`, so use that directory for a combined candidate:
++
++```sh
++cd firmware/adsbee_1090/esp
++cp sdkconfig sdkconfig.quartermaster
++printf '\nCONFIG_QM_ADSBEE_RELAY=y\n' >> sdkconfig.quartermaster
++idf.py -B build/Release -D SDKCONFIG=sdkconfig.quartermaster build
++```
++
++The standard disabled build keeps the existing receiver behavior. The RP2040
++command change is in the `adsbee_1090` Pico application target, which uses the
++Pico SDK through upstream's `coolnamesalltaken/pico-docker:latest` image. Upstream
++does not pin that SDK version; its CMake check requires at least 1.3.0. Record the
++actual SDK version when building a combined candidate. Build all three processors
++with the upstream build system before creating a combined image. An ESP32 binary
++alone is not a replacement for the RP2040 combined UF2.
++
++## Runtime controls
++
++The existing Wi-Fi AP, Wi-Fi station and Remote ID Wi-Fi receive/transmit settings
++must be disabled by the operator first. The relay refuses conflicting radio owners
++and never changes their saved settings. It also refuses an already initialized
++Wi-Fi driver even in STA or NULL mode; only a driver initialized by this relay is
++stopped and deinitialized by it. Bluetooth Remote ID can remain configured,
++subject to the existing memory guards and unverified coexistence performance.
++In an enabled build, complete incoming settings snapshots are coalesced for the
++main owner task. Transfers must start at offset zero and cover the snapshot
++contiguously; only exact retries of the current chunk are acknowledged. Rejected
++chunks cannot fall through to a direct settings write. Startup publishes the received configuration before the first
++settings application, so default AP settings cannot run in its place. Unchanged
++and unrelated updates leave the relay running. Enabling
++an upstream Wi-Fi owner releases only the relay-owned driver before that owner
++initializes or claims it; a failed release refuses the new acquisition.
++
++Use the normal USB command console:
++
++```text
++AT+QM_ADSB_NODE=ON
++AT+QM_ADSB_NODE?
++AT+QM_ADSB_NODE=OFF
++AT+QM_ADSB_NODE=UNPAIR
++```
++
++`ON` and `OFF` are volatile. `UNPAIR` forgets only the relay's saved peer. It does
++not erase receiver settings or change Wi-Fi credentials. After a failed start,
++use `OFF` and then `ON` to retry.
++
++The query reports requested state, status, accepted queue submissions and rejected
++queue submissions. Status is `UNSUPPORTED`, `OFF`, `BLOCKED_RADIO`, `WAITING`,
++`RUNNING` or `FAULT`. `RUNNING` requires a current host observation-clock lease;
++it does not prove aircraft reception or acknowledged delivery of every report.
++
++## Data and resource limits
++
++- Only direct Mode S ADS-B ICAO sources and direct UAT ICAO sources are forwarded.
++  ADS-R, TIS-B, non-ICAO targets, weather uplinks, ADS-L and Remote ID are omitted.
++- Source timestamps come from each received frame's 48 MHz counter, mapped using
++  the existing ESP32/RP2040 synchronization. Missing synchronization, missing receive
++  timestamps, future timestamps and receive ages of 15 seconds or more are rejected.
++  The existing synchronized flag requires a sync point no more than five seconds
++  old. Losing it clears the relay provenance table; reacquiring it cannot revive
++  a pre-loss cached position.
++- Position time changes only when the decoder accepts a new position. A repeated
++  dictionary snapshot, identity message or sticky validity bit cannot refresh it.
++  Positions changed by an unverified frame are withheld. RF age is rounded up to
++  milliseconds, with a further conservative millisecond.
++  AIR time is sampled before the synchronized RF clock, so scheduling delay dates
++  a report older rather than younger; sampling gaps over 50 ms are rejected. The
++  residual hardware clock error remains unmeasured.
++- Cached positions and observations expire independently. Host clock synchronization
++  does not establish the aircraft receiver's location or supply aircraft coordinates.
++- Ground reports do not inherit cached airborne altitude. Velocity and vertical-rate
++  fields are omitted until their source and age can be represented unambiguously.
++- Aircraft dictionary mutation stays on its existing task. A fixed UID snapshot and
++  fixed provenance table support the current 200-entry S3 dictionary. At most two
++  entries are offered every 50 milliseconds to a bounded 32-record transport queue.
++  A missing bridge never makes the receiver wait for a radio acknowledgement.
++- The S3 radio remains on the bridge's 2.4 GHz link channel. It cannot independently
++  hop Wi-Fi channels while maintaining an uninterrupted fixed-channel link.
++
++This implementation has no physical-radio acceptance yet. It is not navigation
++equipment, and it does not promise lossless delivery or simultaneous AP/STA service.
++
++## Validation scope
++
++The enabled and disabled S3 variants compile with ESP-IDF 5.4.4. Native projection,
++timing and settings-handoff tests cover stale queues, cached positions, clock reset,
++sync loss, complete snapshots, retries, startup and radio-ownership ordering.
++
++The combined candidate builds the actual CC1312 receiver with TI SimpleLink Low
++Power F2 SDK 8.30.01.01, commit `5b31d0a4903351e544546e23ef3330eaa4291ceb`,
++and Arm GNU Toolchain 13.3.Rel1. The same compiler builds the full RP2040 target
++with Pico SDK 2.2.0 and Picotool 2.2.0. Use upstream's Unix Makefiles generator for
++RP2040; its generated shared sources form a dependency cycle with Ninja.
++Pico SDK applies its legacy-linker-script compatibility setting; physical startup
++remains part of the hardware acceptance test.
++
++Checks verify the TI oscillator-trim fields, S3 image checksum, UF2 block format and
++family, partition headers, both OTA payloads and exact embedding of the S3 and
++CC1312 binaries. The upstream host suite has 1,985 passing tests and two optional
++vector-file cases skipped. Build receipts record the exact source, tools and image
++hashes; compilation timestamps mean byte-for-byte determinism is not claimed.
++
++Physical installation, pairing, aircraft reception, RF clock error, reconnects and
++multi-hour operation remain unverified. No device is flashed by the build checks.
+diff --git a/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_bridge.cpp b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_bridge.cpp
+new file mode 100644
+index 0000000..e852be8
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_bridge.cpp
+@@ -0,0 +1,370 @@
++#include "qm_adsbee_bridge.hh"
++#include "sdkconfig.h"
++
++#include <atomic>
++
++#ifdef CONFIG_QM_ADSBEE_RELAY
++#include <cstring>
++#include "aircraft_dictionary.hh"
++#include "comms.hh"
++#include "esp_wifi.h"
++#include "esp_heap_caps.h"
++#include "esp_timer.h"
++#include "esp32_mlat_sync.hh"
++#include "geo_utils.hh"
++#include "hal.hh"
++#include "qm_adsbee.h"
++#include "qm_adsbee_record.hh"
++#include "qm_adsbee_handoff.hh"
++#include "freertos/FreeRTOS.h"
++#include "freertos/task.h"
++#include "remote_id_manager.hh"
++#include "settings.hh"
++#endif
++
++namespace QuartermasterADSB {
++namespace {
++std::atomic<bool> requested{false};
++std::atomic<bool> stop_requested{false};
++std::atomic<bool> unpair_requested{false};
++std::atomic<uint8_t> state{ObjectDictionary::kQMADSBUnsupported};
++std::atomic<uint32_t> queued{0}, dropped{0};
++
++#ifdef CONFIG_QM_ADSBEE_RELAY
++bool initialized = false;
++bool owns_radio = false;
++bool owns_driver = false;
++std::atomic<bool> radio_owned{false};
++std::atomic<TaskHandle_t> owner_task{nullptr};
++SettingsApplyHandoff settings_handoff;
++SettingsSnapshotHandoff<SettingsManager::Settings> settings_snapshots;
++portMUX_TYPE settings_lock = portMUX_INITIALIZER_UNLOCKED;
++SourceTimes<kAircraftDictionaryMaxNumAircraft> source_times;
++uint32_t last_batch_ms = 0;
++uint32_t uids[kAircraftDictionaryMaxNumAircraft]{};
++uint16_t count = 0, next = 0;
++constexpr uint32_t kBatchIntervalMs = 50;
++constexpr uint16_t kBatchSize = 2;
++
++bool Conflicts() {
++    const auto& s = settings_manager.settings;
++    const uint8_t wifi = SettingsManager::kRemoteIDTransportWiFiBeacon;
++    // The first relay version deliberately does not take a channel from an AP, station or Remote ID hopper.
++    // Check both requested settings and live owners: a disabled Remote ID request may not be stopped yet.
++    return comms_manager.wifi_ap_enabled || comms_manager.wifi_sta_enabled ||
++           s.core_network_settings.wifi_ap_enabled || s.core_network_settings.wifi_sta_enabled ||
++           (s.remote_id_rx_enabled && (s.remote_id_transports & wifi)) ||
++           (s.remote_id_tx_enabled && (s.remote_id_tx_transports & wifi)) ||
++           (remote_id_manager.GetStatus() & (RemoteIDGuard::kStatusWiFiSnifferActive |
++                                             RemoteIDGuard::kStatusTxWiFiBeaconActive));
++}
++
++bool Stop() {
++    if (initialized) qm_adsbee_stop();
++    next = count = 0;
++    source_times.Clear();
++    if (owns_radio) {
++        const esp_err_t error = esp_wifi_stop();
++        if (error != ESP_OK && error != ESP_ERR_WIFI_NOT_INIT && error != ESP_ERR_WIFI_NOT_STARTED) return false;
++        owns_radio = false;
++    }
++    if (owns_driver) {
++        const esp_err_t error = esp_wifi_deinit();
++        if (error != ESP_OK && error != ESP_ERR_WIFI_NOT_INIT) return false;
++        owns_driver = false;
++    }
++    radio_owned.store(false, std::memory_order_release);
++    return true;
++}
++
++bool Start() {
++    wifi_mode_t mode;
++    // Offline upstream builds leave the driver uninitialized. Own it only when no upstream radio user exists.
++    // Never erase NVS, change saved network preferences or connect a station.
++    esp_err_t result = esp_wifi_get_mode(&mode);
++    if (result == ESP_ERR_WIFI_NOT_INIT) {
++        constexpr uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
++        if (heap_caps_get_free_size(caps) < 80 * 1024 || heap_caps_get_largest_free_block(caps) < 16 * 1024) return false;
++        wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
++        config.static_rx_buf_num = 4;
++        config.dynamic_rx_buf_num = 8;
++        config.ampdu_rx_enable = 0;
++        if (esp_wifi_init(&config) != ESP_OK) return false;
++        owns_driver = true;
++        radio_owned.store(true, std::memory_order_release);
++    } else {
++        // An initialized STA or NULL driver can belong to another upstream service too. Never borrow it.
++        return false;
++    }
++    if (esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK || esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK ||
++        esp_wifi_start() != ESP_OK) {
++        Stop();
++        return false;
++    }
++    owns_radio = true;
++    if (!initialized) initialized = qm_adsbee_init();
++    if (!initialized || !qm_adsbee_start()) {
++        Stop();
++        return false;
++    }
++    return true;
++}
++
++uint64_t SynchronizedCounts() {
++    // The upstream flag includes its five-second freshness check; a nonzero extrapolation alone is insufficient.
++    const bool synced = esp32_mlat_sync.GetMLATSyncFlags() & ObjectDictionary::kMLATSyncFlagSynced;
++    const uint64_t counts = synced ? esp32_mlat_sync.NowToMLAT48MHzCounts() : 0;
++    source_times.UpdateClock(synced, counts);
++    return counts;
++}
++
++#endif
++}  // namespace
++
++bool SetEnabled(bool enabled) {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    if (!enabled) stop_requested.store(true, std::memory_order_release);
++    requested.store(enabled, std::memory_order_release);
++    return true;
++#else
++    return !enabled;
++#endif
++}
++
++ObjectDictionary::QMADSBNodeStatus Status() {
++    ObjectDictionary::QMADSBNodeStatus status{};
++    status.requested = requested.load(std::memory_order_acquire) ? 1 : 0;
++    status.state = state.load(std::memory_order_acquire);
++    status.queued = queued.load(std::memory_order_relaxed);
++    status.dropped = dropped.load(std::memory_order_relaxed);
++    return status;
++}
++
++bool RequestUnpair() {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    unpair_requested.store(true, std::memory_order_release);
++    return true;
++#else
++    return false;
++#endif
++}
++
++void RegisterOwnerTask() {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    owner_task.store(xTaskGetCurrentTaskHandle(), std::memory_order_release);
++#endif
++}
++
++bool DeferSettingsApply() {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    // Before registration, defer safely; the first owner service will apply the latest settings once.
++    const TaskHandle_t owner = owner_task.load(std::memory_order_acquire);
++    return settings_handoff.Defer(owner && owner == xTaskGetCurrentTaskHandle());
++#else
++    return false;
++#endif
++}
++
++bool PublishSettings() {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    if (owner_task.load(std::memory_order_acquire) != xTaskGetCurrentTaskHandle()) return false;
++    portENTER_CRITICAL(&settings_lock);
++    const bool received = settings_snapshots.Publish(settings_manager.settings);
++    portEXIT_CRITICAL(&settings_lock);
++    return received;
++#else
++    return false;
++#endif
++}
++
++SettingsWriteResult StageSettingsWrite(const uint8_t* data, uint16_t length, uint16_t offset) {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    portENTER_CRITICAL(&settings_lock);
++    const bool accepted = settings_snapshots.Stage(data, length, offset);
++    portEXIT_CRITICAL(&settings_lock);
++    return accepted ? SettingsWriteResult::Accepted : SettingsWriteResult::Rejected;
++#else
++    (void)data; (void)length; (void)offset;
++    return SettingsWriteResult::NotHandled;
++#endif
++}
++
++bool ReadSettingsBytes(uint8_t* data, uint16_t length, uint16_t offset) {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    if (!data || offset > sizeof(SettingsManager::Settings) || length > sizeof(SettingsManager::Settings) - offset)
++        return false;
++    portENTER_CRITICAL(&settings_lock);
++    memcpy(data, reinterpret_cast<const uint8_t*>(&settings_manager.settings) + offset, length);
++    portEXIT_CRITICAL(&settings_lock);
++    return true;
++#else
++    (void)data; (void)length; (void)offset;
++    return false;
++#endif
++}
++
++bool ReleaseForUpstreamRadio() {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    const bool on_owner = owner_task.load(std::memory_order_acquire) == xTaskGetCurrentTaskHandle();
++    return YieldOwnedRadio(on_owner, radio_owned.load(std::memory_order_acquire), []() {
++        if (!Stop()) {
++            state.store(ObjectDictionary::kQMADSBFault, std::memory_order_release);
++            return false;
++        }
++        state.store(requested.load(std::memory_order_acquire) ? ObjectDictionary::kQMADSBBlocked
++                                                            : ObjectDictionary::kQMADSBDisabled,
++                    std::memory_order_release);
++        return true;
++    });
++#else
++    return true;
++#endif
++}
++
++void ServiceControl() {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    const bool settings_received = PublishSettings();
++    const bool apply_requested = settings_handoff.TakePending();
++    if ((settings_received || apply_requested) && !settings_manager.Apply()) {
++        state.store(ObjectDictionary::kQMADSBFault, std::memory_order_release);
++        return;
++    }
++    if (unpair_requested.exchange(false, std::memory_order_acq_rel)) {
++        if (!initialized) initialized = qm_adsbee_init();
++        if (initialized) qm_adsbee_unpair();
++        else {
++            state.store(ObjectDictionary::kQMADSBFault, std::memory_order_release);
++            return;
++        }
++    }
++    // An OFF immediately followed by ON still clears the old clock lease and permits an explicit retry.
++    if (stop_requested.exchange(false, std::memory_order_acq_rel)) {
++        if ((owns_radio || owns_driver) && !Stop()) {
++            state.store(ObjectDictionary::kQMADSBFault, std::memory_order_release);
++            return;
++        }
++        state.store(ObjectDictionary::kQMADSBDisabled, std::memory_order_release);
++    }
++    if (!requested.load(std::memory_order_acquire)) {
++        if ((owns_radio || owns_driver) && !Stop()) {
++            state.store(ObjectDictionary::kQMADSBFault, std::memory_order_release);
++            return;
++        }
++        if (state.load(std::memory_order_acquire) != ObjectDictionary::kQMADSBFault)
++            state.store(ObjectDictionary::kQMADSBDisabled, std::memory_order_release);
++        return;
++    }
++    if (Conflicts()) {
++        if ((owns_radio || owns_driver) && !Stop()) {
++            state.store(ObjectDictionary::kQMADSBFault, std::memory_order_release);
++            return;
++        }
++        state.store(ObjectDictionary::kQMADSBBlocked, std::memory_order_release);
++        return;
++    }
++    // A failure remains visible until the user explicitly retries OFF, ON. Avoid restart loops under memory pressure.
++    if (state.load(std::memory_order_acquire) == ObjectDictionary::kQMADSBFault) return;
++    if (!owns_radio && !Start()) {
++        state.store(ObjectDictionary::kQMADSBFault, std::memory_order_release);
++        return;
++    }
++    state.store(qm_adsbee_running() ? ObjectDictionary::kQMADSBRunning : ObjectDictionary::kQMADSBWaiting,
++                std::memory_order_release);
++#endif
++}
++
++PositionStamp CapturePosition(AircraftDictionary& dictionary, uint32_t uid) {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    if (!requested.load(std::memory_order_acquire)) return {};
++    const Aircraft* aircraft = nullptr;
++    bool valid = false;
++    if (auto* a = dictionary.GetAircraftPtr<ModeSAircraft>(uid, false)) {
++        aircraft = a; valid = a->HasBitFlag(ModeSAircraft::kBitFlagPositionValid);
++    } else if (auto* a = dictionary.GetAircraftPtr<UATAircraft>(uid, false)) {
++        aircraft = a; valid = a->HasBitFlag(UATAircraft::kBitFlagPositionValid);
++    }
++    if (aircraft) return {aircraft->last_position_update_ms, aircraft->latitude_awb, aircraft->longitude_awb, valid};
++#else
++    (void)dictionary; (void)uid;
++#endif
++    return {};
++}
++
++void NoteModeS(AircraftDictionary& dictionary, const DecodedModeSPacket& packet, const PositionStamp& before) {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    if (!owns_radio || !requested.load(std::memory_order_acquire) ||
++        (packet.downlink_format != 17 && packet.downlink_format != 18)) return;
++    ModeSADSBPacket adsb(packet);
++    auto type = ModeSAircraft::GetAddressType(adsb);
++    if (type != ModeSAircraft::kAddressTypeADSBICAO && type != ModeSAircraft::kAddressTypeADSBICAONonTransponder) return;
++    uint32_t uid = Aircraft::ICAOToUID(packet.icao_address, Aircraft::kAircraftTypeModeS);
++    // Sampling AIR time first makes scheduler delay conservative rather than making an old frame younger.
++    const uint32_t wire_before_ms = uint32_t(esp_timer_get_time() / 1000);
++    const uint64_t now_counts = SynchronizedCounts();
++    if (uint32_t(esp_timer_get_time() / 1000) - wire_before_ms > 50) return;
++    source_times.Record(uid, packet.raw.mlat_48mhz_64bit_counts, now_counts, wire_before_ms,
++                        before, CapturePosition(dictionary, uid));
++#else
++    (void)dictionary; (void)packet; (void)before;
++#endif
++}
++
++void NoteUAT(AircraftDictionary& dictionary, const DecodedUATADSBPacket& packet, const PositionStamp& before) {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    if (!owns_radio || !requested.load(std::memory_order_acquire)) return;
++    uint32_t address = packet.GetICAOAddress();
++    if (address & Aircraft::kAddressQualifierMask) return;
++    uint32_t uid = Aircraft::ICAOToUID(address, Aircraft::kAircraftTypeUAT);
++    // Sampling AIR time first makes scheduler delay conservative rather than making an old frame younger.
++    const uint32_t wire_before_ms = uint32_t(esp_timer_get_time() / 1000);
++    const uint64_t now_counts = SynchronizedCounts();
++    if (uint32_t(esp_timer_get_time() / 1000) - wire_before_ms > 50) return;
++    source_times.Record(uid, packet.raw.mlat_48mhz_64bit_counts, now_counts, wire_before_ms,
++                        before, CapturePosition(dictionary, uid));
++#else
++    (void)dictionary; (void)packet; (void)before;
++#endif
++}
++
++void Update(AircraftDictionary& dictionary, uint32_t now_ms) {
++#ifdef CONFIG_QM_ADSBEE_RELAY
++    if (!requested.load(std::memory_order_acquire) || !owns_radio || !qm_adsbee_running() ||
++        uint32_t(now_ms - last_batch_ms) < kBatchIntervalMs) return;
++    if (!SynchronizedCounts()) return;
++    last_batch_ms = now_ms;
++    if (next >= count) {
++        count = dictionary.GetReportUIDs(uids, kAircraftDictionaryMaxNumAircraft,
++                                        dictionary.GetReportFilter(settings_manager.settings));
++        next = 0;
++    }
++    // At most two entries per iteration and 40 per second, with a fixed-size UID snapshot. Never retain pointers
++    // across dictionary updates or wait for the bridge. Missing entries are expected as the dictionary expires them.
++    for (uint16_t n = 0; n < kBatchSize && next < count; ++n) {
++        uint32_t uid = uids[next++];
++        if (!dictionary.IsPreferredReportForAddress(uid, now_ms)) continue;
++        qm_adsbee_record_t r{};
++        bool valid = false;
++        if (Aircraft::UIDToAircraftType(uid) == Aircraft::kAircraftTypeModeS) {
++            const auto* a = dictionary.GetAircraftPtr<ModeSAircraft>(uid, false);
++            if (a && a->icao_address <= 0xFFFFFF &&
++                (a->GetAddressType() == ModeSAircraft::kAddressTypeADSBICAO ||
++                 a->GetAddressType() == ModeSAircraft::kAddressTypeADSBICAONonTransponder)) valid = MakeRecord(*a, now_ms, 0, r);
++        } else if (Aircraft::UIDToAircraftType(uid) == Aircraft::kAircraftTypeUAT) {
++            const auto* a = dictionary.GetAircraftPtr<UATAircraft>(uid, false);
++            if (a && a->GetAddressQualifier() == UATAircraft::kADSBTargetWithICAO24BitAddress)
++                valid = MakeRecord(*a, now_ms, 0, r);
++        }
++        if (!valid) continue;
++        bool position_verified = false;
++        if (!source_times.Read(uid, uint32_t(esp_timer_get_time() / 1000), CapturePosition(dictionary, uid),
++                               r.observed_ms, r.position_ms, position_verified)) continue;
++        if (!position_verified) { r.flags = 0; r.lat_e7 = r.lon_e7 = r.altitude_ft = 0; }
++        if (qm_adsbee_submit(&r)) queued.fetch_add(1, std::memory_order_relaxed);
++        else dropped.fetch_add(1, std::memory_order_relaxed);
++    }
++#else
++    (void)dictionary;
++    (void)now_ms;
++#endif
++}
++}  // namespace QuartermasterADSB
+diff --git a/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_bridge.hh b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_bridge.hh
+new file mode 100644
+index 0000000..5790a8b
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_bridge.hh
+@@ -0,0 +1,32 @@
++#pragma once
++
++#include <cstdint>
++#include "object_dictionary.hh"
++#include "qm_adsbee_timing.hh"
++
++class AircraftDictionary;
++class DecodedModeSPacket;
++class DecodedUATADSBPacket;
++
++namespace QuartermasterADSB {
++// SPI callbacks only set/read atomics. Radio operations and aircraft access run on the main task.
++bool SetEnabled(bool enabled);
++bool RequestUnpair();
++ObjectDictionary::QMADSBNodeStatus Status();
++// Register before creating the SPI task. Disabled builds leave the existing settings path unchanged.
++void RegisterOwnerTask();
++bool DeferSettingsApply();
++// Publish received configuration before initial Apply, without starting or reconciling any radio.
++bool PublishSettings();
++// Distinguish experimental-build acceptance/rejection from the disabled-build upstream path.
++enum class SettingsWriteResult { NotHandled, Accepted, Rejected };
++SettingsWriteResult StageSettingsWrite(const uint8_t* data, uint16_t length, uint16_t offset);
++bool ReadSettingsBytes(uint8_t* data, uint16_t length, uint16_t offset);
++// Called immediately before upstream initializes or claims Wi-Fi. Never touches a foreign-owned driver.
++bool ReleaseForUpstreamRadio();
++void ServiceControl();
++PositionStamp CapturePosition(AircraftDictionary& dictionary, uint32_t uid);
++void NoteModeS(AircraftDictionary& dictionary, const DecodedModeSPacket& packet, const PositionStamp& before);
++void NoteUAT(AircraftDictionary& dictionary, const DecodedUATADSBPacket& packet, const PositionStamp& before);
++void Update(AircraftDictionary& dictionary, uint32_t now_ms);
++}  // namespace QuartermasterADSB
+diff --git a/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_handoff.hh b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_handoff.hh
+new file mode 100644
+index 0000000..43b3170
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_handoff.hh
+@@ -0,0 +1,58 @@
++#pragma once
++
++#include <atomic>
++#include <cstddef>
++#include <cstdint>
++#include <cstring>
++
++namespace QuartermasterADSB {
++// Settings arrive on the SPI task. Coalesce their application onto the radio's owner task without waiting on SPI.
++class SettingsApplyHandoff {
++    std::atomic<bool> pending_{false};
++   public:
++    bool Defer(bool on_owner) {
++        if (on_owner) return false;
++        pending_.store(true, std::memory_order_release);
++        return true;
++    }
++    bool TakePending() { return pending_.exchange(false, std::memory_order_acq_rel); }
++};
++
++// Caller supplies its short critical section. A complete SPI settings snapshot is published only by the owner task.
++// This prevents a Remote ID reconciliation from observing half of a new radio configuration.
++template <typename T>
++class SettingsSnapshotHandoff {
++    T staged_{}, pending_{};
++    size_t received_ = 0, last_offset_ = 0, last_length_ = 0;
++    bool ready_ = false;
++   public:
++    bool Stage(const uint8_t* data, size_t length, size_t offset) {
++        if (!data || !length || offset > sizeof(T) || length > sizeof(T) - offset) return false;
++        // PartialWrite retries the same current chunk after a lost ACK. A duplicate final chunk must not republish.
++        if (last_length_ && offset == last_offset_ && length == last_length_ &&
++            std::memcmp(reinterpret_cast<const uint8_t*>(&staged_) + offset, data, length) == 0) return true;
++        // Every new transfer begins at zero. Never complete a snapshot from unreceived or previous-transfer bytes.
++        if (offset == 0) received_ = 0;
++        if (offset != received_ || received_ == sizeof(T)) return false;
++        std::memcpy(reinterpret_cast<uint8_t*>(&staged_) + offset, data, length);
++        received_ += length;
++        last_offset_ = offset;
++        last_length_ = length;
++        if (received_ == sizeof(T)) { pending_ = staged_; ready_ = true; }
++        return true;
++    }
++    bool Publish(T& current) {
++        if (!ready_) return false;
++        current = pending_;
++        ready_ = false;
++        return true;
++    }
++};
++
++template <typename Stop>
++bool YieldOwnedRadio(bool on_owner, bool owned, Stop stop) {
++    if (!owned) return true;
++    if (!on_owner) return false;
++    return stop();
++}
++}  // namespace QuartermasterADSB
+diff --git a/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_record.hh b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_record.hh
+new file mode 100644
+index 0000000..67c3e5e
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_record.hh
+@@ -0,0 +1,50 @@
++#pragma once
++
++#include <cstring>
++#include "geo_utils.hh"
++#include "qm_adsbee.h"
++
++namespace QuartermasterADSB {
++template <typename T>
++bool MakeRecord(const T& a, uint32_t now_ms, uint32_t clock_offset_ms, qm_adsbee_record_t& r) {
++    // These are the S3's local ingestion/position-acceptance timestamps, not the RP2040 MLAT clock.
++    if (!a.last_message_timestamp_ms || uint32_t(now_ms - a.last_message_timestamp_ms) > 15000u) return false;
++    r = {};
++    // This projection supplies dictionary-age guards only. The relay replaces both timestamps with immutable
++    // RF provenance from SourceTimes before submission; local ingestion time alone never reaches the wire.
++    r.observed_ms = a.last_message_timestamp_ms + clock_offset_ms;
++    r.icao = a.icao_address & 0xFFFFFF;
++    if (r.icao == 0 || r.icao == 0xFFFFFF) return false;
++    r.messages = a.num_frames_received;
++    if (a.HasBitFlag(T::kBitFlagPositionValid) && a.last_position_update_ms &&
++        uint32_t(now_ms - a.last_position_update_ms) <= 15000u) {
++        r.lat_e7 = AWBToDegE7(a.latitude_awb);
++        r.lon_e7 = AWBToDegE7(a.longitude_awb);
++        if (r.lat_e7 < -900000000 || r.lat_e7 > 900000000 || r.lon_e7 < -1800000000 ||
++            r.lon_e7 > 1800000000) return false;
++        r.flags |= 1;
++        r.position_ms = a.last_position_update_ms + clock_offset_ms;
++        // A decoded position includes an altitude. Do not turn an unknown value into zero altitude.
++        if (!a.HasBitFlag(T::kBitFlagIsAirborne)) {
++            r.flags |= 8;
++        } else if (a.HasBitFlag(T::kBitFlagBaroAltitudeValid)) {
++            r.flags |= 2;
++            r.altitude_ft = a.baro_altitude_ft;
++        } else if (a.HasBitFlag(T::kBitFlagGNSSAltitudeValid)) {
++            r.flags |= 4;
++            r.altitude_ft = a.gnss_altitude_ft;
++        }
++    }
++    // Keep source/freshness-ambiguous velocity fields absent in v1. A heading is not necessarily ground track.
++    size_t len = strnlen(a.callsign, 8);
++    if (len >= 3) {
++        bool valid = true;
++        for (size_t i = 0; i < len; ++i) {
++            const char c = a.callsign[i];
++            if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-')) valid = false;
++        }
++        if (valid) memcpy(r.callsign, a.callsign, len);
++    }
++    return true;
++}
++}  // namespace QuartermasterADSB
+diff --git a/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_timing.hh b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_timing.hh
+new file mode 100644
+index 0000000..3cb0942
+--- /dev/null
++++ b/firmware/adsbee_1090/esp/main/quartermaster/qm_adsbee_timing.hh
+@@ -0,0 +1,89 @@
++#pragma once
++
++#include <array>
++#include <cstddef>
++#include <cstdint>
++
++namespace QuartermasterADSB {
++struct PositionStamp {
++    uint32_t timestamp = 0, latitude = 0, longitude = 0;
++    bool valid = false;
++    bool operator==(const PositionStamp& other) const {
++        return timestamp == other.timestamp && latitude == other.latitude && longitude == other.longitude &&
++               valid == other.valid;
++    }
++};
++
++// Fixed storage, owned by the same main task as the aircraft dictionary. Never restamp a cached dictionary row.
++template <size_t Capacity>
++class SourceTimes {
++    struct Entry {
++        uint64_t rf_counts = 0;
++        uint32_t uid = 0, observed_ms = 0, position_ms = 0;
++        PositionStamp position{};
++        bool used = false;
++    };
++    std::array<Entry, Capacity> entries_{};
++    uint64_t last_now_counts_ = 0;
++    bool synchronized_ = false;
++
++   public:
++    static constexpr uint32_t kMaxAgeMs = 15000;
++    void Clear() {
++        for (auto& entry : entries_) entry = {};
++        last_now_counts_ = 0;
++        synchronized_ = false;
++    }
++    bool UpdateClock(bool synchronized, uint64_t now_counts) {
++        if (!synchronized || !now_counts) { Clear(); return false; }
++        if (last_now_counts_ && now_counts < last_now_counts_) Clear();
++        last_now_counts_ = now_counts;
++        synchronized_ = true;
++        return true;
++    }
++
++    bool Record(uint32_t uid, uint64_t rf_counts, uint64_t now_counts, uint32_t wire_now_ms,
++                const PositionStamp& before, const PositionStamp& after) {
++        // Retire old provenance before rejecting a queued pre-reset frame as being in the future.
++        if (!synchronized_ || !UpdateClock(true, now_counts) || !rf_counts || rf_counts > now_counts) return false;
++        const uint64_t age_counts = now_counts - rf_counts;
++        if (age_counts >= uint64_t(kMaxAgeMs) * 48000) return false;
++        const uint64_t age_ms = (age_counts + 47999) / 48000;
++        Entry* chosen = nullptr;
++        Entry* available = nullptr;
++        Entry* oldest = &entries_[0];
++        for (auto& e : entries_) {
++            if (e.used && e.uid == uid) { chosen = &e; break; }
++            if (!e.used) available = &e;
++            if (e.used && uint32_t(wire_now_ms - e.observed_ms) > uint32_t(wire_now_ms - oldest->observed_ms)) oldest = &e;
++        }
++        if (!chosen) { chosen = available ? available : oldest; *chosen = {}; chosen->uid = uid; chosen->used = true; }
++        if (chosen->rf_counts && rf_counts <= chosen->rf_counts) return false;
++        chosen->rf_counts = rf_counts;
++        // Round age up and allow one millisecond for sampling the synchronized clocks. Never round a frame younger.
++        chosen->observed_ms = wire_now_ms - uint32_t(age_ms) - 1;
++        if (after.valid && !(before == after)) {
++            chosen->position = after;
++            chosen->position_ms = chosen->observed_ms;
++        } else if (!after.valid) {
++            chosen->position = {};
++        }
++        return true;
++    }
++
++    bool Read(uint32_t uid, uint32_t wire_now_ms, const PositionStamp& current,
++              uint32_t& observed_ms, uint32_t& position_ms, bool& has_position) const {
++        if (!synchronized_) return false;
++        for (const auto& e : entries_) {
++            if (!e.used || e.uid != uid) continue;
++            if (uint32_t(wire_now_ms - e.observed_ms) > kMaxAgeMs) return false;
++            observed_ms = e.observed_ms;
++            has_position = current.valid && e.position.valid && current == e.position &&
++                           uint32_t(wire_now_ms - e.position_ms) <= kMaxAgeMs;
++            position_ms = has_position ? e.position_ms : 0;
++            return true;
++        }
++        return false;
++    }
++};
++}  // namespace QuartermasterADSB
+diff --git a/firmware/adsbee_1090/esp/main/remote_id/remote_id_wifi_sniffer.cpp b/firmware/adsbee_1090/esp/main/remote_id/remote_id_wifi_sniffer.cpp
+index 0a65c78..41d7b99 100644
+--- a/firmware/adsbee_1090/esp/main/remote_id/remote_id_wifi_sniffer.cpp
++++ b/firmware/adsbee_1090/esp/main/remote_id/remote_id_wifi_sniffer.cpp
+@@ -7,6 +7,7 @@
+ // "attached" mode) it hears only the AP/STA channel.
+ 
+ #include "remote_id_manager.hh"
++#include "qm_adsbee_bridge.hh"
+ 
+ #include <cstring>
+ 
+@@ -84,6 +85,7 @@ void PromiscuousRxCb(void* buf, wifi_promiscuous_pkt_type_t type) {
+ uint8_t s_wifi_radio_users = 0;
+ 
+ bool WiFiRadioAcquire() {
++    if (!QuartermasterADSB::ReleaseForUpstreamRadio()) return false;
+     if (s_wifi_radio_users > 0) {
+         s_wifi_radio_users++;
+         return true;
+diff --git a/firmware/adsbee_1090/esp/main/server/adsbee_server.cpp b/firmware/adsbee_1090/esp/main/server/adsbee_server.cpp
+index cce2f97..ffee8ad 100644
+--- a/firmware/adsbee_1090/esp/main/server/adsbee_server.cpp
++++ b/firmware/adsbee_1090/esp/main/server/adsbee_server.cpp
+@@ -25,6 +25,7 @@
+ #include "flarm_nmea/flarm_nmea.hh"
+ #include "remote_id/remote_id_manager.hh"
+ #include "settings.hh"
++#include "qm_adsbee_bridge.hh"
+ #include "spi_coprocessor.hh"
+ #include "task_priorities.hh"
+ #include "unit_conversions.hh"
+@@ -135,6 +136,7 @@ static bool web_server_fd_is_websocket(httpd_handle_t hd, int sockfd) {
+  */
+ static bool web_server_close_idle_session(httpd_handle_t hd, uint32_t idle_timeout_ms, int except_fd = -1) {
+     uint32_t timestamp_ms = get_time_since_boot_ms();
++
+     int fd = adsbee_server.web_server_sessions.NextIdle(timestamp_ms, idle_timeout_ms, [hd, except_fd](int fd) {
+         return fd == except_fd || web_server_fd_is_websocket(hd, fd);
+     });
+@@ -216,6 +218,7 @@ void ws_close_fd(httpd_handle_t hd, int sockfd) {
+ /** End "Pass-Through" functions. **/
+ 
+ bool ADSBeeServer::Init() {
++    QuartermasterADSB::RegisterOwnerTask();
+     CONSOLE_INFO("ADSBeeServer::Init", "Aircraft dictionary and packet queues in %s.",
+                  PSRAMAlloc::InPSRAM(&aircraft_dictionary) ? "PSRAM" : "internal RAM");
+     if (!pico.Init()) {
+@@ -276,6 +279,8 @@ bool ADSBeeServer::Init() {
+                       (unsigned long)kSettingsVersion);
+     }
+     vSemaphoreDelete(settings_read_semaphore);
++    // The experimental relay build stages SPI settings; publish the received values before applying any defaults.
++    QuartermasterADSB::PublishSettings();
+     PrintSettingsWithoutSecrets();
+     settings_manager.Apply();
+     HeapDiagnostics::Mark("settings");
+@@ -291,6 +296,9 @@ bool ADSBeeServer::Update() {
+ 
+     uint32_t timestamp_ms = get_time_since_boot_ms();
+ 
++    // Yield the radio before Remote ID reconciles a newly enabled sniffer/transmitter.
++    QuartermasterADSB::ServiceControl();
++
+     auto_update_manager.Update();
+     swarm_manager.Update();
+     network_time.Update();
+@@ -422,11 +430,20 @@ bool ADSBeeServer::Update() {
+                              decoded_packet.icao_address);
+ #endif
+ 
++#ifdef CONFIG_QM_ADSBEE_RELAY
++                const uint32_t before_icao = decoded_packet.icao_address;
++                const auto relay_before = QuartermasterADSB::CapturePosition(
++                    aircraft_dictionary, Aircraft::ICAOToUID(before_icao, Aircraft::kAircraftTypeModeS));
++#endif
+                 if (!aircraft_dictionary.IngestDecodedModeSPacket(decoded_packet)) {
+                     // NOTE: Pushing to a queue here will only forward valid packets!
+                     CONSOLE_ERROR("ADSBeeServer::Update",
+                                   "Failed to ingest Mode S packet into aircraft dictionary: DF=%d ICAO=0x%06lx.",
+                                   decoded_packet.downlink_format, decoded_packet.icao_address);
++#ifdef CONFIG_QM_ADSBEE_RELAY
++                } else if (before_icao == decoded_packet.icao_address) {
++                    QuartermasterADSB::NoteModeS(aircraft_dictionary, decoded_packet, relay_before);
++#endif
+                 }
+             }
+ 
+@@ -442,9 +459,17 @@ bool ADSBeeServer::Update() {
+                     CONSOLE_ERROR("ADSBeeServer::Update", "Received invalid UAT ADSB packet.");
+                     continue;
+                 }
++#ifdef CONFIG_QM_ADSBEE_RELAY
++                const auto relay_before = QuartermasterADSB::CapturePosition(
++                    aircraft_dictionary, Aircraft::ICAOToUID(decoded_packet.GetICAOAddress(), Aircraft::kAircraftTypeUAT));
++#endif
+                 if (!aircraft_dictionary.IngestDecodedUATADSBPacket(decoded_packet)) {
+                     CONSOLE_ERROR("ADSBeeServer::Update",
+                                   "Failed to ingest decoded UAT ADSB packet into aircraft dictionary.");
++#ifdef CONFIG_QM_ADSBEE_RELAY
++                } else {
++                    QuartermasterADSB::NoteUAT(aircraft_dictionary, decoded_packet, relay_before);
++#endif
+                 }
+             }
+ 
+@@ -466,6 +491,9 @@ bool ADSBeeServer::Update() {
+         }
+     }
+ 
++    // Read aircraft only on their owner task, after ingestion. Sending is queued and never waits for a bridge.
++    QuartermasterADSB::Update(aircraft_dictionary, get_time_since_boot_ms());
++
+     // Broadcast aircraft locations over GDL90 to WiFi access point clients and the Bluetooth client.
+     if (timestamp_ms - last_gdl90_report_timestamp_ms_ > kGDL90ReportingIntervalMs) {
+         last_gdl90_report_timestamp_ms_ = timestamp_ms;
+diff --git a/firmware/adsbee_1090/esp/main/settings.cpp b/firmware/adsbee_1090/esp/main/settings.cpp
+index 934d099..192f448 100644
+--- a/firmware/adsbee_1090/esp/main/settings.cpp
++++ b/firmware/adsbee_1090/esp/main/settings.cpp
+@@ -1,4 +1,5 @@
+ #include "settings.hh"
++#include "qm_adsbee_bridge.hh"
+ 
+ #include "comms.hh"
+ #include "heap_diagnostics.hh"
+@@ -28,6 +29,7 @@ bool SettingsManager::GetDeviceInfo(DeviceInfo& device_info) {
+ }
+ 
+ bool SettingsManager::Apply() {
++    if (QuartermasterADSB::DeferSettingsApply()) return true;
+     bool ethernet_restart_required = false;
+     bool wifi_sta_restart_required = false;
+     bool wifi_ap_restart_required = false;
+diff --git a/firmware/adsbee_1090/pico/application/comms/at/comms_at.cc b/firmware/adsbee_1090/pico/application/comms/at/comms_at.cc
+index bde2c91..0bd300b 100644
+--- a/firmware/adsbee_1090/pico/application/comms/at/comms_at.cc
++++ b/firmware/adsbee_1090/pico/application/comms/at/comms_at.cc
+@@ -345,6 +345,34 @@ CPP_AT_CALLBACK(CommsManager::ATLEDBlinkCallback) {
+     CPP_AT_ERROR("Operator '%c' not supported.", op);
+ }
+ 
++CPP_AT_CALLBACK(CommsManager::ATQMADSBNodeCallback) {
++    if (!esp32.IsEnabled()) CPP_AT_ERROR("ESP32 is not enabled.");
++    if (op == '?') {
++        ObjectDictionary::QMADSBNodeStatus status;
++        if (!esp32.Read(ObjectDictionary::kAddrQMADSBNode, status) || status.version != 1 || status.reserved != 0 ||
++            status.requested > 1 || status.state > ObjectDictionary::kQMADSBFault) {
++            CPP_AT_ERROR("Compatible ADS-B relay status is unavailable.");
++        }
++        static const char* names[] = {"UNSUPPORTED", "OFF", "BLOCKED_RADIO", "WAITING", "RUNNING", "FAULT"};
++        CPP_AT_CMD_PRINTF("=%s,%s,%lu,%lu", status.requested ? "ON" : "OFF", names[status.state],
++                          (unsigned long)status.queued, (unsigned long)status.dropped);
++        CPP_AT_SILENT_SUCCESS();
++    }
++    if (op == '=') {
++        if (num_args != 1 || (args[0].compare("ON") != 0 && args[0].compare("OFF") != 0 &&
++                              args[0].compare("UNPAIR") != 0)) {
++            CPP_AT_ERROR("Use AT+QM_ADSB_NODE=ON, OFF or UNPAIR. Activation is volatile.");
++        }
++        ObjectDictionary::QMADSBNodeControl control;
++        control.action = args[0].compare("UNPAIR") == 0 ? 2 : args[0].compare("ON") == 0 ? 1 : 0;
++        if (!esp32.Write(ObjectDictionary::kAddrQMADSBNode, control, true)) {
++            CPP_AT_ERROR("ADS-B relay command rejected or unsupported. No settings were saved.");
++        }
++        CPP_AT_SUCCESS();
++    }
++    CPP_AT_ERROR("Operator '%c' not supported.", op);
++}
++
+ CPP_AT_CALLBACK(CommsManager::ATLEDEnableCallback) {
+     switch (op) {
+         case '?':
+@@ -2674,6 +2702,15 @@ CPP_AT_CALLBACK(CommsManager::ATWiFiSTANetworkCallback) {
+ }
+ 
+ const CppAT::ATCommandDef_t at_command_list[] = {
++    {.command = "QM_ADSB_NODE",
++     .min_args = 0,
++     .max_args = 1,
++     .help_string = "AT+QM_ADSB_NODE=ON|OFF|UNPAIR\r\n\tExperimental ADS-B ESP-NOW relay, disabled after each boot. "
++                    "Requires an enabled relay build and WiFi AP/STA and Remote ID WiFi disabled. "
++                    "Never changes saved receiver settings. UNPAIR forgets only the relay peer.\r\n\t"
++                    "AT+QM_ADSB_NODE? reports request,state,queued,dropped. "
++                    "Queued counts local submissions, not confirmed bridge delivery.",
++     .callback = CPP_AT_BIND_MEMBER_CALLBACK(CommsManager::ATQMADSBNodeCallback, comms_manager)},
+     {.command = "ASTERIX_SAC_SIC",
+      .min_args = 0,
+      .max_args = 2,
+diff --git a/firmware/adsbee_1090/pico/application/comms/comms.hh b/firmware/adsbee_1090/pico/application/comms/comms.hh
+index 31aef31..4908078 100644
+--- a/firmware/adsbee_1090/pico/application/comms/comms.hh
++++ b/firmware/adsbee_1090/pico/application/comms/comms.hh
+@@ -123,6 +123,7 @@ class CommsManager {
+     CPP_AT_CALLBACK(ATWiFiSTAIPCallback);
+     CPP_AT_CALLBACK(ATLEDBlinkCallback);
+     CPP_AT_CALLBACK(ATLEDEnableCallback);
++    CPP_AT_CALLBACK(ATQMADSBNodeCallback);
+     CPP_AT_CALLBACK(ATOTACallback);
+     CPP_AT_HELP_CALLBACK(ATOTAHelpCallback);
+     CPP_AT_CALLBACK(ATLogLevelCallback);
+diff --git a/firmware/common/coprocessor/object_dictionary.cpp b/firmware/common/coprocessor/object_dictionary.cpp
+index 6078534..d89e8bd 100644
+--- a/firmware/common/coprocessor/object_dictionary.cpp
++++ b/firmware/common/coprocessor/object_dictionary.cpp
+@@ -13,6 +13,7 @@
+ #include "network_time.hh"
+ #include "pico.hh"               // pico_ll.ForceBlinkNetworkLED() for kAddrLEDBlink.
+ #include "remote_id_manager.hh"  // remote_id_manager.WithOutQueue() for the ESP32 -> RP2040 Remote ID pull.
++#include "qm_adsbee_bridge.hh"
+ #include "task_utils.hh"
+ #ifdef CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH
+ #include "esp_core_dump.h"
+@@ -88,6 +89,13 @@ bool ObjectDictionary::SetBytes(Address addr, uint8_t* buf, uint16_t buf_len, ui
+                                    sizeof(SettingsManager::Settings))) {
+                 return false;
+             }
++#ifdef ON_ESP32
++            {
++                const auto result = QuartermasterADSB::StageSettingsWrite(buf, buf_len, offset);
++                if (result != QuartermasterADSB::SettingsWriteResult::NotHandled)
++                    return result == QuartermasterADSB::SettingsWriteResult::Accepted;
++            }
++#endif
+             memcpy((uint8_t*)&(settings_manager.settings) + offset, buf, buf_len);
+             if (offset + buf_len == sizeof(SettingsManager::Settings)) {
+                 settings_manager.Apply();
+@@ -241,6 +249,14 @@ bool ObjectDictionary::SetBytes(Address addr, uint8_t* buf, uint16_t buf_len, ui
+             settings_manager.SetDeviceIdentity(buf, buf_len, offset);
+             break;
+         }
++        case kAddrQMADSBNode: {
++            if (offset != 0 || buf_len != sizeof(QMADSBNodeControl)) return false;
++            QMADSBNodeControl control;
++            memcpy(&control, buf, sizeof(control));
++            if (control.version != 1 || control.action > 2) return false;
++            if (control.action == 2) return QuartermasterADSB::RequestUnpair();
++            return QuartermasterADSB::SetEnabled(control.action != 0);
++        }
+ #elif defined(ON_TI)
+         case kAddrSyncPulse: {
+             SyncPulse pulse;
+@@ -294,6 +310,9 @@ bool ObjectDictionary::GetBytes(Address addr, uint8_t* buf, uint16_t buf_len, ui
+                                    sizeof(SettingsManager::Settings))) {
+                 return false;
+             }
++#ifdef ON_ESP32
++            if (QuartermasterADSB::ReadSettingsBytes(buf, buf_len, offset)) break;
++#endif
+             memcpy(buf, (uint8_t*)&(settings_manager.settings) + offset, buf_len);
+             break;
+         case kAddrDeviceStatus: {
+@@ -334,6 +353,12 @@ bool ObjectDictionary::GetBytes(Address addr, uint8_t* buf, uint16_t buf_len, ui
+             break;
+         }
+ #ifdef ON_ESP32
++        case kAddrQMADSBNode: {
++            if (offset != 0 || buf_len != sizeof(QMADSBNodeStatus)) return false;
++            const QMADSBNodeStatus status = QuartermasterADSB::Status();
++            memcpy(buf, &status, sizeof(status));
++            break;
++        }
+         case kAddrESP32DeviceInfo: {
+             // NOTE: offset is a byte offset, so it must be applied to a byte pointer (not to the struct pointer, which
+             // would step by whole structs and read off the end of the stack).
+diff --git a/firmware/common/coprocessor/object_dictionary.hh b/firmware/common/coprocessor/object_dictionary.hh
+index b003258..e4164b7 100644
+--- a/firmware/common/coprocessor/object_dictionary.hh
++++ b/firmware/common/coprocessor/object_dictionary.hh
+@@ -79,9 +79,30 @@ class ObjectDictionary {
+         kAddrDeviceIdentity = 0x14,  // SettingsManager::DeviceIdentity, RP2040 to ESP32 on request.
+         kAddrESP32FirmwareHash = 0x15,  // SHA-256 of the running ESP32 application (see ESP32FirmwareCheck).
+         kAddrSyncPulse = 0x16,          // SyncPulse, RP2040 to CC1312 after each sync pulse.
++        kAddrQMADSBNode = 0x17,         // Volatile experimental ADS-B relay control/status, RP2040 <-> ESP32 only.
+         kNumAddrs
+     };
+ 
++    // Separate, versioned endpoint. Never part of Settings, DeviceIdentity or an OTA-key-bearing object.
++    enum QMADSBNodeState : uint8_t {
++        kQMADSBUnsupported = 0, kQMADSBDisabled = 1, kQMADSBBlocked = 2,
++        kQMADSBWaiting = 3, kQMADSBRunning = 4, kQMADSBFault = 5
++    };
++    struct __attribute__((packed)) QMADSBNodeControl {
++        uint8_t version = 1;
++        uint8_t action = 0;  // 0 OFF, 1 ON, 2 UNPAIR. Not saved in receiver settings.
++    };
++    struct __attribute__((packed)) QMADSBNodeStatus {
++        uint8_t version = 1;
++        uint8_t requested = 0;
++        uint8_t state = kQMADSBUnsupported;
++        uint8_t reserved = 0;
++        uint32_t queued = 0;
++        uint32_t dropped = 0;
++    };
++    static_assert(sizeof(QMADSBNodeControl) == 2);
++    static_assert(sizeof(QMADSBNodeStatus) == 12);
++
+     // Maximum duration for a forced LED blink via kAddrLEDBlink (shared with the AT+LED_BLINK master-side check).
+     static constexpr uint32_t kLEDBlinkMaxDurationMs = 60'000;
+ 

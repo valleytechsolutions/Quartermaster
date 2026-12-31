@@ -23,25 +23,40 @@ class Updates(Screen):
     COLORS = {updates_check.LATEST: GREEN, updates_check.STORE: GOLD, updates_check.GITHUB: GOLD}
 
     def hints(self, app):
-        return [("OK", "Check again"), ("Esc", ui_message("Back"))]
+        return ([("OK", "Install"), ("R", "Check again"), ("Esc", ui_message("Back"))]
+                if app.update_offer else [("OK", "Check again"), ("Esc", ui_message("Back"))])
+
+    def words(self, app):
+        if app._update_notice is not None:
+            return app._update_notice['reason']
+        if app.update_offer:
+            return '%s is verified and ready to install.' % app.update_offer['version']
+        return app.update_problem or app.update_state()[1]
 
     def render(self, c, app):
-        state, text = app.update_state()
+        state, text = app.update_state()[0], self.words(app)
         c.text((10, TOP + 2), "Quartermaster %s" % __version__, font("bold", 12), GOLD)
-        if state in ("busy", ""):
+        if state in ("busy", "") and app._update_notice is None:
             text, color = "Checking…", MUTED
         else:
             color = self.COLORS.get(state, AMBER)
         for i, line in enumerate(c.wrap(text, W - 20, font("ui", 10))[:3]):
             c.text((10, TOP + 24 + i * 14), line, font("ui", 10), color)
-        install = "Use the DIY package to update your Pi." if app.square else "Use the AppStore on the Cardputer."
-        note = c.wrap("Apps never update by themselves. %s Quartermaster only asks, and never downloads anything."
-                      % install, W - 20, font("ui", 8))[:3]
+        note = c.wrap('Install asks first, then closes and reopens the app. Settings and logs stay.' if app.update_offer
+                      else 'Updates install only after confirmation.', W - 20, font("ui", 8))[:3]
         for i, line in enumerate(note):
             c.text((10, CONTENT_BOTTOM - 2 - (len(note) - i) * 11), line, font("ui", 8), FAINT)
 
     def handle(self, key, app):
         if key == "ENTER":
+            if app.update_offer:
+                app.confirm_update()
+            else:
+                app._update_notice = None
+                app.check_updates()
+            return True
+        if key == 'R':
+            app._update_notice = None
             app.check_updates()
             return True
         return super().handle(key, app)

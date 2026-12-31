@@ -7,6 +7,7 @@ import re
 
 from quartermaster.system.language import message as ui_message
 from quartermaster.system.language import choices as language_choices
+from quartermaster.system.scan_policy import visit_mode
 
 PATH = Path(os.environ.get("QUARTERMASTER_CONFIG", str(Path.home() / ".config" / "quartermaster" / "config.json")))
 ON_OFF = [(True, ui_message("On")), (False, ui_message("Off"))]
@@ -31,6 +32,10 @@ SECTIONS = [
                                             ("5+6", "5 + 6 GHz")], ui_message("Networks on other bands are left out.")),
         ("wifi_pause", ui_message("Pause between sweeps"), [(0.0, ui_message("None")), (1.0, "1 s"), (3.0, "3 s"), (10.0, "10 s")],
          ui_message("None is fastest. A pause saves battery.")),
+        ("wifi_channel_priority", ui_message("Channel priority"), [("auto", ui_message("Auto")),
+         ("popular", ui_message("Popular + full sweeps")),
+         ("coordinated", ui_message("Full + popular (2 USB)"))],
+         ui_message("Split enabled channels between eligible radios. Each radio scans its full assigned share.")),
         ("power_guard", ui_message("Power guard"), ON_OFF,
          ui_message("Starts USB radios one by one and eases extra adapters when USB power runs short, so the GPS keeps going.")),
         ("hub_power", ui_message("USB hub power"), [(False, ui_message("Auto")), (True, ui_message("Hub has power"))],
@@ -51,10 +56,13 @@ SECTIONS = [
         ("adsb", ui_message("Aircraft (ADS-B)"), [("auto", ui_message("Auto")), (True, ui_message("On")), (False, ui_message("Off"))],
          ui_message("Logs aircraft with the selected receiver. Auto listens when it is plugged in. Sent to WDGWars and Wardrift "
          "only.")),
-        ("adsb_source", ui_message("Aircraft source"), [("auto", ui_message("Default (RTL / system)")), ("hackrf", ui_message("HackRF (experimental)"))],
-         ui_message("Default keeps RTL-SDR and existing system feeds. HackRF uses USB HRF mode at 2.4 MS/s; extra CPU and USB load.")),
+        ("adsb_source", ui_message("Aircraft source"), [("auto", ui_message("Default (RTL / system)")), ("hackrf", ui_message("HackRF")),
+                                                     ("adsbee", ui_message("ADSBee USB"))],
+         ui_message("Default keeps RTL-SDR and system feeds. HackRF uses HRF mode. ADSBee reads decoded aircraft over USB.")),
         ("adsb_hackrf_serial", ui_message("HackRF receiver"), [("", ui_message("Only connected HackRF"))],
          ui_message("Choose the receiver for aircraft. With more than one HackRF, select its serial. No RF amplifier or antenna power.")),
+        ("adsb_adsbee_serial", ui_message("ADSBee receiver"), [("", ui_message("Only connected ADSBee"))],
+         ui_message("Choose a connected ADSBee by its USB serial. GPS stays separate. No firmware changes are made.")),
         ("lora", ui_message("LoRa mesh"), [("auto", ui_message("Auto")), (True, ui_message("On")), (False, ui_message("Off"))],
          ui_message("Logs Meshtastic and MeshCore nodes with a LoRa cap or USB stick, for WDGWars and Wardrift. Auto listens "
          "when one is plugged in.")),
@@ -63,7 +71,7 @@ SECTIONS = [
         ("usb_warn_ma", ui_message("USB load warning"), [(1000, "1,000 mA"), (1500, "1,500 mA")],
          ui_message("Warn above this estimated USB load. Port capacity and Power guard protections stay the same.")),
         ("radio_assignments", ui_message("Radio assignments"), None,
-         ui_message("Enable Wi-Fi radios or choose a Bluetooth controller. Wi-Fi scans supported bands automatically.")),
+         ui_message("Choose Wi-Fi scan bands per adapter or a Bluetooth controller. Auto keeps automatic allocation.")),
     ]),
     (ui_message("DEEP SCAN"), [
         ("deep_scan", ui_message("USB monitor mode"), [(False, ui_message("Off")), (True, ui_message("On")), ("debug", ui_message("Debug all USB"))],
@@ -81,6 +89,9 @@ SECTIONS = [
          "changed.")),
     ]),
     (ui_message("LOGGING"), [
+        ("log_without_fix", ui_message("Record without GPS"), [("off", ui_message("Off")),
+         ("summary", ui_message("Summary only")), ("rows", ui_message("Summary + local rows"))],
+         ui_message("Optional local records before or between GPS fixes. Unlocated data is never uploaded.")),
         ("log_rows", ui_message("Rows per device"), [("extremes", ui_message("Closest + furthest")), ("track", ui_message("Full track"))],
          ui_message("Closest + furthest keeps two rows per device in a log. Full track adds rows as you move.")),
         ("rssi_step", ui_message("Log when signal changes"), [(2, "2 dB"), (4, "4 dB"), (6, "6 dB"), (10, "10 dB")],
@@ -205,7 +216,7 @@ DEFAULTS.update(min_rssi=-100, rssi_step=4, relog_meters=25, relog_seconds=30, b
 # What Listen may be set to. The same lists as in quartermaster.sdr.listen, which is a layer above this one.
 LISTEN_HZ = (24_000_000, 1_766_000_000)
 LISTEN_MODES = ("am", "nfm", "wfm")
-LISTEN_STEPS = (0, 5000, 8333, 12500, 25000, 100000, 200000, 1000000)
+LISTEN_STEPS = (0, 5000, 8333, 9000, 10000, 12500, 25000, 100000, 200000, 1000000)
 LISTEN_GAINS = (-1, 0, 77, 144, 197, 254, 297, 338, 372, 402, 445, 496)
 LISTEN_VOLUMES = ("low", "medium", "high")
 LISTS = ("ignore", "recon_categories", "nodes", "drive_alert_types", "drive_alert_mute", "drive_watch",
@@ -336,7 +347,10 @@ def _backup(path):
 
 def load(path=PATH):
     """The settings. For a damaged file, those of the backup or the defaults, and "config_restored" says which."""
-    cfg = dict(DEFAULTS, country_set=False, adsb_set=False, drive_alert_sounds=default_sounds(), jcmk_core="",
+    cfg = dict(DEFAULTS, country_set=False, adsb_set=False, scout_companion_enabled=False,
+               top_connector_mode="auto", top_connector_previous="auto", top_connector_after_boot="",
+               top_connector_uart_previous="gps", top_connector_uart_after_boot="",
+               drive_alert_sounds=default_sounds(), jcmk_core="",
                radio_assignments={})
     cfg.update(default_lists())
     path = Path(path)
@@ -348,6 +362,7 @@ def load(path=PATH):
         return cfg
     from quartermaster.system.radio_choices import entries
     cfg["radio_assignments"] = entries(data.get("radio_assignments"))
+    data = dict(data, wifi_channel_priority=visit_mode(data.get("wifi_channel_priority")))
     for key, _, choices, _ in SETTINGS:
         if choices and key in data and any(data[key] == v and type(data[key]) is type(v) for v, _ in choices):
             cfg[key] = data[key]
@@ -358,6 +373,9 @@ def load(path=PATH):
     serial = data.get("adsb_hackrf_serial")
     if isinstance(serial, str) and re.fullmatch(r"[0-9a-fA-F]{32}", serial):
         cfg["adsb_hackrf_serial"] = serial.lower()
+    serial = data.get("adsb_adsbee_serial")
+    if isinstance(serial, str) and re.fullmatch(r"[!-~]{1,128}", serial):
+        cfg["adsb_adsbee_serial"] = serial
     # Sending on LoRa is off unless the file says a plain true, and the power is one of the three offered.
     cfg["lora_tx"] = data.get("lora_tx") is True
     if data.get("lora_tx_dbm") in (10, 17, 22) and type(data["lora_tx_dbm"]) is int:
@@ -366,8 +384,19 @@ def load(path=PATH):
     if type(data.get("sdr_ppm")) is int and -200 <= data["sdr_ppm"] <= 200:
         cfg["sdr_ppm"] = data["sdr_ppm"]
     # Where Listen was left: a frequency a stick can tune, and settings from the lists Listen offers.
+    receiver = data.get("listen_receiver")
+    if isinstance(receiver, str) and (receiver == "" or re.fullmatch(r"(?:rtl|hackrf):[A-Za-z0-9_.:@-]{1,128}", receiver)):
+        cfg["listen_receiver"] = receiver
+    if data.get("listen_hf") in ("auto", "direct"):
+        cfg["listen_hf"] = data["listen_hf"]
+    if type(data.get("listen_hackrf_gain")) is int and data["listen_hackrf_gain"] in (0, 16, 32, 48, 64, 80):
+        cfg["listen_hackrf_gain"] = data["listen_hackrf_gain"]
     hz = data.get("listen_hz")
-    if type(hz) is int and (hz == 0 or LISTEN_HZ[0] <= hz <= LISTEN_HZ[1]):
+    # "Only connected receiver" has no saved identity, but can still select an
+    # HF-capable RTL-SDR or HackRF. Retain the supported range here; Listen
+    # validates the actual attached receiver before starting or retuning it.
+    bounds = (100_000, 6_000_000_000)
+    if type(hz) is int and (hz == 0 or bounds[0] <= hz <= bounds[1]):
         cfg["listen_hz"] = hz
     for key, allowed in (("listen_mode", LISTEN_MODES), ("listen_step", LISTEN_STEPS), ("listen_gain", LISTEN_GAINS),
                          ("listen_volume", LISTEN_VOLUMES), ("listen_squelch", tuple(range(10)))):
@@ -429,6 +458,21 @@ def load(path=PATH):
             cfg["drive_alert_sounds"]["adult"] = default_sounds()["adult"]
     cfg["country_set"] = data.get("country_set") is True and "country" in data
     cfg["adsb_set"] = data.get("adsb_set") is True
+    cfg["scout_companion_enabled"] = data.get("scout_companion_enabled") is True
+    for key in ("top_connector_mode", "top_connector_previous"):
+        value = data.get(key)
+        if type(value) is str and value in ("auto", "usb", "gpio", "scout"):
+            cfg[key] = value
+    value = data.get("top_connector_after_boot")
+    if type(value) is str and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value):
+        cfg["top_connector_after_boot"] = value
+    value = data.get("top_connector_uart_after_boot")
+    if type(value) is str and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value):
+        cfg["top_connector_uart_after_boot"] = value
+    elif value:
+        cfg["top_connector_uart_after_boot"] = "invalid"
+    if data.get("top_connector_uart_previous") in ("gps", "node"):
+        cfg["top_connector_uart_previous"] = data["top_connector_uart_previous"]
     if cfg["adsb"] is False and not cfg["adsb_set"]:
         cfg["adsb"] = "auto"
     cfg["nodes"] = node_entries(data.get("nodes"))
@@ -460,7 +504,11 @@ def save(cfg, path=PATH):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     keys = list(DEFAULTS) + list(LISTS) + ["drive_alert_sounds", "cluster_key", "country_set", "adsb_set",
-                                           "wardrift_reporter", "wardrift_sequence", "jcmk_core", "radio_assignments"]
+                                           "scout_companion_enabled", "top_connector_mode", "top_connector_previous",
+                                           "top_connector_after_boot", "top_connector_uart_previous",
+                                           "top_connector_uart_after_boot", "wardrift_reporter", "wardrift_sequence",
+                                           "jcmk_core", "radio_assignments", "listen_receiver",
+                                           "listen_hf", "listen_hackrf_gain"]
     old = _read(path)
     if old:
         _write(_backup(path), json.dumps(old, indent=1) + "\n")

@@ -26,10 +26,14 @@ _LISTED = re.compile(r"^\s*(\d+):\s+(.*), SN: (.*)$", re.MULTILINE)
 _LOST = re.compile(r"lost at least (\d{1,20}) bytes")
 _PPM = re.compile(r"real sample rate:\s*(\d{1,12})\s+current PPM:\s*(-?\d{1,9})\s+cumulative PPM:\s*(-?\d{1,9})")
 V4_SEEN = "RTL-SDR Blog V4 Detected"
+V4L_SEEN = "RTL-SDR Blog V4 Lite Detected"
+V4_DRIVER = "Blog V4 driver not confirmed. Update the system's rtl-sdr tools."
+V4L_DRIVER = "Blog V4L driver not confirmed. Update the system's rtl-sdr tools."
 NO_TUNER = "no supported tuner found"
 NOT_OPENED = ("failed to open", "no matching devices")
 
-Result = namedtuple("Result", "tuner gains serial v4 losses lost late sampling ppm readings state broke track")
+Result = namedtuple("Result", "tuner gains serial v4 losses lost late sampling ppm readings state broke track v4l",
+                    defaults=(False,))
 # The clock reading has settled when it moved no more than this over the second half of the measurement.
 STEADY_PPM = 10
 FIRST = "Measuring. The first reading takes 15 seconds."
@@ -87,7 +91,7 @@ def parse(out, said, plugged=True):
         state = NO_TUNER
     return Result(one_line(tuner.group(1)).strip() if tuner else "", _gains(text), serial, V4_SEEN in text,
                   len(lost), sum(lost), late, sampling, ppm, len(readings), state,
-                  any(word in text.lower() for word in BROKE), track)
+                  any(word in text.lower() for word in BROKE), track, V4L_SEEN in text)
 
 
 def unsaid(result):
@@ -109,10 +113,10 @@ def tuner_words(result):
     return "%s, %d gains to %g dB" % (result.tuner, len(result.gains), result.gains[-1])
 
 
-def verdict(result, seconds, v4=False, serial=None, words=None):
+def verdict(result, seconds, v4=False, serial=None, words=None, v4l=False):
     """(level, words) for a check that ran `seconds`. v4: USB says the stick is a Blog V4. serial: the serial number
-    USB gives for the stick that was meant, or None when it is not known. words: how the aircraft receiver words
-    its states on this device."""
+    USB gives for the stick that was meant, or None when it is not known. v4l: USB identifies a V4 Lite, which
+    requires its own driver announcement. words: how the aircraft receiver words its states on this device."""
     words = words or adsb.WORDS
     if result.state == NO_TUNER:
         return BAD, "The stick has no tuner this system knows. It may be damaged."
@@ -126,8 +130,10 @@ def verdict(result, seconds, v4=False, serial=None, words=None):
         return BAD, "The stick stopped answering while it was read. Unplug it, plug it in again and check once more."
     if serial is not None and result.serial and result.serial != serial:
         return WARN, "The check ran on another stick, the one with serial %s. Unplug that one first." % result.serial
+    if v4l and not result.v4l:
+        return BAD, V4L_DRIVER
     if v4 and not result.v4:
-        return BAD, "The rtl-sdr on this system is too old for a Blog V4. It tunes this stick wrong."
+        return BAD, V4_DRIVER
     if result.losses > 1 or result.late:
         return WARN, ("Samples were lost %d times in %s. Use another USB port or a shorter cable, without a hub."
                       % (result.losses, _seconds(seconds)))

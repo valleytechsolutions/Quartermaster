@@ -44,6 +44,19 @@ The `.performance.json` file beside each finished Wi-Fi log describes the **whol
 parts. Do not add the reports of those parts together. The normal CSV and aircraft/mesh files remain unchanged.
 Older drives and a drive interrupted before a clean stop may have no performance report.
 
+On Linux, the JSON also includes a small `process` section for long-drive diagnosis. It records resident memory,
+the process-lifetime resident-memory high-water mark, latest and highest sampled swap use, and CPU seconds and
+major page faults since the first successful sample. A major page fault means the process needed a page
+that was not resident; it is not by itself proof of swap trouble. These measurements cover the application
+process, not separate radio helpers or the whole system.
+
+Measurements are sampled at most once every five seconds when observations or status requests arrive, plus a
+final sample at stop. They retain one bounded snapshot and add no periodic disk writes. The swap peak is a
+sampled peak, not continuous monitoring. A failed read retains the latest successful sample; if no sample is
+available, the measurements are omitted. Older reports remain
+readable. These counters help distinguish memory pressure from radio wait and storage latency; they do not
+establish the cause of a freeze or guarantee long-drive stability.
+
 | Measurement | Meaning |
 | --- | --- |
 | Heard | Wi-Fi observations delivered by this source, including repeats and observations awaiting a fix. |
@@ -51,17 +64,47 @@ Older drives and a drive interrupted before a clean stop may have no performance
 | With fix / No fix | Observations passing user filters, with or without a usable observation-time GPS fix. With fix is not a saved-row count: repeats may add no row, and write failures are reported separately. |
 | Waiting / Before fix | Observations received before the first usable fix, or delayed reports originating before it. |
 | Filtered | Observations excluded by the configured signal, band, hidden-network or ignore rules. |
-| Sweeps / Sweep mean | Completed managed scans and mean elapsed time, before handing the results to the logger. These include driver wait time. |
+| Scan returns / Mean scan wait | Calls that returned scan results, including empty results, and their mean elapsed time before handing results to the logger. These include driver wait time. A return does not prove that the radio finished scanning. The JSON retains the existing `sweeps` and `sweep_seconds` keys for compatibility. |
+| Confirmed finishes | Returned calls with a matching interface's kernel finish notification, or a successful owned-helper scan completion. This is completion evidence, not proof that every permitted channel was visited or every network was heard. |
+| Scan aborts / Wait limits | Returned calls that observed an abort, or reached the existing wait deadline without confirmation. Fresh observations are still passed to alerts and recording. These outcomes do not introduce retries or change scan timing. |
+| Cache settled / Unverified returns | Returns based on stable polled results, or calls without matching completion evidence. Neither is counted as a confirmed finish. |
+| Stopped waits | Calls that returned after scanning was cancelled for stop or adapter removal. Existing stop and save rules remain unchanged. |
 | Scan errors / Read errors | Failed scan attempts, or observations that could not be processed. |
 | Processing | Wall time spent processing delivered batches, including lock waits and logging. It is not CPU utilization. |
 | GPS gaps | Sampled time without a usable fix, including the initial fix wait. Fix-loss count starts after the first usable fix. |
 | Stop + save | Time from stopping until the existing logs, summaries and aircraft/mesh files have finished. The small performance file itself is written afterward. |
 | Sync max | Slowest periodic sync operation, including the wait for the writer lock. |
 
+[Channel priority](channel-priority.md) reports the final assignment state in Auto and both popular modes.
+Current reports retain the visit mode and bounded shared/independent participant counts. The shared node
+count can include qualified native `coord1` wireless leaves; a hub itself is not a scanner. Older or
+unqualified wireless nodes remain independent. Counts do not export request tokens or board identities,
+and do not prove reception on every channel. USB revisit and
+full-share role counts describe active nonempty assignments, not RF reception. Full means the radio's
+assigned share. Historical reports retain their original sweep counters and partner-age interpretation;
+they are not rewritten as new shared plans. Exported metadata excludes identities and frequency lists.
+
 Radio numbers follow first use in this drive. Drivers and USB model IDs help identify adapters. Network interface
 names are not exported because some contain a MAC address. Identical USB radios are not distinguished by serial
 number. The current frame protocol combines monitor listeners before delivering networks, so their network
 contribution is honestly labeled **Monitor pool**, not attributed to the first adapter.
+
+Reports produced before scan-outcome measurements were added display **Not measured** for those counters. Their
+old sweep count cannot be reconstructed into confirmed finishes. Node and Scout firmware sweep counts remain
+separate from these host-radio scan outcomes. Hardware shows the latest returned host scan outcome, including
+an abort or expired wait, while the next request is in progress. A valid empty scan is still valid; zero scan
+errors alone does not establish that an adapter received any networks or completed a radio scan.
+
+Hardware and Performance show the bounded failure phase and category when available.
+**Independent scans restored** appears only after ownership cleanup confirms that fallback can resume. The
+report does not retain raw driver errors or private radio identifiers. These indicators describe the known
+failure stage; they do not establish the underlying driver or hardware cause.
+
+The common coordinator also retains a controlled failure reason, automatic recovery state, attempt count and
+remaining retry delay. These fields distinguish a confirmed plan, a temporary fallback awaiting another
+attempt, and a failure that needs attention. They exclude raw error text and hardware identities. The
+saved report is collected after Stop, so its final stopped state must not be read as proof that sharing
+was never active; check live Hardware or Diagnostics for the current plan while recording.
 
 Monitor measurements come from a read-only helper query, at most once every ten seconds. They count successful
 driver tuning operations even on quiet channels, with frequencies visited per band, time since the oldest visit,
@@ -95,14 +138,19 @@ configuration, traceback text or network captures. It is never automatically upl
 
 ## ADS-B recording and upload receipts
 
-An HTTP 200 response alone no longer marks a Wardrift upload as delivered. Each CSV upload and each aircraft batch
-must return a positive integer `item_count` or an explicit `duplicate: true`. An empty/malformed receipt stays
-unconfirmed and retries. A reported error or zero accepted records is displayed as refused, with the file retained
-for inspection and manual retry. If a later aircraft batch fails, the message explains that earlier batches may
+An HTTP 200 response alone does not mark a Wardrift upload as delivered. Each upload needs a recognized receipt
+with valid counts or an explicit `duplicate: true`. Aircraft receipts can report `accepted: true` together with
+`capture.aircraft_count` and `adsb_count`. The parsed aircraft count must match the submitted batch, and reward
+credit is tracked separately, including zero. A generic `item_count` of zero does not override this confirmed
+aircraft receipt. Legacy count receipts remain supported. An empty, malformed or incomplete receipt stays
+unconfirmed. A reported error is displayed as refused, with the file retained for inspection and manual retry.
+If a later aircraft batch fails, the message explains that earlier batches may
 already be accepted. Confirmed batches are saved to the local upload list before another batch is sent; a later
 retry resumes after them. Duplicate receipts also allow a subsequent attempt to finish safely.
 
-WDGWars aircraft uploads require an explicit `ok: true` receipt. WiGLE uploads require `success: true`. An empty
+WDGWars aircraft uploads include the `networks`, `aircraft` and `meshcore_nodes` arrays in the signed request,
+with empty lists for the other record types. Imported and already-seen aircraft counts must account for the
+submitted records before the file is confirmed. WiGLE uploads require `success: true`. An empty
 response, HTML page or malformed JSON is not proof of delivery. If the local upload list cannot be saved, further
 requests pause until storage recovers, preserving the original files and any confirmed progress still in memory.
 Loss of power before a failed local save recovers can require a duplicate retry; service deduplication still matters.
@@ -122,7 +170,114 @@ finds the corresponding saved recordings; the aircraft and LoRa screens also lin
 
 ## Reproduce the CPU measurement
 
+Recent-network display queries keep a bounded candidate list for each of Wi-Fi, BLE and classic Bluetooth,
+with at most 64 entries per kind. A Bluetooth-only view therefore does not repeatedly walk every Wi-Fi
+record as new observations arrive. Timestamp ties retain discovery order; a backwards timestamp or
+removal refills an affected list when needed. Repeated queries also reuse at most eight cached results
+of 64 entries each. Larger requests remain complete and uncached. These are display indexes: they do
+not cap recording counts, discard observations or change which sightings earn saved rows.
+
+The same-name open/protected network check skips peer searches when every retained access point for
+that name has the same security class. Mixed open/protected groups retain their existing evidence,
+timing and vendor checks. This avoids unnecessary quadratic work on large ordinary network groups
+without changing the detection rules.
+
+After an initial complete upload-status read, periodic screen refreshes retain the last complete counts
+while a background receipt save holds the upload-list lock. They retry on the existing refresh cadence.
+Sending still waits for durable receipts; a deferred display refresh cannot mark an upload complete or
+trigger another submission. This protects periodic display updates from that specific storage wait,
+not from every possible storage or operating-system stall.
+
+Saving also shares common metadata within each journal part, with a
+128-string pool and a 256-character admission limit. Longer values remain complete in the output.
+The compactor still retains the metadata and extrema needed for each device; it is not constant-memory.
+After each part is accounted for, its background worker releases the temporary address-count map
+before waiting or processing the next part. Recording retention and revisit rules are unchanged.
+
+Alert file writes run on a separate worker, so a slow write or sync does not stop the detector from
+grading a newly arrived alert. Its serialized backlog is limited to 1,024 records and 1 MiB, including
+the record being written. If storage stays unavailable long enough to fill that backlog, notifications
+continue and the screen reports an incomplete alert log; Diagnostics records the refused and failed
+writes. The primary wardrive recording has its own storage and error reporting.
+
+If a full, read-only or failing card prevents old recording summaries from being stored, the app
+pauses admission of new Wi-Fi and Bluetooth observations once the rich-record limit is reached.
+Radio scanning, GPS and alert detection continue. The screen says why recording is paused, and
+Diagnostics and the saved summary retain counts of observations that were not recorded, even after
+recovery. These are observation counts, not unique-network counts. Previously accepted records stay
+available for saving; no later GPS position is assigned to skipped observations.
+
+Transient storage failures are retried at a bounded interval. Recording resumes after successful
+persistence and memory retirement. A summary ownership or rollback failure instead requires Stop + save
+and a new recording; the app does not silently declare that recording complete. These safeguards bound
+recording growth during an error, but cannot guarantee progress if the operating system blocks an I/O
+call indefinitely. Leave enough free storage for the drive and its final save.
+
+Stop drains accepted alert records and synchronizes the log before its storage worker finishes. If
+that takes longer than the normal stop wait, the summary reports that the alert log is still saving.
+An explicit discard fences delayed writes and removes only that session's log contribution. These
+changes preserve alert rules and radio dwell; they do not establish faster over-the-air scanning or
+on-device audio timing. See [alert storage](../design/alert-storage.md) for the bounds and lifecycle.
+
+Development reports identify ordinary internal scanners with `internal_scan_independent_count` and
+include them in the independent-radio total. `internal_background_uncontrolled` remains true when
+NetworkManager owns an internal radio. Internal application scans continue alongside controlled shares;
+these policy counters do not measure RF silence or successful reception.
+
+Run `python3 tools/bench_long_drive.py` for deterministic offline tracker-retention and summary-tail repair
+workloads at 30,000 and 100,000 synthetic networks. It verifies retained journal counts and records memory
+and processing measurements. It does not reproduce a physical device freeze or prove multi-hour radio
+reliability. Completed recordings, GPS and hardware settings are not opened by this benchmark.
+
 Run `python3 tools/bench_positions.py` in a Linux source checkout. It compares the old linear nearest-fix lookup with
 the new batch index on deterministic synthetic data, includes index construction, and verifies identical selected
 fixes. It measures one processing step, not over-the-air scan speed or additional unique networks. Route comparisons
 still need the same hardware, settings, route and similar conditions.
+
+The [wardrive reference comparison](../design/wardrive-reference-models.md) describes relevant
+channel-planning, cluster and dwell mechanisms in other projects and the limits of applying them here.
+
+## Remembered names and USB recovery
+
+The private remembered-name cache keeps up to 20,000 names across drives. Its background save
+uses a stable snapshot so new observations cannot change a partially written file. Once that save
+finishes or fails, the worker releases the snapshot before waiting again; JSON is encoded in small
+chunks to avoid a second cache-sized row list. The cache format, name retention and atomic replacement
+are unchanged. These hints never replace observed names in uploads or alert matching.
+
+USB recovery also checks ownership after a helper returns. If that adapter disappeared, was replaced,
+or the drive stopped during the request, the old reply cannot mark a newer session as recovered or
+failed. The existing cooldown, attempt budget and cleanup remain in force. This protects recovery
+state; it does not reset a USB bus, change radio settings or prove the cause of a physical disconnect.
+
+These changes reduce specific allocation and recovery-state problems. Linux page faults can still
+come from program files, compressed swap and other processes. A short successful recording or a
+synthetic high-count run does not establish hours of smooth operation on every hardware setup.
+Keep a long-drive diagnostic capture when investigating intermittent paging or USB loss.
+
+The 1.5.17 candidate also packs retired journal-count metadata and shares repeated short
+capability strings within a fixed-size cache. Coordinates remain in the recorded observations;
+this changes only redundant in-memory bookkeeping. The live-record caps and journal rotation
+policy do not change.
+
+Bluetooth freshness now follows complete snapshots with compact fingerprints. Previously,
+a BlueZ cache larger than the 20,000-entry FIFO could make unchanged advertisements look new
+on every poll. The replacement preserves changed advertising data even at unchanged signal
+strength and keeps accepted state across failed or cancelled polls. BlueZ still creates its
+full snapshot, so this fix does not eliminate all Bluetooth allocation or polling cost.
+
+## Grouped alert backlog
+
+Grouped Wi-Fi checks compare several observations from one sweep. Their memory budget includes
+snapshots being prepared, waiting for analysis and currently being analyzed. The app accepts whole
+sweeps while that budget permits, without delaying network recording to wait for detector capacity.
+Individual recognized alerts use their separate priority queue before grouped admission.
+
+If the grouped queue is overloaded, the live and saved views report **Some grouped Wi-Fi alert checks
+skipped**. Diagnostics and the performance report retain the number of skipped checks and observations.
+This warning describes missed grouped analysis, not discarded network recordings. Under sustained
+overload some grouped incidents can be missed; a detector that stops returning can still delay alerts.
+The budget limits one source of memory growth, not all application or operating-system memory.
+
+Existing channel assignments, scan timing, saved settings and GPS behavior are unchanged. Review a
+long-drive diagnostic capture when evaluating performance on physical hardware.

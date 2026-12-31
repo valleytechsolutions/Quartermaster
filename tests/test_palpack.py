@@ -130,7 +130,7 @@ def test_power_off_cannot_open_uart_even_from_explicit_candidate():
 def test_palpack_startup_uses_manual_power_and_gated_gpio_candidates(tmp_path, monkeypatch):
     from quartermaster import __main__
     from quartermaster.modes import engine
-    from quartermaster.system import topboard
+    from quartermaster.system import topboard, update_client
     from quartermaster.ui import app as app_module, display, keys
 
     board, port = gps_board(tmp_path, monkeypatch)
@@ -157,9 +157,11 @@ def test_palpack_startup_uses_manual_power_and_gated_gpio_candidates(tmp_path, m
         assert board.set_power(True)
         assert {entry["path"] for entry in gps._ports()} == {usb["path"], port}
         assert options["hw"]._gps_ports == gps.candidates
-        return Mock(logs_dir=tmp_path)
+        return Mock(logs_dir=tmp_path, _update_target=None)
 
     monkeypatch.setattr(app_module, "App", create)
+    monkeypatch.setattr(update_client, "handoff", lambda *args, **kwargs:
+                        pytest.fail("Ordinary PALPack startup must not start an update"))
     assert __main__.main(["--no-splash"]) == 0
     assert board.status()["power"] == "Off"
 
