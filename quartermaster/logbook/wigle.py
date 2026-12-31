@@ -12,7 +12,10 @@ import io
 import os
 from pathlib import Path
 import re
+import struct
+import threading
 import time
+import zlib
 
 from quartermaster import APP_NAME, __version__
 from quartermaster.logbook.tracker import Ends
@@ -155,7 +158,8 @@ def _fields(line):
 
 
 def _named(line, ssid, auth):
-    row = _fields(line)
+    """A row compact() has already accepted, with its device's last name and capabilities."""
+    row = next(csv.reader((line,))) if '"' in line else line[:-1].split(",")
     if (row[1], row[2]) == (ssid, auth):
         return line
     row[1], row[2] = ssid, auth
@@ -171,10 +175,42 @@ def _shared_text(value, pool):
     return pool.setdefault(value, value) if len(pool) < 128 else pool.get(value, value)
 
 
-def compact(journal, path, names=None, *, selected=None):
+class Turns:
+    """Lets other threads run while a part is finished, or a summary is saved, behind a drive.
+
+    Python runs one thread at a time, and a thread that never waits keeps others waiting five milliseconds each time
+    they want to go on. A scan being logged wants to several times. A short pause after every few rows lets them in
+    at once. hurry() ends the pauses, for a stop that waits for the work.
+    """
+    ROWS, PAUSE = 96, 0.0005
+
+    def __init__(self, hurry):
+        self.hurry, self.left = hurry, self.ROWS
+
+    def __call__(self):
+        self.left -= 1
+        if not self.left:
+            self.left = self.ROWS
+            if not self.hurry():
+                time.sleep(self.PAUSE)
+
+
+# A full part names tens of thousands of devices. Choosing the rows of a share of them at a time
+# keeps finishing it from needing more memory than the rest of the drive.
+SHARE_BYTES = 2 * 1024 * 1024
+_PLACE = struct.Struct(">QQ")
+
+
+def _share(raw, shares):
+    """Which share of the devices a row belongs to: the same one for every row of an address."""
+    return zlib.crc32(raw.split(b",", 1)[0].strip(b'"')) % shares
+
+
+def compact(journal, path, names=None, *, selected=None, turns=None):
     """Write the strongest and the weakest row of each device in a journal to a log, in the order they were seen.
 
-    One pass over the journal keeps where each row that may still be chosen starts, and a second reads only those.
+    A pass over the journal keeps where each row that may still be chosen starts, and a last one reads only those.
+    A large journal is passed over once for each share of its devices, so that they are never all held at once.
     Both rows of a device carry the last name and capabilities known for it: names(type, mac, ssid, auth) gives the
     ones to write, or None to leave the device out. The log appears under its name only once it is whole and on
     disk. A valid header-only journal writes nothing. Invalid headers or observation content with no parseable
@@ -183,47 +219,62 @@ def compact(journal, path, names=None, *, selected=None):
     An optional selected callback receives each original byte offset written;
     its caller must roll back side effects if compaction subsequently fails.
     """
-    found, header, offset, same, text = {}, [], 0, {}, {}
-    unparsed = False
-    with open(journal, "rb") as source:
-        for seq, raw in enumerate(source):
-            at, offset = offset, offset + len(raw)
-            line = raw.decode("utf-8", "replace")
-            if seq < 2:
-                header.append(line)
-                continue
-            row = _fields(line)
-            if row is None:
-                unparsed = True
-                continue
-            key = (same.setdefault(row[13], row[13]), row[0])
-            entry = found.get(key)
-            if entry is None:
-                entry = found[key] = [Ends(), "", ""]
-            entry[0].add((int(row[6]), seq, at, same.setdefault(row[3], row[3]), None,
-                          same.setdefault(row[10], row[10])))
-            if row[1] and row[1] != entry[1]:
-                entry[1] = _shared_text(row[1], text)
-            if row[2] and row[2] != entry[2]:
-                entry[2] = _shared_text(row[2], text)
+    header, unparsed, parsed = [], False, False
+    # kept holds sortable places in the log: the time, then where the row is in the journal.
+    kept, counts, renamed = [], {}, {}
+    shares = max(1, -(-os.stat(journal).st_size // SHARE_BYTES))
+    for share in range(shares):
+        found, offset, same, text = {}, 0, {}, {}
+        with open(journal, "rb") as source:
+            for seq, raw in enumerate(source):
+                at, offset = offset, offset + len(raw)
+                if seq < 2:
+                    if not share:
+                        header.append(raw.decode("utf-8", "replace"))
+                    continue
+                if turns is not None:
+                    turns()
+                if shares > 1 and _share(raw, shares) != share:
+                    continue
+                row = _fields(raw.decode("utf-8", "replace"))
+                if row is None:
+                    unparsed = True
+                    continue
+                key = (same.setdefault(row[13], row[13]), row[0])
+                entry = found.get(key)
+                if entry is None:
+                    entry = found[key] = [Ends(), _shared_text(row[1], text), _shared_text(row[2], text), False]
+                elif row[1] != entry[1] or row[2] != entry[2]:
+                    entry[3] = True  # Its rows differ, so each one kept is written with the last name.
+                    if row[1]:
+                        entry[1] = _shared_text(row[1], text)
+                    if row[2]:
+                        entry[2] = _shared_text(row[2], text)
+                entry[0].add((int(row[6]), seq, at, same.setdefault(row[3], row[3]), None,
+                              same.setdefault(row[10], row[10])))
+        parsed = parsed or bool(found)
+        if len(header) < 2:
+            break
+        # Release each device as its rows are chosen, before the next share is read.
+        while found:
+            if turns is not None:
+                turns()
+            (kind, mac), (ends, ssid, auth, mixed) = found.popitem()
+            if names:
+                known = names(kind, mac, ssid, auth)
+                if known is None:
+                    continue
+                mixed = mixed or known != (ssid, auth)
+                ssid, auth = known
+            chosen = ends.chosen()
+            counts[(kind, mac)] = len(chosen)
+            for point in chosen:
+                kept.append(point[3].encode("utf-8", "replace") + b"\0" + _PLACE.pack(point[1], point[2]))
+                if mixed:
+                    renamed[point[2]] = ssid, auth
     if len(header) < 2 or not header[0].startswith("WigleWifi-1.6,") or \
-            header[1] != ",".join(COLUMNS) + "\n" or unparsed and not found:
+            header[1] != ",".join(COLUMNS) + "\n" or unparsed and not parsed:
         raise OSError(errno.EINVAL, "Recording journal is invalid; original kept")
-    kept, counts = [], {}
-    # Conversion must not retain every set of extrema alongside the completed
-    # row plan. Preserve callback order with a small key snapshot, then release
-    # each entry as its offsets are transferred. Long drives can compact a part
-    # while the next part is still collecting on the same low-memory host.
-    for kind, mac in list(found):
-        ends, ssid, auth = found.pop((kind, mac))
-        if names:
-            known = names(kind, mac, ssid, auth)
-            if known is None:
-                continue
-            ssid, auth = known
-        chosen = ends.chosen()
-        counts[(kind, mac)] = len(chosen)
-        kept.extend((point[3], point[1], point[2], ssid, auth) for point in chosen)
     if not kept:
         return {}
     kept.sort()
@@ -232,11 +283,17 @@ def compact(journal, path, names=None, *, selected=None):
         fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as out, open(journal, "rb") as source:
             out.write("".join(header).encode("utf-8"))
-            for _, _, at, ssid, auth in kept:
+            for place in kept:
+                at = _PLACE.unpack_from(place, len(place) - _PLACE.size)[1]
                 source.seek(at)
-                out.write(_named(source.readline().decode("utf-8", "replace"), ssid, auth).encode("utf-8"))
+                line = source.readline().decode("utf-8", "replace")
+                if at in renamed:
+                    line = _named(line, *renamed[at])
+                out.write(line.encode("utf-8"))
                 if selected is not None:
                     selected(at)
+                if turns is not None:
+                    turns()
             out.flush()
             fsync(out.fileno())
         os.replace(tmp, path)
@@ -378,7 +435,8 @@ class WigleWriter:
     def headers(os_version, display_profile):
         return [pre_header(os_version, display_profile=display_profile), COLUMNS]
 
-    def __init__(self, path, os_version="", sync_every=SYNC_SECONDS, *, display_profile="cardputer"):
+    def __init__(self, path, os_version="", sync_every=SYNC_SECONDS, *, display_profile="cardputer", settled=True):
+        """With settled off, the headers are only handed to the system: the next settle() puts them on disk."""
         self.path = Path(path)
         self.size = self.path.stat().st_size if self.path.exists() else 0
         headers = self.headers(os_version, display_profile) if not self.size else None
@@ -388,6 +446,11 @@ class WigleWriter:
         self.sync_every = sync_every
         self._synced, self._waiting = time.monotonic(), False
         self._emitted, self._safe, self._dropped = 0, (self.size, 0), False
+        # Whoever writes the rows holds the caller's lock, and only then may take _disk. A disk that is slow to
+        # confirm holds _disk alone, so that rows go on being taken meanwhile. An error it reports stays here
+        # until the file is given up: the system tells of it once, and later syncs would seem to succeed.
+        self._disk, self._fault = threading.Lock(), None
+        self.settler = False    # whether another thread calls settle() regularly
         # CSV allocates a sizeable record workspace. Reuse it for this journal
         # instead of allocating and freeing it while holding the recording lock
         # for every observation. The text buffer never retains the previous row.
@@ -397,7 +460,12 @@ class WigleWriter:
             try:
                 for header in headers:
                     self._emit(header)
-                self.sync(force=True)
+                if settled:
+                    self.sync(force=True)
+                else:
+                    self.file.flush()
+                    self._synced -= sync_every
+                    self._safe = self.size, 0   # given up before its first sync, it is still a log without rows
             except OSError:
                 self._let_go()
                 self.path.unlink()
@@ -456,14 +524,62 @@ class WigleWriter:
     def sync(self, force=False):
         """Put the rows that wait in memory on disk, every few seconds at most. An error means they are not there."""
         now = time.monotonic()
-        if self._waiting and (force or now - self._synced >= self.sync_every):
-            self.file.flush()
-            try:
-                fsync(self.file.fileno())
-            except OSError:
-                self._dropped = True
-                raise
-            self._synced, self._waiting, self._safe = now, False, (self.size, self._emitted)
+        # Rows are left to the other thread while it keeps up, and to a sync that is under way.
+        late = now - self._synced >= self.sync_every * (2 if self.settler else 1)
+        if self._fault is None and not force and (not self._waiting or not late or self._disk.locked()):
+            return
+        with self._disk:
+            if self._fault is not None:
+                raise self._fault
+            if self._waiting:
+                self._confirm(self._hand_over(now))
+
+    def settle(self, lock, force=False):
+        """sync() for another thread: the lock that the rows are written under is held only to hand the waiting rows
+        to the system, not while the disk confirms them. Returns whether anything was put on disk."""
+        while True:
+            with lock:
+                if self._fault is not None:
+                    raise self._fault
+                now = time.monotonic()
+                if self.file.closed or not (force or self._waiting and now - self._synced >= self.sync_every):
+                    return False
+                if self._disk.acquire(blocking=False):
+                    try:
+                        if not self._waiting:
+                            self._disk.release()
+                            return False
+                        mark = self._hand_over(now)
+                    except BaseException:
+                        self._disk.release()
+                        raise
+                    break
+                if not force:
+                    return False
+            with self._disk:    # a sync under way: wait for it without the lock, then see what is left
+                pass
+        try:
+            self._confirm(mark)
+        finally:
+            self._disk.release()
+        return True
+
+    def _hand_over(self, now):
+        """Give the waiting rows to the system. Returns how much of the file that is. No row may arrive meanwhile."""
+        self.file.flush()
+        self._synced, self._waiting = now, False
+        return self.size, self._emitted
+
+    def _confirm(self, mark):
+        """Wait until what was handed over is on disk. Call this with _disk held; rows may go on arriving."""
+        try:
+            fsync(self.file.fileno())
+        except BaseException as exc:
+            self._waiting = True
+            if isinstance(exc, OSError):
+                self._dropped, self._fault = True, exc
+            raise
+        self._safe = mark
 
     def close(self):
         """Close the file whatever happens. An error means that the last rows are not on disk."""
@@ -476,12 +592,13 @@ class WigleWriter:
                 self._csv = None
 
     def _let_go(self):
-        try:
-            self.file.close()
-        except OSError:
-            pass
-        finally:
-            self._csv = None
+        with self._disk:
+            try:
+                self.file.close()
+            except OSError:
+                pass
+            finally:
+                self._csv = None
 
     def abandon(self, exc):
         """Give up a file that refused a write. Returns how many of the rows counted are not in it.

@@ -15,7 +15,7 @@ from quartermaster.aircraft import adsb, adsbee, hackrf, skyview
 from quartermaster.alerts import drive_watch, tones
 from quartermaster.lora import mesh, radios, session as lora_session, sx1262, topusb
 from quartermaster.logbook.wifi_names import NameHistory
-from quartermaster.logbook import unlocated
+from quartermaster.logbook import drives, unlocated
 from quartermaster.modes import engine
 from quartermaster.modes.engine import DEFAULT_ROOT, Wardrive
 from quartermaster.modes.foxhunt import FoxHunt
@@ -612,7 +612,7 @@ class App:
                 files.append({"path": path, "name": path.name, "size": size, "active": path == active or self.is_active_log(path),
                               "epoch": screens.log_epoch(path.name), "aircraft": adsb.is_aircraft(path),
                               "mesh": mesh.is_mesh(path), "local": unlocated.is_local(path)})
-            self._files, self._files_at = files, now
+            self._files, self._files_at = drives.group(files), now
         return self._files
 
     def stale(self):
@@ -2165,14 +2165,32 @@ class App:
         self.toast(ui_message("Uploading now"))
 
     def delete_log(self, entry):
+        files = drives.parts(entry)
+        if any(self.is_active_log(part["path"]) for part in files):
+            return self.toast(ui_message("Stop the wardrive before deleting its log"), AMBER)
+        local_left = False
+        # The first part holds the summary of the drive, so it goes last.
+        for part in reversed(files):
+            left = self._delete_part(part)
+            if left is None:
+                self.stale()
+                if part is not files[-1]:
+                    self.pop()      # Some parts are gone, so this page no longer describes what is left.
+                return self.toast(ui_message("The log could not be deleted"), RED)
+            local_left = left or local_left
+        self.stale()
+        self.pop()
+        self.toast(ui_message("Some local recording files could not be deleted") if local_left else
+                   ui_message("Log deleted"), RED if local_left else GREEN)
+
+    def _delete_part(self, entry):
+        """Remove one file and what belongs to it. None: it is still there. True: a local companion is left."""
         from quartermaster.system import performance
         path = entry["path"]
-        if self.is_active_log(path):
-            return self.toast(ui_message("Stop the wardrive before deleting its log"), AMBER)
         try:
             path.unlink()
         except OSError:
-            return self.toast(ui_message("The log could not be deleted"), RED)
+            return None
         summary = adsb.summary_path(path) if entry.get("aircraft") else mesh.summary_path(path) if entry.get("mesh") \
             else unlocated.summary_path(path)
         try:
@@ -2191,10 +2209,7 @@ class App:
             except OSError:
                 pass
         self.uploader.ledger.forget(path.name)
-        self.stale()
-        self.pop()
-        self.toast(ui_message("Some local recording files could not be deleted") if local_left else
-                   ui_message("Log deleted"), RED if local_left else GREEN)
+        return local_left
 
     def compose(self):
         top = self.stack[-1]

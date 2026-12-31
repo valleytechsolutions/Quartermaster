@@ -9,9 +9,13 @@ from dataclasses import dataclass, replace
 import math
 import threading
 
+from quartermaster.system import faults
+
 
 MAX_ATTEMPTS = 2
 BACKOFF_SECONDS = 5.0
+# A busy board can stay slow for minutes, longer than two close attempts last.
+COMPANION_DELAYS = (0.0, BACKOFF_SECONDS, 30.0, 60.0, 60.0)
 FAILURES = frozenset(("clock-timeout", "host-check", "write-timeout", "write-interrupted",
                       "reply-timeout", "invalid-reply", "reply-interrupted", "session-limit", "node-silence"))
 
@@ -46,7 +50,7 @@ def connector_factory(connector, node_id):
 
 
 class ScoutRecovery:
-    """One manager-owned worker, with a two-attempt budget per activity.
+    """One manager-owned worker, with a small fixed attempt budget per activity.
 
 All state uses the manager's reentrant lock. Serial operations and waits run
 outside that lock. Cancellation never joins a serial worker.
@@ -58,11 +62,21 @@ outside that lock. Cancellation never joins a serial worker.
         self.token = self.connector = self.thread = None
         self.state, self.failure = "idle", ""
         self.attempts = 0
+        self.delays = None
         self.deadline = None
 
-    def arm(self, node_id, factory):
+    @property
+    def budget(self):
+        return MAX_ATTEMPTS if self.delays is None else len(self.delays)
+
+    def _delay(self):
+        if self.delays is None:
+            return BACKOFF_SECONDS if self.attempts else 0.0
+        return self.delays[self.attempts]
+
+    def arm(self, node_id, factory, delays=None):
         self.cancel(disarm=True)
-        self.node_id, self.factory = node_id, factory
+        self.node_id, self.factory, self.delays = node_id, factory, delays
         self.state, self.failure, self.attempts = "idle", "", 0
 
     def cancel(self, *, disarm=False):
@@ -103,7 +117,7 @@ outside that lock. Cancellation never joins a serial worker.
         if reason == "node-silence" and link.transport != "scout-gpio-sync2w-v1":
             return
         self.failure = reason
-        if self.attempts >= MAX_ATTEMPTS:
+        if self.attempts >= self.budget:
             self.state = "failed"
             return
         if self.active():
@@ -124,7 +138,7 @@ outside that lock. Cancellation never joins a serial worker.
     def snapshot(self, node_id=None):
         with self.manager.lock:
             if node_id is not None and node_id != self.node_id:
-                return {"state": "idle", "attempts": 0, "max_attempts": MAX_ATTEMPTS,
+                return {"state": "idle", "attempts": 0, "max_attempts": self.budget,
                         "phase": "", "remaining_seconds": None, "failure_category": ""}
             state, remaining, phase = self.state, None, ""
             if state in ("waiting", "recovering") and self.connector is not None:
@@ -138,7 +152,7 @@ outside that lock. Cancellation never joins a serial worker.
                 remaining = None
             elif remaining is not None:
                 remaining = min(60, max(0, math.ceil(remaining)))
-            return {"state": state, "attempts": self.attempts, "max_attempts": MAX_ATTEMPTS,
+            return {"state": state, "attempts": self.attempts, "max_attempts": self.budget,
                     "phase": phase, "remaining_seconds": remaining, "failure_category": self.failure}
 
     def _run(self):
@@ -153,10 +167,10 @@ outside that lock. Cancellation never joins a serial worker.
                 with manager.lock:
                     if not self.valid(token):
                         return
-                    if self.attempts >= MAX_ATTEMPTS:
+                    if self.attempts >= self.budget:
                         self.state = "failed"
                         return
-                    delay = BACKOFF_SECONDS if self.attempts else 0.0
+                    delay = self._delay()
                     self.connector = None
                     self.deadline = manager.clock() + delay if delay else None
                     self.state = "waiting"
@@ -178,11 +192,13 @@ outside that lock. Cancellation never joins a serial worker.
                             self.state = "cancelled"
                     return
                 except (OSError, TransportError):
+                    faults.note("Scout reconnect")
                     with manager.lock:
                         if self.valid(token):
                             self.failure = "transport"
                     continue
                 except Exception:
+                    faults.note("Scout reconnect")
                     # Identity, firmware, host and policy refusals require a
                     # deliberate check; repeating them cannot make them safe.
                     with manager.lock:
@@ -222,7 +238,7 @@ outside that lock. Cancellation never joins a serial worker.
                 with manager.lock:
                     if self.thread is threading.current_thread():
                         self.thread = None
-                        if self.valid(token) and self.state == "waiting" and self.attempts < MAX_ATTEMPTS:
+                        if self.valid(token) and self.state == "waiting" and self.attempts < self.budget:
                             # A freshly started link may fail during this worker's
                             # exit. Carry that queued failure into the remaining
                             # attempt without resetting its token or retry budget.

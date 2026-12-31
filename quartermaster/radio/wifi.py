@@ -1094,7 +1094,11 @@ class WifiFleet:
                 known = isinstance(exc, (ScanUnavailable, OSError, subprocess.SubprocessError))
                 if not known:
                     faults.note("Wi-Fi scan on %s" % scanner.interface)
-                scanner.last_error = str(exc)[:80] if known else "Scan failed (%s). Trying again." % type(exc).__name__
+                if isinstance(exc, subprocess.TimeoutExpired):
+                    scanner.last_error = "Wi-Fi scan timed out. Trying again."
+                else:
+                    scanner.last_error = str(exc)[:80] if known else \
+                        "Scan failed (%s). Trying again." % type(exc).__name__
                 failures += 1
                 # Busy radios recover quickly; an unplugged adapter backs off until it is dropped.
                 gone.wait(min(10.0, 0.5 * failures))

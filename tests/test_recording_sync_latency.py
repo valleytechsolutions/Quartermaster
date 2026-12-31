@@ -95,7 +95,7 @@ def test_oversized_and_malformed_rows_leave_no_data_or_workspace_for_next_row(tm
     assert writer._safe == (writer.size, 2)
 
 
-def test_sync_and_new_rows_remain_serialized_until_durable_prefix_is_known(tmp_path, monkeypatch):
+def test_rows_that_arrive_during_a_sync_are_taken_but_are_not_counted_as_on_disk(tmp_path, monkeypatch):
     drive = quiet_drive(tmp_path)
     first, second = networks(2)
     drive._wifi_sink([first], ADAPTERS[0])
@@ -126,15 +126,20 @@ def test_sync_and_new_rows_remain_serialized_until_durable_prefix_is_known(tmp_p
         syncing.start()
         try:
             assert entered.wait(5)
+            before = drive.writer._safe
             ingesting.start()
-            assert not appended.wait(0.05)
-            assert drive.writer.rows == 1
+            assert appended.wait(5), "a scan waited for the disk"
+            assert drive.writer.rows == 2 and drive.writer._safe == before
         finally:
             release.set()
             syncing.join(5)
             if ingesting.ident is not None:
                 ingesting.join(5)
         assert not syncing.is_alive() and not ingesting.is_alive() and not errors
+        # Only what was handed over before the sync began is known to be on disk.
+        assert drive.writer._safe[1] == 1 and drive.writer._safe[0] < drive.writer.size
+        drive._sync(force=True)
+        assert drive.writer._safe == (drive.writer.size, 2)
     drive.stop()
     assert len(rows_of(drive.log_path)) == 2
     assert len(summary_of(drive.log_path)) == 2

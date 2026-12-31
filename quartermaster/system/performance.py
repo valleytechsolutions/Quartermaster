@@ -258,6 +258,10 @@ def _numbers(source, target, counts=(), measures=(), nullable=()):
         target[key] = value
 
 
+# Stop + save in order: ending the scans, log parts still being finished, the last part, and the summary.
+SAVE_STEPS = ("radios_seconds", "earlier_parts_seconds", "last_part_seconds", "summary_seconds")
+
+
 def _report(found):
     """Validate every displayed shape and copy only known, non-identifying report fields."""
     if not isinstance(found, dict) or type(found.get("schema")) is not int or found["schema"] != 1:
@@ -291,6 +295,11 @@ def _report(found):
         status = alert_detection_snapshot(found["alert_detection"])
         if status:
             clean["alert_detection"] = status
+    if "save_steps" in found:
+        if not isinstance(found["save_steps"], dict):
+            raise ValueError("Invalid save measurements")
+        clean["save_steps"] = {}
+        _numbers(found["save_steps"], clean["save_steps"], measures=SAVE_STEPS)
     if "process" in found:
         if not isinstance(found["process"], dict):
             raise ValueError("Invalid process measurements")

@@ -8,7 +8,7 @@ import time
 
 from quartermaster.system.language import message as ui_message
 from quartermaster.aircraft import adsb
-from quartermaster.logbook import unlocated, wigle
+from quartermaster.logbook import drives, unlocated, wigle
 from quartermaster.lora import mesh
 from quartermaster.online import accounts, uploads
 from quartermaster.system import faults
@@ -36,6 +36,24 @@ def entry_active(app, entry):
     return bool(check(entry["path"])) if check is not None else entry["path"] == app.active_log()
 
 
+def drive_marks(app, entry, saved=None):
+    """Per site, one mark for all the files of an entry: it is only done once every part is."""
+    found = [app.uploader.marks(name, saved) for name in drives.names(entry)]
+    if len(found) == 1:
+        return found[0]
+    out = {}
+    for service in uploads.SERVICES:
+        states = {marks[service] for marks in found}
+        out[service] = next((state for state in ("rejected", "waiting", "", "done") if state in states), "none")
+    return out
+
+
+def upload_names(entry):
+    """What to ask the uploader for: one name, or the names of all parts of the drive."""
+    names = drives.names(entry)
+    return names[0] if len(names) == 1 else names
+
+
 def upload_entry(app, entry, *, service=None):
     """Upload a saved file only when it has a configured destination and still needs sending."""
     if entry.get("local") or unlocated.is_local(entry["path"]):
@@ -52,13 +70,13 @@ def upload_entry(app, entry, *, service=None):
             return app.toast(ui_message("Save the %s key first") % accounts.SERVICE_NAMES[service], AMBER, 4)
     if not relevant and (entry.get("aircraft") or entry.get("mesh")):
         return app.toast(ui_message("Add a WDGWars or Wardrift key under Settings > Keys"), AMBER, 5)
-    marks = app.uploader.marks(entry["name"], app.accounts())
+    marks = drive_marks(app, entry, app.accounts())
     if relevant and not any(marks[site] in ("waiting", "rejected") for site in relevant):
         return app.toast(ui_message("Nothing to send for this log"), AMBER)
     if service is None:
-        app.upload_now(entry["name"])
+        app.upload_now(upload_names(entry))
     else:
-        app.upload_now(entry["name"], service=service)
+        app.upload_now(upload_names(entry), service=service)
 
 
 def choose_upload_site(app, entry=None):
@@ -207,7 +225,7 @@ class Logs(Screen, ListMixin):
                 c.pill(116, y + 2, "LOCAL", font("monob", 8), BG, AMBER, height=11)
             c.text_right(196, y + 3, size_text(entry["size"]), font("mono", 9), MUTED)
             if not local_only:
-                marks = app.uploader.marks(entry["name"], saved)
+                marks = drive_marks(app, entry, saved)
                 for x, service in zip(self.COLUMNS, uploads.SERVICES):
                     upload_mark(c, x, y + 4, marks[service])
         self.scrollbar(c, len(files), self.VISIBLE, y0=self.LIST_TOP)
@@ -260,9 +278,10 @@ class LogDetail(Details):
         if self.counts is not None or self.worker is not None or self.gone:
             return
         entry, path = self.entry, self.entry["path"]
+        files = [part["path"] for part in drives.parts(entry)]
         summary = adsb.summary_path(path) if entry.get("aircraft") else mesh.summary_path(path) \
             if entry.get("mesh") else unlocated.summary_path(path)
-        key = count_stamp(path), count_stamp(summary)
+        key = tuple(map(count_stamp, files)), count_stamp(summary)
         if key in _counts:
             self.counts = _counts[key]
             return
@@ -284,9 +303,10 @@ class LogDetail(Details):
                     os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
                 except (AttributeError, OSError):
                     pass
-                rows = wigle.data_rows(path, cancelled=cancelled) if self.wardrive else None
+                rows = [wigle.data_rows(file, cancelled=cancelled) for file in files] if self.wardrive else [None]
+                rows = None if None in rows else sum(rows)
                 devices = line_count(summary, 1, cancelled=cancelled)
-                if not cancelled() and key == (count_stamp(path), count_stamp(summary)):
+                if not cancelled() and key == (tuple(map(count_stamp, files)), count_stamp(summary)):
                     found = rows, devices
             except Exception:
                 faults.note("Counting saved records")
@@ -324,17 +344,17 @@ class LogDetail(Details):
         report = [("R", ui_message("Report")), ("P", ui_message("Performance"))] if self.wardrive else []
         send = []
         if not self.entry.get("local"):
-            marks = app.uploader.marks(self.entry["name"], app.accounts())
+            marks = drive_marks(app, self.entry, app.accounts())
             label = ((ui_message("Retry this log") if app.square else ui_message("Retry")) if "rejected" in marks.values()
                      else (ui_message("Upload this log") if app.square else ui_message("Upload")))
             send = [("U", label), ("T", (ui_message("Upload to…") if app.square else ui_message("To…")))]
         return report + send + [("D", ui_message("Delete")), ("Esc", ui_message("Back"))]
 
     def rows(self, app):
-        entry = self.entry
-        path, aircraft, heard = entry["path"], entry.get("aircraft"), entry.get("mesh")
+        entry, files = self.entry, drives.parts(self.entry)
+        aircraft, heard = entry.get("aircraft"), entry.get("mesh")
         self.load_counts(app)
-        rows = [(ui_message("Recorded"), when(entry["epoch"])), (ui_message("File"), entry["name"]), (ui_message("Size"), size_text(entry["size"]))]
+        rows = [(ui_message("Recorded"), when(entry["epoch"])), (ui_message("File"), entry["name"] if len(files) == 1 else "%d × .wigle.csv" % len(files)), (ui_message("Size"), size_text(entry["size"]))]
         if self.counts is None:
             rows.append(("", self.count_note, MUTED))
         elif self.counts[0] is not None:
@@ -347,15 +367,17 @@ class LogDetail(Details):
                          ui_message("Still recording. It is sent after the wardrive stops."), AMBER))
             return rows
         if not (aircraft or heard):
-            for local in unlocated.companions(path):
+            for local in (local for part in files for local in unlocated.companions(part["path"])):
                 if ".nofix" in local.name:
                     rows.append((ui_message("Local rows"), local.name))
         if entry.get("local"):
             rows += [("", ui_message("Local records without GPS are never uploaded"), AMBER),
                      ("", ui_message("Download it from Settings > Keys > Phone setup."), FAINT)]
             return rows
-        marks = app.uploader.marks(entry["name"], app.accounts())
-        for service in uploads.SERVICES:
+        marks = drive_marks(app, entry, app.accounts())
+        if len(files) > 1:
+            self.drive_sites(app, rows, marks, files)
+        for service in uploads.SERVICES if len(files) == 1 else ():
             record = app.uploader.ledger.entry(entry["name"], service)
             name = accounts.SERVICE_NAMES[service]
             if marks[service] == "done":
@@ -375,7 +397,28 @@ class LogDetail(Details):
             rows.append(("", ui_message("WDGWars needs each node's own advertised position."), FAINT))
         else:
             rows.append(("", ui_message("Download it from Settings > Keys > Phone setup."), FAINT))
+        if len(files) > 1:
+            rows += [("%d / %d" % (number, len(files)), part["name"], MUTED) for number, part in enumerate(files, 1)]
         return rows
+
+    @staticmethod
+    def drive_sites(app, rows, marks, files):
+        """How many parts of a drive each site has, and the first reason it gave for one that needs attention."""
+        words = {"done": (ui_message("Sent"), GREEN), "rejected": (ui_message("Refused"), RED),
+                 "waiting": (ui_message("Waiting to be sent"), AMBER)}
+        each = [(part["name"], app.uploader.marks(part["name"], app.accounts())) for part in files]
+        for service in uploads.SERVICES:
+            name, state = accounts.SERVICE_NAMES[service], marks[service]
+            if state not in words:
+                rows.append((name, ui_message("No key saved") if state == "" else ui_message("Not for %s") % name, FAINT))
+                continue
+            text, color = words[state]
+            same = [file for file, found in each if found[service] == state]
+            rows.append((name, "%s · %s" % (ui_message("%d of %d") % (len(same), len(files)), text), color))
+            if state != "done":
+                detail = next(filter(None, (app.uploader.ledger.entry(file, service).get("detail") for file in same)), "")
+                if detail:
+                    rows.append(("", detail, color))
 
     def handle(self, key, app):
         if key == "P" and self.wardrive:
@@ -397,7 +440,9 @@ class LogDetail(Details):
             if entry_active(app, self.entry):
                 app.toast(ui_message("Stop the wardrive before deleting its log"), AMBER)
             else:
-                app.confirm(ui_message("Delete this log?"), ui_message("The file is removed from this device. Sites that already have "
+                files = drives.parts(self.entry)
+                which = "%s · %d × .wigle.csv. " % (when(self.entry["epoch"]), len(files)) if len(files) > 1 else ""
+                app.confirm(ui_message("Delete this log?"), which + ui_message("The file is removed from this device. Sites that already have "
                             "it keep their copy."), ui_message("Delete"), lambda: app.delete_log(self.entry), danger=True)
         else:
             return super().handle(key, app)

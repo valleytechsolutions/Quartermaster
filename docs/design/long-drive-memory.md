@@ -45,8 +45,8 @@ measurements. Poll intervals, deduplication limits and recording admission are u
 Each journal reuses one CSV serializer and clears its text buffer after each row, including a failed
 serialization. This trades a persistent per-writer CSV workspace for fewer repeated allocations
 while the recording lock is held. CSV bytes, row offsets, synchronization cadence and durable-prefix
-ownership remain unchanged. Synchronization still holds the same recording lock as ingestion;
-moving it outside that lock would require a separate durability and rotation design.
+ownership remain unchanged. Waiting for storage happens outside the recording lock; see
+[Slow storage during a drive](slow-storage.md).
 
 Reported synchronization duration includes time waiting for the recording lock. A long value alone
 does not establish whether serialization, filesystem synchronization or lock contention caused the

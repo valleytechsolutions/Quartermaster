@@ -64,6 +64,11 @@ def log_paths(folder):
     return [folder / name for name in names]
 
 
+def _asked(name, file_name):
+    """Whether a request covers a file: None is every file, otherwise one name or the names of one drive's parts."""
+    return name is None or (file_name == name if isinstance(name, str) else file_name in name)
+
+
 class Outcome:
     """What a site did with a file. sent: confirmed mesh nodes, or confirmed Wardrift aircraft parts."""
     __slots__ = ("state", "detail", "ref", "sent", "counts", "job", "pending", "missing")
@@ -1132,7 +1137,7 @@ class Ledger:
         with self.lock:
             changed = False
             for file_name, services in self.data.items():
-                if name in (None, file_name) and (service is None or service in sites(file_name)):
+                if _asked(name, file_name) and (service is None or service in sites(file_name)):
                     for destination in [s for s, e in services.items() if (service is None or s == service) and
                                     e.get("state") == REJECTED and
                                     (not e.get("review") or name is not None)]:
@@ -1293,7 +1298,7 @@ class Uploader:
             services = [site for site in services if site == service]
         pairs = []
         for path in self.logs():
-            if name is not None and path.name != name:
+            if not _asked(name, path.name):
                 continue
             try:
                 stat = path.stat()

@@ -85,7 +85,7 @@ def test_current_complete_report_round_trips_without_losing_measurements(tmp_pat
     stats.sync(.01)
     stats.finish()
     found = stats.snapshot()
-    found.update(save_seconds=.15, rows=3, parts=1, skipped_no_fix=0, monitor_enabled=True,
+    found.update(save_seconds=.15, save_steps={name: .03 for name in performance.SAVE_STEPS}, rows=3, parts=1, skipped_no_fix=0, monitor_enabled=True,
                  monitor={"cpu": 4.2, "parse_us": 1.2, "switch_gap_ms": None, "coverage_age": None,
                           "queue_dropped": 0, "coverage": [{"received": 10, "dropped": 0, "lost_batches": 0,
                               "tune_failures": 0, "bands": {"6": {"frequencies": [5955, 5975], "visits": 2,
@@ -104,6 +104,11 @@ def test_missing_optional_fields_remain_readable(tmp_path, found):
     restored = performance.read(save_report(tmp_path, found))
     assert restored == found
     assert drive_rows(restored)
+
+
+@pytest.mark.parametrize("steps", [[], {"summary_seconds": -1}, {"summary_seconds": "2"}])
+def test_damaged_save_steps_make_the_report_unavailable(tmp_path, steps):
+    assert_unavailable(save_report(tmp_path, {"schema": 1, "save_steps": steps}))
 
 
 def test_unknown_fields_and_monitor_interface_names_are_not_carried_forward(tmp_path):
