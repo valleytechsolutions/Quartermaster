@@ -1297,11 +1297,12 @@ class NodeManager:
             if request is not None and self.on_identity is not None:
                 self.on_identity(request)
             if not recovering:
-                from quartermaster.nodes.scout_recovery import connector_factory
+                from quartermaster.nodes.scout_recovery import COMPANION_DELAYS, connector_factory
                 with self.lock:
                     if generation != self._scout_generation or self.links.get(link.node_id) is not link:
                         raise ValueError("Scout connection was cancelled")
-                    self._scout_recovery.arm(link.node_id, connector_factory(connector, link.node_id))
+                    self._scout_recovery.arm(link.node_id, connector_factory(connector, link.node_id),
+                                             COMPANION_DELAYS if companion else None)
             if self.threads and not recovering:
                 link.start()
             return link.node_id
