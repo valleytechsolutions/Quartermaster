@@ -312,6 +312,19 @@ class _ScoutSequences:
         return False, 0, True
 
 
+def _hand_on(link, wifi, ble, generation):
+    """Give a batch to the recording. The lag is taken now, so time spent waiting counts as age."""
+    now = link.clock()
+    for record in wifi + ble:
+        heard = record.pop("heard")
+        record["lag"] = None if heard is None else max(0.0, now - heard)
+    if link.listener is not None and (wifi or ble):
+        if generation is None:
+            link.listener.sightings(link, wifi, ble)
+        else:
+            link.listener.sightings(link, wifi, ble, generation=generation)
+
+
 class NodeLink:
     """One node on one serial port. pump() reads what has come, sends what is waiting and keeps the node awake."""
 
@@ -341,7 +354,7 @@ class NodeLink:
         self._outbox = deque()
         self._idle_wake = None
         self._wifi, self._ble, self._batch_at = [], [], None
-        self._thread = None
+        self._thread = self._delivery = None
         self.riders = ()
         self.additive = False
         self.transport = ""
@@ -439,6 +452,9 @@ class NodeLink:
             source._observation_clock.sent(fields[1], fields[2], now)
 
     def start(self):
+        if self.transport == "scout-gpio-sync2w-v1" and self._delivery is None:
+            from quartermaster.nodes.delivery import Delivery
+            self._delivery = Delivery(_hand_on)
         self._thread = threading.Thread(target=self._run, daemon=True, name="node-" + os.path.basename(self.path))
         self._thread.start()
 
@@ -547,6 +563,8 @@ class NodeLink:
                         source._flush()
                     except Exception:
                         faults.note("Scout accepted records")
+                if self._delivery is not None:
+                    self._delivery.settle()
             error = SCOUT_INTERRUPTED if self.transport in ("scout-gpio-poll-v2", "scout-gpio-sync2w-v1") else UNPLUGGED
             self._close((self._ending or "") if cancelled else error)
             return False
@@ -855,15 +873,11 @@ class NodeLink:
         """Hand the waiting lines on. Each says how long ago it was heard, in seconds, as "lag"."""
         wifi, ble = self._wifi, self._ble
         self._wifi, self._ble, self._batch_at = [], [], None
-        now = self.clock()
-        for record in wifi + ble:
-            heard = record.pop("heard")
-            record["lag"] = None if heard is None else max(0.0, now - heard)
-        if self.listener is not None and (wifi or ble):
-            if self._batch_generation is None:
-                self.listener.sightings(self, wifi, ble)
-            else:
-                self.listener.sightings(self, wifi, ble, generation=self._batch_generation)
+        delivery = (self.hub if self.AIR else self)._delivery
+        if delivery is None:
+            _hand_on(self, wifi, ble, self._batch_generation)
+        elif (wifi or ble) and not delivery.put(self, wifi, ble, self._batch_generation):
+            self.late += len(wifi) + len(ble)
 
     def _close(self, error):
         if self.closed:
@@ -874,6 +888,8 @@ class NodeLink:
         for source in self.riders:
             source._observation_clock.reset()
         self._outbox.clear()
+        if self._delivery is not None:
+            self._delivery.end()
         try:
             self.port.close()
         except (OSError, ValueError, TypeError):
