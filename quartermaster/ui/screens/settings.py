@@ -36,7 +36,7 @@ class Settings(Screen, ListMixin):
                     "debug": ui_message("Each eligible USB sweeps all enabled bands. More CPU/power.")}
     PI_HELP = {"gps_source": ui_message("Auto finds a USB receiver or uses gpsd."),
                "country": ui_message("Nodes use the Wi-Fi channels allowed in this country."),
-               "check_updates": ui_message("Checks GitHub for a newer DIY package."),
+               "check_updates": ui_message("Finds a newer version and installs it after you confirm."),
                "auto_upload": ui_message("Automatic sends finished logs whenever the Pi is online."),
                "alert_place": ui_message("Where alerts appear. Hold K3 for alert controls."),
                "power_guard": ui_message("Starts USB radios one by one and eases extra ones when power runs short, so the GPS "

@@ -56,7 +56,7 @@ def test_the_same_or_an_older_version_everywhere_is_the_latest():
 
 
 def test_without_a_network_it_asks_whether_wifi_is_connected():
-    assert check("1.1.0", Web()) == (OFFLINE, None, "Could not check. Is Wi-Fi connected?")
+    assert check("1.1.0", Web()) == (OFFLINE, None, "Could not check. Join Wi-Fi in Settings > Home Wi-Fi.")
     timeout = Web(store=socket.timeout("timed out"), github=OSError(101, "Network is unreachable"))
     assert check("1.1.0", timeout)[0] == OFFLINE
 
