@@ -679,7 +679,7 @@ def test_local_flush_failure_cannot_report_a_successful_checkpoint(drives, monke
     drive._wifi_sink([net()], ADAPTER)
     def failed_sync(*args, **kwargs):
         raise OSError(errno.EIO, "write failed")
-    monkeypatch.setattr(drive._local_writer, "sync", failed_sync)
+    monkeypatch.setattr(drive._local_writer, "settle", failed_sync)
     assert drive.checkpoint() is False
     assert drive._local_write_failed and drive.write_fault == "failed"
 

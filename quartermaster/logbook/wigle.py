@@ -12,6 +12,7 @@ import io
 import os
 from pathlib import Path
 import re
+import threading
 import time
 
 from quartermaster import APP_NAME, __version__
@@ -171,7 +172,27 @@ def _shared_text(value, pool):
     return pool.setdefault(value, value) if len(pool) < 128 else pool.get(value, value)
 
 
-def compact(journal, path, names=None, *, selected=None):
+class Turns:
+    """Lets other threads run while a part is finished, or a summary is saved, behind a drive.
+
+    Python runs one thread at a time, and a thread that never waits keeps others waiting five milliseconds each time
+    they want to go on. A scan being logged wants to several times. A short pause after every few rows lets them in
+    at once. hurry() ends the pauses, for a stop that waits for the work.
+    """
+    ROWS, PAUSE = 96, 0.0005
+
+    def __init__(self, hurry):
+        self.hurry, self.left = hurry, self.ROWS
+
+    def __call__(self):
+        self.left -= 1
+        if not self.left:
+            self.left = self.ROWS
+            if not self.hurry():
+                time.sleep(self.PAUSE)
+
+
+def compact(journal, path, names=None, *, selected=None, turns=None):
     """Write the strongest and the weakest row of each device in a journal to a log, in the order they were seen.
 
     One pass over the journal keeps where each row that may still be chosen starts, and a second reads only those.
@@ -192,6 +213,8 @@ def compact(journal, path, names=None, *, selected=None):
             if seq < 2:
                 header.append(line)
                 continue
+            if turns is not None:
+                turns()
             row = _fields(line)
             if row is None:
                 unparsed = True
@@ -215,6 +238,8 @@ def compact(journal, path, names=None, *, selected=None):
     # each entry as its offsets are transferred. Long drives can compact a part
     # while the next part is still collecting on the same low-memory host.
     for kind, mac in list(found):
+        if turns is not None:
+            turns()
         ends, ssid, auth = found.pop((kind, mac))
         if names:
             known = names(kind, mac, ssid, auth)
@@ -237,6 +262,8 @@ def compact(journal, path, names=None, *, selected=None):
                 out.write(_named(source.readline().decode("utf-8", "replace"), ssid, auth).encode("utf-8"))
                 if selected is not None:
                     selected(at)
+                if turns is not None:
+                    turns()
             out.flush()
             fsync(out.fileno())
         os.replace(tmp, path)
@@ -378,7 +405,8 @@ class WigleWriter:
     def headers(os_version, display_profile):
         return [pre_header(os_version, display_profile=display_profile), COLUMNS]
 
-    def __init__(self, path, os_version="", sync_every=SYNC_SECONDS, *, display_profile="cardputer"):
+    def __init__(self, path, os_version="", sync_every=SYNC_SECONDS, *, display_profile="cardputer", settled=True):
+        """With settled off, the headers are only handed to the system: the next settle() puts them on disk."""
         self.path = Path(path)
         self.size = self.path.stat().st_size if self.path.exists() else 0
         headers = self.headers(os_version, display_profile) if not self.size else None
@@ -388,6 +416,11 @@ class WigleWriter:
         self.sync_every = sync_every
         self._synced, self._waiting = time.monotonic(), False
         self._emitted, self._safe, self._dropped = 0, (self.size, 0), False
+        # Whoever writes the rows holds the caller's lock, and only then may take _disk. A disk that is slow to
+        # confirm holds _disk alone, so that rows go on being taken meanwhile. An error it reports stays here
+        # until the file is given up: the system tells of it once, and later syncs would seem to succeed.
+        self._disk, self._fault = threading.Lock(), None
+        self.settler = False    # whether another thread calls settle() regularly
         # CSV allocates a sizeable record workspace. Reuse it for this journal
         # instead of allocating and freeing it while holding the recording lock
         # for every observation. The text buffer never retains the previous row.
@@ -397,7 +430,12 @@ class WigleWriter:
             try:
                 for header in headers:
                     self._emit(header)
-                self.sync(force=True)
+                if settled:
+                    self.sync(force=True)
+                else:
+                    self.file.flush()
+                    self._synced -= sync_every
+                    self._safe = self.size, 0   # given up before its first sync, it is still a log without rows
             except OSError:
                 self._let_go()
                 self.path.unlink()
@@ -456,14 +494,62 @@ class WigleWriter:
     def sync(self, force=False):
         """Put the rows that wait in memory on disk, every few seconds at most. An error means they are not there."""
         now = time.monotonic()
-        if self._waiting and (force or now - self._synced >= self.sync_every):
-            self.file.flush()
-            try:
-                fsync(self.file.fileno())
-            except OSError:
-                self._dropped = True
-                raise
-            self._synced, self._waiting, self._safe = now, False, (self.size, self._emitted)
+        # Rows are left to the other thread while it keeps up, and to a sync that is under way.
+        late = now - self._synced >= self.sync_every * (2 if self.settler else 1)
+        if self._fault is None and not force and (not self._waiting or not late or self._disk.locked()):
+            return
+        with self._disk:
+            if self._fault is not None:
+                raise self._fault
+            if self._waiting:
+                self._confirm(self._hand_over(now))
+
+    def settle(self, lock, force=False):
+        """sync() for another thread: the lock that the rows are written under is held only to hand the waiting rows
+        to the system, not while the disk confirms them. Returns whether anything was put on disk."""
+        while True:
+            with lock:
+                if self._fault is not None:
+                    raise self._fault
+                now = time.monotonic()
+                if self.file.closed or not (force or self._waiting and now - self._synced >= self.sync_every):
+                    return False
+                if self._disk.acquire(blocking=False):
+                    try:
+                        if not self._waiting:
+                            self._disk.release()
+                            return False
+                        mark = self._hand_over(now)
+                    except BaseException:
+                        self._disk.release()
+                        raise
+                    break
+                if not force:
+                    return False
+            with self._disk:    # a sync under way: wait for it without the lock, then see what is left
+                pass
+        try:
+            self._confirm(mark)
+        finally:
+            self._disk.release()
+        return True
+
+    def _hand_over(self, now):
+        """Give the waiting rows to the system. Returns how much of the file that is. No row may arrive meanwhile."""
+        self.file.flush()
+        self._synced, self._waiting = now, False
+        return self.size, self._emitted
+
+    def _confirm(self, mark):
+        """Wait until what was handed over is on disk. Call this with _disk held; rows may go on arriving."""
+        try:
+            fsync(self.file.fileno())
+        except BaseException as exc:
+            self._waiting = True
+            if isinstance(exc, OSError):
+                self._dropped, self._fault = True, exc
+            raise
+        self._safe = mark
 
     def close(self):
         """Close the file whatever happens. An error means that the last rows are not on disk."""
@@ -476,12 +562,13 @@ class WigleWriter:
                 self._csv = None
 
     def _let_go(self):
-        try:
-            self.file.close()
-        except OSError:
-            pass
-        finally:
-            self._csv = None
+        with self._disk:
+            try:
+                self.file.close()
+            except OSError:
+                pass
+            finally:
+                self._csv = None
 
     def abandon(self, exc):
         """Give up a file that refused a write. Returns how many of the rows counted are not in it.
