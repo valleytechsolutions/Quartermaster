@@ -119,7 +119,7 @@ software selection can avoid an additional profile reboot after the correct
 cap is fitted; it does not make the connector hot-swappable or let both caps
 own the same pins at once. Removing a cap also removes that cap's GPS source.
 
-The candidate's automated checks cover process ownership, status validation,
-interrupted transitions and application handoff. Physical repeated Scout/LoRa
-transitions, display operation, GPS reception and subsequent wardriving must
-still pass before this feature is released.
+Automated checks cover process ownership, status validation, interrupted
+transitions and the handover between app sessions. On one CardputerZero, the
+caps were changed once in each direction with the power off, and Switch cap
+finished both handovers without another system restart.
