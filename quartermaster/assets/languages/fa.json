@@ -2922,6 +2922,8 @@
     "Wireless setup changed. Choose the role again.": "راه‌اندازی بی‌سیم تغییر کرد. نقش را دوباره انتخاب کنید.",
     "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.": "با شنود USB روشن، همهٔ USBها با رادیوهای سازگار دریافت می‌کند؛ خودکار پویش عادی را هم حفظ می‌کند.",
     "With fix": "با موقعیت",
+    "Recommended": "پیشنهادی",
+    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "با یک آداپتور اضافه، \"پرتکرار\" پیشنهاد می‌شود. \"خودکار\" همهٔ کانال‌ها را یکسان اسکن می‌کند.",
     "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.": "با دو رادیوی USB واجد شرایط، یکی بازدیدهای اضافی انجام می‌دهد. بقیه کل سهم خود را اسکن می‌کنند.",
     "Wolf whistle": "سوت",
     "World": "جهان",

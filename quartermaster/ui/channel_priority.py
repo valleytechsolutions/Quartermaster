@@ -6,6 +6,7 @@ import re
 from quartermaster.system.scan_status import checked_failure
 from quartermaster.system.performance import shared_coverage_snapshot, shared_recovery_snapshot, usb_stall_snapshot
 from quartermaster.system.language import message as ui_message
+from quartermaster.system.radio_choices import wifi_adapters
 from quartermaster.system.scan_policy import visit_mode
 
 
@@ -14,7 +15,21 @@ def mode_words(value):
             "coordinated": ui_message("Full + popular (2 USB)")}[visit_mode(value)]
 
 
-def mode_help(value):
+def popular_suits(app):
+    """One USB adapter that hears 5 GHz gains the most from Popular. This is a hint: nothing switches by itself."""
+    used = [adapter for adapter in wifi_adapters(app.hw.adapters, app.cfg)
+            if adapter.get("external") and not adapter.get("disabled")]
+    return len(used) == 1 and "5" in (used[0].get("scan_selection") or used[0].get("bands") or ())
+
+
+def mode_notes(app):
+    """What the list of modes says beside a mode."""
+    return {"popular": ui_message("Recommended")} if popular_suits(app) else {}
+
+
+def mode_help(value, app=None):
+    if app is not None and visit_mode(value) == "auto" and popular_suits(app):
+        return ui_message("With one added adapter, Popular is recommended. Auto scans every channel evenly.")
     return {"auto": ui_message("Split enabled channels between eligible radios. Each radio scans its full assigned share."),
             "popular": ui_message("Visits 2.4 and 5 GHz more often and returns to channels with new networks. 6 GHz gets fewer visits."),
             "coordinated": ui_message("With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.")}[visit_mode(value)]

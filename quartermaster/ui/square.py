@@ -704,7 +704,7 @@ class SquareUI:
                 app.cfg.get(option) for option in ("deep_scan", "direct_scan", "radio_tuning")):
             detail, color = ui_message("Monitor, Direct scans or Radio tuning is enabled"), AMBER
         elif key == "wifi_channel_priority":
-            detail = mode_help(app.cfg.get(key))
+            detail = mode_help(app.cfg.get(key), app)
         if self.handheld and key == "auto_upload":
             detail = detail.replace("the Pi", "the R36MAX")
         detail = self.control_words(detail)

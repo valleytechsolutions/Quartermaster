@@ -2922,6 +2922,8 @@
     "Wireless setup changed. Choose the role again.": "تغيّر الإعداد اللاسلكي. اختر الدور مجدداً.",
     "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.": "عند تشغيل مراقبة USB، يستمع كل USB عبر الراديوهات القادرة. التلقائي يبقي المسح العادي أيضًا.",
     "With fix": "مع تثبيت موقع",
+    "Recommended": "موصى به",
+    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "مع محوّل مضاف واحد، يوصى بوضع \"القنوات الشائعة\". يفحص \"تلقائي\" كل القنوات بالتساوي.",
     "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.": "عند وجود جهازي USB مؤهلين، يجري أحدهما زيارات إضافية. وتفحص الأجهزة الأخرى كامل حصصها.",
     "Wolf whistle": "صفير",
     "World": "العالم",

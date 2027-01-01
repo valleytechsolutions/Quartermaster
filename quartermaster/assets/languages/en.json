@@ -2922,6 +2922,8 @@
     "Wireless setup changed. Choose the role again.": "Wireless setup changed. Choose the role again.",
     "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.": "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.",
     "With fix": "With fix",
+    "Recommended": "Recommended",
+    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "With one added adapter, Popular is recommended. Auto scans every channel evenly.",
     "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.": "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.",
     "Wolf whistle": "Wolf whistle",
     "World": "World",

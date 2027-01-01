@@ -9,7 +9,7 @@ from quartermaster.alerts import recon
 from quartermaster.online import accounts
 from quartermaster.system import config, hardware
 from quartermaster.ui.gfx import (AMBER, CONTENT_BOTTOM, FAINT, GOLD, LINE, MUTED, TEXT, W, font)
-from quartermaster.ui.channel_priority import mode_help
+from quartermaster.ui.channel_priority import mode_help, mode_notes
 from quartermaster.ui.screens.about import About, Updates
 from quartermaster.ui.screens.base import TOP, ListMixin, Screen, empty_state, plural
 from quartermaster.ui.screens.dialogs import Picker, TextInput
@@ -227,7 +227,7 @@ class Settings(Screen, ListMixin):
                 app.cfg.get(option) for option in ("deep_scan", "direct_scan", "radio_tuning")):
             help_text, color = ui_message("Monitor, Direct scans or Radio tuning is enabled"), AMBER
         elif key == "wifi_channel_priority":
-            help_text, color = mode_help(app.cfg.get(key)), MUTED
+            help_text, color = mode_help(app.cfg.get(key), app), MUTED
         else:
             color = MUTED
         for i, line in enumerate(c.wrap(help_text, W - 20, font("ui", 9))[:2]):
@@ -336,7 +336,7 @@ class Settings(Screen, ListMixin):
         elif self.locked(app, name):
             app.toast(ui_message("Stop %s to change this") % self.locked(app, name), AMBER)
         elif key == "ENTER" and len(choices) > 2:
-            descriptions = self.MONITOR_HELP if name == "deep_scan" else {}
+            descriptions = self.MONITOR_HELP if name == "deep_scan" else mode_notes(app) if name == "wifi_channel_priority" else {}
             app.push(Picker(label, [(value, text, descriptions.get(value, "")) for value, text in choices], app.cfg.get(name),
                             lambda value: app.change(name, value)))
         else:

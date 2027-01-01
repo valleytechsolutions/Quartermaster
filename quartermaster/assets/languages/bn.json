@@ -2922,6 +2922,8 @@
     "Wireless setup changed. Choose the role again.": "বেতার সেটআপ বদলেছে। ভূমিকা আবার বাছুন।",
     "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.": "USB মনিটর চালুতে সব USB উপযুক্ত রেডিওতে শোনে। স্বয়ংক্রিয় সাধারণ স্ক্যানও রাখে।",
     "With fix": "অবস্থানসহ",
+    "Recommended": "প্রস্তাবিত",
+    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "একটি বাড়তি অ্যাডাপ্টার থাকলে \"প্রচলিত চ্যানেল\" প্রস্তাবিত। \"স্বয়ংক্রিয়\" সব চ্যানেল সমানভাবে স্ক্যান করে।",
     "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.": "দুটি যোগ্য USB রেডিও থাকলে একটি অতিরিক্ত স্ক্যান করে। অন্যগুলি তাদের পুরো অংশ স্ক্যান করে।",
     "Wolf whistle": "শিস",
     "World": "বিশ্ব",

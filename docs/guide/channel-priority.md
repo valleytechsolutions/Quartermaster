@@ -24,7 +24,9 @@ does not guarantee more unique networks, faster physical scans or better alerts 
 
 1. Stop Wardrive or Recon and wait for saving and radio cleanup to finish. The choice is also locked during
    the initial GPS wait.
-2. Open **Settings > Scanning > Channel priority** and choose a visit mode.
+2. Open **Settings > Scanning > Channel priority** and choose a visit mode. With one added dual-band or
+   three-band adapter, Popular is marked **Recommended**. This is only a hint: Auto stays the default, and
+   your saved choice never changes by itself. With more adapters, Auto is the better fit.
 3. Start Wardrive or Recon and open **Hardware** to inspect the actual assignment status.
 
 Monitor mode and Direct scans remain separately selectable and use their existing owners instead of

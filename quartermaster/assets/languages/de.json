@@ -2922,6 +2922,8 @@
     "Wireless setup changed. Choose the role again.": "Drahtloseinrichtung geändert. Rolle erneut wählen.",
     "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.": "Bei eingeschaltetem USB-Monitormodus empfängt Alle USB mit geeigneten USB-Funkgeräten. Auto behält auch normale Scans bei.",
     "With fix": "Mit GPS-Fix",
+    "Recommended": "Empfohlen",
+    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "Mit einem zusätzlichen Adapter wird \"Häufige Kanäle\" empfohlen. \"Auto\" scannt alle Kanäle gleichmäßig.",
     "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.": "Bei zwei geeigneten USB-Funkgeräten macht eines zusätzliche Besuche. Die anderen scannen ihren gesamten Anteil.",
     "Wolf whistle": "Pfiff",
     "World": "Welt",

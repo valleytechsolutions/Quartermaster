@@ -7,7 +7,8 @@ import pytest
 
 from quartermaster.system import config, diagnostics, performance
 from quartermaster.ui import screens
-from quartermaster.ui.channel_priority import full_age, hardware_detail, phase_words, state_words
+from quartermaster.ui.channel_priority import full_age, hardware_detail, mode_help, phase_words, state_words
+from quartermaster.ui.keys import Key
 
 
 def test_priority_failure_detail_reports_bounded_stage_and_safe_auto_fallback():
@@ -240,3 +241,26 @@ def test_coordinated_performance_shows_policy_and_age_without_identifiers():
     assert ("Mode", "Full + popular (2 USB)") in rows
     assert ("Full USB scan age", "8 s") in rows
     assert "private" not in str(rows)
+
+
+TRI = dict(USB, interface="wlan1", external=True, bands=["2.4", "5", "6"])
+
+
+@pytest.mark.parametrize("adapters,suits", [
+    ([], False), ([TRI], True), ([dict(TRI, bands=["2.4", "5"])], True), ([dict(TRI, bands=["2.4"])], False),
+    ([TRI, dict(TRI, interface="wlan2")], False), ([TRI, {"interface": "wlan0", "external": False, "bands": ["5"]}], True),
+    ([dict(TRI, disabled=True)], False)])
+@pytest.mark.parametrize("value", ["auto", "popular", "coordinated"])
+def test_popular_is_only_recommended_with_one_added_adapter_and_never_chosen_for_anyone(tmp_path, adapters, suits, value):
+    app = make_app(tmp_path)
+    app.hw.adapters, app.cfg["wifi_channel_priority"] = adapters, value
+    page = Settings()
+    page.index = next(i for i, row in enumerate(page.items) if row[0] == "wifi_channel_priority")
+    app.push(page)
+    app.compose()
+    assert ("recommended" in mode_help(value, app)) == (suits and value == "auto")
+    page.handle(Key("ENTER"), app)
+    app.compose()
+    options = {option: note for option, _, note in app.stack[-1].options}
+    assert options == {"auto": "", "popular": "Recommended" if suits else "", "coordinated": ""}
+    assert app.cfg["wifi_channel_priority"] == value

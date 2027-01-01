@@ -2922,6 +2922,8 @@
     "Wireless setup changed. Choose the role again.": "वायरलेस सेटअप बदला। भूमिका फिर चुनें।",
     "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.": "USB मॉनिटर चालू में सभी USB समर्थ रेडियो से सुनता है। स्वतः सामान्य स्कैन भी रखता है।",
     "With fix": "स्थान सहित",
+    "Recommended": "अनुशंसित",
+    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "एक अतिरिक्त एडेप्टर के साथ \"प्रचलित चैनल\" अनुशंसित है। \"स्वतः\" सभी चैनल समान रूप से स्कैन करता है।",
     "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.": "दो योग्य USB रेडियो होने पर एक अतिरिक्त स्कैन करता है। बाकी अपने पूरे हिस्से स्कैन करते हैं।",
     "Wolf whistle": "सीटी",
     "World": "विश्व",

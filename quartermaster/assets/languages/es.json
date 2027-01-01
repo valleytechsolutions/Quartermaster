@@ -2922,6 +2922,8 @@
     "Wireless setup changed. Choose the role again.": "La configuración inalámbrica cambió. Elige la función de nuevo.",
     "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.": "Con USB monitor Activado, Todos los USB escucha con radios USB compatibles. Auto también conserva escaneos normales.",
     "With fix": "Con posición",
+    "Recommended": "Recomendado",
+    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "Con un adaptador añadido se recomienda \"Frecuentes\". \"Auto\" explora todos los canales por igual.",
     "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.": "Con dos radios USB compatibles, una hace visitas adicionales. Las demás exploran toda su parte.",
     "Wolf whistle": "Silbido de admiración",
     "World": "Mundial",
