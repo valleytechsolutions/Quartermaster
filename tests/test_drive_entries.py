@@ -14,7 +14,9 @@ from tests.test_ui import KEYS, NOW, make_app, press, screen_text
 
 def saved_drive(app, tmp_path, parts=3, seconds=61.234567, stamp="20260102-0304%02d"):
     """A finished drive in parts, made from a real saved log, with the report the engine writes beside each part."""
-    source = next((tmp_path / "logs").glob("*.wigle.csv"))
+    # Only the first part of a drive has a summary, and a folder is listed in no fixed order.
+    source = next(path for path in sorted((tmp_path / "logs").glob("*.wigle.csv"))
+                  if path.with_name(path.name.replace(".wigle.", ".summary.")).exists())
     paths = [source.with_name("quartermaster_%s.wigle.csv" % (stamp % number)) for number in range(parts)]
     drive = performance.DrivePerformance()
     found = dict(drive.snapshot(), complete=True, seconds=seconds, save_seconds=2.5, rows=900, parts=parts)
