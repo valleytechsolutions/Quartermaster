@@ -95,7 +95,7 @@ class MySounds(Screen, ListMixin):
         path = tones.my_path(tone)
         try:
             if path is not None:
-                path.unlink()
+                tones.delete_sound(path)
         except OSError:
             app.toast("Could not delete it", FAINT)
             return

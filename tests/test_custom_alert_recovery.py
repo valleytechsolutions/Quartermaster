@@ -302,3 +302,89 @@ def test_cancelled_custom_preparation_never_looks_up_or_renders_a_fallback(custo
         player.path("my:custom", "high")
     assert player.audio_status() == before
     assert not (tmp_path / "cache").exists()
+
+
+def converter(monkeypatch, seconds, clock=None):
+    """ffmpeg that takes this many seconds, and the list of its runs."""
+    runs = []
+
+    class Converter:
+        stdout = None
+        returncode = None
+
+        def __init__(self, argv, **kwargs):
+            runs.append(argv)
+            self.left = seconds[0]
+
+        def communicate(self, timeout):
+            if self.returncode is None and self.left > timeout:
+                self.left -= timeout
+                clock.advance(timeout)
+                raise subprocess.TimeoutExpired("ffmpeg", timeout)
+            self.returncode = self.returncode or 0
+            return wav(seconds=.2), None
+
+        def poll(self):
+            return self.returncode
+
+        def kill(self):
+            self.returncode = -9
+
+    monkeypatch.setattr(tones.subprocess, "Popen", Converter)
+    if clock is not None:
+        monkeypatch.setattr(tones, "time", types.SimpleNamespace(monotonic=clock))
+    return runs
+
+
+def test_a_converted_mp3_survives_a_restart_without_ffmpeg(custom, tmp_path, monkeypatch):
+    runs = converter(monkeypatch, [0])
+    first = tones.Player(tmp_path / "before", Child, Clock()).path("my:custom", "high")
+    after = tones.Player(tmp_path / "after", Child, Clock())      # a restart empties the tone cache
+    again = after.path("my:custom", "high")
+    assert again.name.startswith("my-v2-") and again.read_bytes() == first.read_bytes()
+    assert len(runs) == 1 and after.audio_status()["custom_fallbacks"] == 0
+    assert list(tones.my_files()) == ["custom"]
+
+
+def test_a_sound_too_slow_for_an_alert_is_ready_for_the_next_one(custom, tmp_path, monkeypatch):
+    clock = Clock(0)
+    runs = converter(monkeypatch, [40], clock)
+    player = tones.Player(tmp_path / "cache", Child, clock)
+    assert player.path("my:custom", "high").name == "beep-high.wav"
+    worker = player._prepare_thread
+    if worker is not None:
+        worker.join(5)
+    assert player.path("my:custom", "high").name.startswith("my-v2-")
+    assert len(runs) == 2
+
+
+def test_the_warmup_waits_for_a_slow_mp3_but_not_forever(custom, tmp_path, monkeypatch):
+    clock = Clock(0)
+    runs = converter(monkeypatch, [tones.MY_PREPARE_TIMEOUT + 1], clock)
+    player = tones.Player(tmp_path / "cache", Child, clock, cardputer=True)
+    player.prepare([("my:custom", "high"), ("chirp", "high")]).join(5)
+    assert clock() == pytest.approx(tones.MY_PREPARE_TIMEOUT) and len(runs) == 1
+    assert list((tmp_path / "cache").rglob("chirp-high.wav"))
+
+
+def test_a_damaged_or_outdated_copy_is_made_again_and_a_deleted_sound_leaves_none(custom, monkeypatch):
+    runs = converter(monkeypatch, [0])
+    tones.read_sound(custom)
+    copy, = (custom.parent / tones.CONVERTED).iterdir()
+    copy.write_bytes(b"cut short")
+    tones.read_sound(custom)
+    assert len(runs) == 2 and len(tones.read_wav(copy.read_bytes()))
+    custom.write_bytes(b"ID3 another sound under the same name")
+    tones.read_sound(custom)
+    assert len(runs) == 3
+    newer, = (custom.parent / tones.CONVERTED).iterdir()
+    assert newer != copy
+    tones.delete_sound(custom)
+    assert not custom.exists() and not list((custom.parent / tones.CONVERTED).iterdir())
+
+
+def test_a_card_that_cannot_keep_the_copy_still_plays_the_sound(custom, monkeypatch):
+    runs = converter(monkeypatch, [0])
+    (custom.parent / tones.CONVERTED).write_bytes(b"a file is in the way")
+    assert len(tones.read_sound(custom)) and len(tones.read_sound(custom))
+    assert len(runs) == 2

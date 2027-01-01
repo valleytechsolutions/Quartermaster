@@ -261,8 +261,9 @@ def test_mp3_files_copied_in_are_tones_when_ffmpeg_can_play_them(folder, monkeyp
     assert abs(len(samples) - tones.RATE) <= 2 and calls[0][0] == "/usr/bin/ffmpeg"
     assert calls[0][calls[0].index("-t") + 1] == "6" and calls[0][calls[0].index("-i") + 1].endswith(".MP3")
     monkeypatch.setattr(tones.subprocess, "Popen", lambda argv, **kwargs: Decoded(b"", returncode=1))
+    (folder / "broken.mp3").write_bytes(b"ID3")
     with pytest.raises(ValueError):
-        tones.render("my:Power Up (theme)", "high")
+        tones.render("my:broken", "high")
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="no ffmpeg here")
