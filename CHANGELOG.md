@@ -6,12 +6,13 @@
 - **Hold the Scout Cap connection through short stalls.** Readings from Scout wait in a short queue while recording is busy. If the whole device stalls for more than two seconds, readings too old to place are skipped and counted instead of closing the connection. A lost connection is retried over a longer period.
 - **Show a long drive as one entry in Logs.** Logs are still saved in parts of up to 8 MB, because the upload sites limit file size. After the drive is saved, its parts share one entry: the report covers the whole drive, Upload sends every part, and Delete removes every part. Parts left without a performance report, for example after a crash, stay separate.
 - **Finish log parts with less memory.** Closing a full part uses about half the memory in tests, and the final summary is written faster. The performance report now times each step of the save.
+- **Keep your own alert sounds after a restart.** An MP3 had to be converted again after every restart. If the device was too busy to finish in 5 seconds, a short beep played instead. The converted sound is now kept, and the app gets a slow one ready in the background.
 - **Say plainly when a Wi-Fi scan times out.** The notice names the adapter and says that the scan took too long, instead of showing the command.
 - **Say that updates install inside the app.** Check for updates points to Settings > Home Wi-Fi when the device is offline, and its description no longer sends you to the store.
 
 ### Not yet tested on real hardware
 
-- Skipping old Scout readings after a stall, and the single entry in Logs. Both passed automated tests only.
+- Skipping old Scout readings after a stall, the single entry in Logs, and keeping converted alert sounds. These passed automated tests only.
 - 100,000 networks in one drive on this version. Saving a large drive still takes a while: about 15 seconds after 51,863 rows.
 - The DIY package and images on a real Pi.
 

@@ -399,7 +399,7 @@ class SetupServer:
         path = tones.my_files(self.sounds_dir).get(name)
         try:
             if path is not None:
-                path.unlink()
+                tones.delete_sound(path)
         except OSError:
             pass
 
