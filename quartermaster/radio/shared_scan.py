@@ -826,6 +826,11 @@ class Shared:
             with self.lock:
                 self._request_topology_locked()
 
+    def _replacement_locked(self, identity, fingerprint):
+        previous = self.failure_attachments.get(identity)
+        current = _attachment(fingerprint)
+        return previous is not None and current is not None and current != previous
+
     def _reconcile_locked(self):
         changed = False
         for identity, member in tuple(self.members.items()) + tuple(self.waiting.items()):
@@ -834,9 +839,7 @@ class Shared:
                 self._remove_locked(member)
                 changed = True
         for identity, (fp, adapter) in sorted(self.inventory.items()):
-            previous_attachment = self.failure_attachments.get(identity)
-            attachment = _attachment(fp)
-            if previous_attachment is not None and attachment is not None and attachment != previous_attachment:
+            if self._replacement_locked(identity, fp):
                 # A removed USB attachment may finish its old request with an
                 # abort before inventory catches up. That must not permanently
                 # exclude its replacement after several unplug/replug cycles.
@@ -1395,17 +1398,23 @@ class Shared:
         return completed
 
     def _seats_locked(self, eligible):
-        """The adapters that can hold a lease, and the spare ones, which wait instead of scanning over the others.
+        """Keep the working inventory separate from healthy spares that must wait for a seat.
 
         The connection guard keeps its separate capacity; adapters it already holds come first."""
         if len(eligible) <= MAX_USB_SHARES:
             return eligible, {}
-        order = sorted(eligible, key=lambda identity: (
+        # Keep exhausted attachments in inventory for ordinary fallback and
+        # status, but rank only radios that can still take or retain a lease.
+        candidates = [identity for identity, (fp, _) in eligible.items()
+                      if self.physical_failures.get(identity, 0) < MAX_PHYSICAL_FAILURES or
+                      self._member_locked(identity) is not None or self._stall_pending_locked(identity, fp) or
+                      self._replacement_locked(identity, fp)]
+        order = sorted(candidates, key=lambda identity: (
             not self.held(eligible[identity][1]["interface"]), self._member_locked(identity) is None,
             -len(eligible[identity][0][5]), identity))
-        seated = set(order[:MAX_USB_SHARES])
-        return ({identity: item for identity, item in eligible.items() if identity in seated},
-                {identity: item for identity, item in eligible.items() if identity not in seated})
+        spares = set(order[MAX_USB_SHARES:])
+        return ({identity: item for identity, item in eligible.items() if identity not in spares},
+                {identity: item for identity, item in eligible.items() if identity in spares})
 
     def attach(self, adapters):
         if not self.enabled or self.incompatible or self.closed or self._activity_stopped():

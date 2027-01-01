@@ -147,6 +147,65 @@ def test_the_adapters_the_connection_guard_holds_get_the_seats(make):
     assert {member.original["interface"] for member in test.subject.members.values()} == held
 
 
+@pytest.mark.parametrize("selected", [False, True])
+def test_exhausted_adapter_releases_its_seat_only_after_cleanup(make, selected):
+    test = make([radio(i, TRI_BAND) for i in range(1, 7)])
+    if selected:
+        test.adapters[0]["scan_selection"] = ["5"]
+    test.settle()
+    subject = test.subject
+    old = test.sources()[0]
+    member = subject.members[old["radio_id"]]
+    prepared = member.plan.prepare(old, test.halt)
+    subject.physical_failures[member.identity] = shared_scan.MAX_PHYSICAL_FAILURES - 1
+    # The narrower spare would rank below the exhausted adapter.
+    test.adapters.append(radio(7, LOW))
+    spare = test.adapters[-1]["radio_id"]
+    member.plan.proxy.recovery_ok = False
+    try:
+        old["scan_observer"](prepared, "error", .1)
+        sources = test.sources()
+        assert sources[0]["scan_plan"] is sources[-1]["scan_plan"] is subject.paused
+        assert len(subject.members) == 5 and subject.retiring and spare not in subject.members
+    finally:
+        member.plan.proxy.recovery_ok = True
+        if member.plan.cleanup:
+            member.plan.cleanup.join(2)
+
+    sources = test.sources()
+    assert spare in subject.members and len(subject.members) == 6
+    assert subject.members[spare].receipt is None
+    if selected:
+        assert sources[0]["scan_plan"] is subject.paused and sources[0]["scan_selection"] == ["5"]
+    else:
+        assert "scan_plan" not in sources[0] and "scan_observer" not in sources[0]
+    test.settle()
+    assert_partition(subject, TRI_BAND)
+    assert subject.members[spare].receipt and subject.members[spare].current
+    assert subject.physical_failures == {member.identity: shared_scan.MAX_PHYSICAL_FAILURES}
+    assert subject.status["independent_participant_count"] == (0 if selected else 1)
+    assert subject.status["quarantined_participant_count"] == (1 if selected else 0)
+
+
+@pytest.mark.parametrize("previous,current,replaced", [(None, 4, False), (4, None, False), (4, 4, False), (4, 99, True)])
+def test_only_confirmed_replacement_can_rank_against_a_spare(make, previous, current, replaced):
+    test = make([radio(i, TRI_BAND) for i in range(1, 7)] + [radio(7, LOW)])
+    subject = test.subject
+    failed = test.adapters[0]["radio_id"]
+    test.adapters[0]["ifindex"] = current
+    subject.physical_failures[failed] = shared_scan.MAX_PHYSICAL_FAILURES
+    subject.failure_attachments[failed] = ("phy1", previous) if previous else None
+    test.settle()
+    assert_partition(subject, TRI_BAND)
+    assert len(subject.members) == shared_scan.MAX_USB_SHARES
+    if replaced:
+        assert failed in subject.members and failed not in subject.physical_failures
+        assert subject.members[failed].plan.proxy.expected["expected_ifindex"] == current
+    else:
+        assert failed not in subject.members and test.adapters[-1]["radio_id"] in subject.members
+        assert subject.physical_failures[failed] == shared_scan.MAX_PHYSICAL_FAILURES
+
+
 def test_a_spare_with_more_bands_does_not_hold_up_the_six(make):
     test = make([radio(number, LOW) for number in range(1, 7)], held=lambda iface: iface != "wlan7")
     test.settle()

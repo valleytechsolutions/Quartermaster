@@ -1,4 +1,5 @@
 """A full helper defers admission without spending a radio's failure budget."""
+import queue
 import socket
 import threading
 
@@ -70,6 +71,55 @@ def test_capacity_reply_can_arrive_before_hello_is_registered():
     result = helper_client.connect(client=lambda path: Early(connect=lambda _: parent))
     assert result == (None, "error", "busy")
     assert parent.fileno() == -1
+
+
+def test_capacity_reply_survives_a_close_with_hello_unread():
+    parent, peer = socket.socketpair(type=socket.SOCK_SEQPACKET)
+
+    class UnreadHello(helper_client.Client):
+        def _read(self):
+            # Force the peer to close after hello arrived but before the first
+            # client read. Peeking leaves hello queued, as when radiod is full.
+            with peer:
+                peer.settimeout(2)
+                assert b'"cmd":"hello"' in peer.recv(4096, socket.MSG_PEEK)
+                peer.send(b'J{"ok":false,"error":"busy"}')
+            super()._read()
+
+    with parent:
+        result = helper_client.connect(client=lambda path: UnreadHello(connect=lambda _: parent))
+        assert result == (None, "error", "busy")
+        assert parent.fileno() == -1
+
+
+@pytest.mark.parametrize("queued,busy", [
+    (ConnectionResetError(), False), (BlockingIOError(), False), (b"", False),
+    (b'J{"ok":true,"id":1}', False),
+    (b'J{"ok":false,"error":"device busy"}', False),
+    (b'J{"ok":false,"error":"busy","id":1}', False),
+    (b'J{"error":"busy","ok":false}', True),
+])
+def test_reset_checks_once_for_a_queued_capacity_refusal(queued, busy):
+    calls = []
+
+    class Reset:
+        def recv(self, size, flags=0):
+            calls.append(flags)
+            if len(calls) == 1:
+                raise ConnectionResetError()
+            assert len(calls) == 2
+            if isinstance(queued, OSError):
+                raise queued
+            return queued
+
+    client = helper_client.Client()
+    client.sock = Reset()
+    client._next_id = 1
+    answer = client._waiting[1] = queue.Queue()
+    client._read()
+    assert calls == [0, socket.MSG_DONTWAIT]
+    assert client.closed.is_set() and not client._waiting
+    assert answer.get_nowait() == ({"ok": False, "error": "busy"} if busy else None)
 
 
 def test_selected_retries_only_after_delay_and_keeps_bands(full):
