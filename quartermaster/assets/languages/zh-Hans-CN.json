@@ -2923,7 +2923,7 @@
     "With USB monitor mode On, All USB listens with capable USB radios. Auto keeps normal scans too.": "USB 监听模式开启时，所有 USB 使用支持的 USB 无线电接收。自动也保留正常扫描。",
     "With fix": "有定位",
     "Recommended": "建议",
-    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "添加一个适配器时，建议使用\"热门信道\"。\"自动\"均匀扫描所有信道。",
+    "With one added adapter, Popular is recommended. Auto scans every channel evenly.": "添加一个适配器时，建议使用\"热门信道\"。\"自动\"完整扫描所有信道。",
     "With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.": "有两个符合条件的 USB 无线设备时，其中一个进行额外扫描，其余设备完整扫描各自的分配范围。",
     "Wolf whistle": "口哨",
     "World": "全球",
