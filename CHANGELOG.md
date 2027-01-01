@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.19
+
+- **Share channels across up to six eligible USB Wi-Fi adapters.** The radio helper has room for their separate scan leases and capability checks. Once startup and handoffs settle, each participant scans its assigned channels within its supported and selected bands. Additional eligible adapters wait as spares and can join after a seat is released and cleanup finishes. Bands available only on a spare can remain uncovered until it joins. The built-in Wi-Fi keeps its independent scans and internet connection.
+- **Wait for helper capacity without treating it as a broken radio.** A confirmed capacity refusal keeps a bounded retry without consuming a radio's failure attempts. Auto adapters can continue ordinary scanning while waiting when safe fallback is available; explicitly selected bands keep waiting instead of widening the scan. A returning participant completes a fresh qualifying scan before joining the shared plan.
+- **Recognize confirmed USB reattachments.** Check the interface identity consistently during discovery, reject replies from replaced attachments and give a confirmed new attachment a fresh admission attempt. Unreadable or changing identity does not authorize a reset. Existing reset limits, cleanup barriers, saved radio choices and Monitor selection remain in place.
+- **Confirm top-connector USB switching and retry failures.** Check the supply and route controls before remembering a successful switch. Switching makes up to three attempts in total, at least five seconds apart; a changed setting permits another attempt. Keep cap ownership and probe guards, and leave an already powered shared supply on. Software readback does not prove the electrical route changed.
+- **Keep the separate connection and power protections.** The connection guard still handles up to eight adapters, separately from the six shared-channel seats. Power guard retains its existing response to repeated failures of powered-hub children even when their parent hub stays connected.
+
+### Validation and hardware limits
+
+The admission, reconnect, sharing and routing changes have automated regression coverage. Sustained use of six USB ports with mixed Wi-Fi, SDR and LoRa devices, uninterrupted GPS, actual connector switching and long-drive stability still require physical acceptance. This release does not establish a physical USB-hang fix, a six-adapter power rating or a proportional scan-speed increase. Startup, handoff and ordinary fallback scans can overlap.
+
+This is a CardputerZero release. Published DIY packages and image downloads remain at 1.5.18; no new DIY image is part of this release. Earlier physical acceptance limits remain in the entries below.
+
 ## 1.5.18
 
 - **Keep scans moving on a slow card.** Recorded data is still confirmed to storage, but Wi-Fi scans no longer wait for that confirmation. If storage falls too far behind, recording pauses new entries and reports it, as before.

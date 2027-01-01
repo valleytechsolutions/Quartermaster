@@ -113,6 +113,33 @@ radios and the internal internet connection stay protected. See the [monitor gui
 adapters. Leave it on All to retain observations from every band. Disabled or unavailable channels remain
 excluded by the kernel.
 
+## Three or more adapters
+
+Shared-channel scanning can admit up to six eligible USB Wi-Fi adapters. Once each participant has completed the
+required initial scan and the handoff has settled, the participants receive non-overlapping channel assignments
+within their capabilities, saved band choices and current regulatory limits. Scans can overlap during startup,
+handoffs or an independent fallback. The built-in Wi-Fi keeps its own scans and internet connection.
+
+Additional eligible USB adapters wait as spares. A spare can join after a seated adapter leaves and its old lease
+has been restored. Adapters already held by the connection guard take precedence, followed by existing shared
+participants. Bands available only on a waiting spare can remain uncovered until it joins. The connection guard
+still handles up to eight adapters; its capacity is separate from the six shared-channel seats. Monitor and
+direct-scan modes retain their existing behavior.
+
+A participant waiting for the radio helper is different from a spare waiting for a shared seat. A confirmed
+helper-capacity refusal retries at scan boundaries, at least five seconds apart, without using the adapter's
+failure attempts. An **Auto** adapter can keep ordinary scanning while it waits when safe fallback is available.
+An explicit band selection keeps waiting rather than scanning excluded bands. Joining or rejoining sharing
+requires a fresh qualifying scan. A confirmed new USB attachment receives a fresh admission attempt; an
+unreadable or changing interface identity does not authorize a reset or discard the existing reset limits.
+
+Smaller channel assignments do not promise a proportional increase in scan speed. Actual timing depends on the
+adapters, enabled channels, USB path and other activity. Choose hub and supply ratings for the actual connected
+load; a powered hub does not remove controller or bandwidth limits. See [Power and USB hubs](power.md).
+
+**Physical acceptance is still pending:** software tests use simulated adapters. Sustained use of six USB ports
+with mixed Wi-Fi, SDR and LoRa devices and uninterrupted GPS has not yet been confirmed on hardware.
+
 ## Automatic connections during a wardrive
 
 When Wardrive starts, Quartermaster asks NetworkManager to pause automatic connections on disconnected

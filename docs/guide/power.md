@@ -33,7 +33,7 @@ In the summary line during a wardrive ("Adapters: ...", below), a listening adap
 
 ## Use a powered hub for more than one big adapter
 
-A **powered USB hub** has its own power supply. Devices on it take nothing from the Cardputer's port. For more than one big adapter, use a powered hub that can give **3 to 4 A**.
+A **powered USB hub** has its own power supply. Choose its supply and per-port ratings for the actual connected devices and their startup loads. Whether it isolates their power draw from the Cardputer depends on the hub's wiring; the powered-hub label alone does not verify that. Its devices still share the upstream USB controller and bandwidth. Power guard can ease repeated child-device failures even while the hub itself stays connected.
 
 An **unpowered** hub only shares the Cardputer's own power. The hub itself counts as about 50 mA (100 mA at start-up). Quartermaster takes about 900 mA as the most an unpowered hub can pass on to the devices on it. When they add up to more, the Hardware screen says "Unpowered hub: about X of 900 mA" and "Use a powered USB hub for the adapters."
 

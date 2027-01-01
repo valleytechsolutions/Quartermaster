@@ -9,7 +9,7 @@
 
 <p align="center">
   <b>The wardriver for the M5Stack CardputerZero and DIY Raspberry Pi handhelds.</b><br>
-  Wi-Fi, Bluetooth, nodes, aircraft and LoRa mesh. Every radio at once.<br>
+  Wi-Fi, Bluetooth, nodes, aircraft and LoRa mesh. Selected radios working together.<br>
   Clean WiGLE logs. Automatic uploads. Drive Alerts. Recon.
 </p>
 
@@ -41,13 +41,13 @@
   <a href="#settings">Settings</a>
 </p>
 
-Plug in your radios and a GPS, press one key, and drive. Quartermaster finds your hardware by itself and scans on every radio at the same time. It combines repeated sightings while tracking devices and records geolocated observations in WiGLE format. On long drives, an identity heard again after its live record was retired creates another [recorded visit](docs/guide/files.md#the-quartermaster-folder); the live counter is not an exact lifetime count of distinct identities. When the Cardputer or Pi is back online, the logs go to WiGLE, WDGWars and Wardrift on their own.
+Plug in your radios and a GPS, press one key, and drive. Quartermaster finds supported hardware and uses your selected, eligible radios together. Shared-channel scanning has up to six USB Wi-Fi places; additional eligible adapters wait as spares. It combines repeated sightings while tracking devices and records geolocated observations in WiGLE format. On long drives, an identity heard again after its live record was retired creates another [recorded visit](docs/guide/files.md#the-quartermaster-folder); the live counter is not an exact lifetime count of distinct identities. When the Cardputer or Pi is back online, the logs go to WiGLE, WDGWars and Wardrift on their own.
 
 ## Which Quartermaster do I need?
 
-This page is for Quartermaster 1.5.18.
+This page is for Quartermaster 1.5.19.
 
-Quartermaster 1.5.18 keeps scans moving while a slow card confirms its writes, holds the Scout Cap connection through short stalls, and shows a long drive saved in parts as [one entry in Logs](docs/guide/files.md). It keeps the remembered [Scout/LoRa cap switching](docs/guide/switch-cap.md) on supported CardputerZero hosts, [in-app package updates](docs/guide/install.md) and explicit [RTL-SDR/HackRF FM and AM receiver selection](docs/guide/listen-receivers.md). Switching an already fitted cap closes and reopens Quartermaster without another system reboot. After a normal reboot, the app opens its normal menu with header use paused; independent radios and USB GPS remain available, including when no cap is fitted. Use Switch cap to activate the fitted cap when needed. The verified selection then continues across app restarts in that boot. The screen reports ownership or preparation problems instead of guessing which cap is fitted.
+Quartermaster 1.5.19 shares channels across [up to six eligible USB Wi-Fi adapters](docs/guide/wifi-adapters.md#three-or-more-adapters), keeps helper-capacity waits separate from radio failures, and confirms [top-connector USB switching](docs/guide/top-connector.md#choices-and-status) before remembering success. Auto adapters can keep ordinary scanning while waiting when safe fallback is available; selected bands are never widened to get around a wait. Sustained mixed-device USB operation with continuous GPS still needs physical acceptance. It keeps the remembered [Scout/LoRa cap switching](docs/guide/switch-cap.md) on supported CardputerZero hosts, [in-app package updates](docs/guide/install.md) and explicit [RTL-SDR/HackRF FM and AM receiver selection](docs/guide/listen-receivers.md). Switching an already fitted cap closes and reopens Quartermaster without another system reboot. After a normal reboot, the app opens its normal menu with header use paused; independent radios and USB GPS remain available, including when no cap is fitted. Use Switch cap to activate the fitted cap when needed. The verified selection then continues across app restarts in that boot. The screen reports ownership or preparation problems instead of guessing which cap is fitted.
 
 The update also rejects stale USB replies, lets returning adapters qualify for channel sharing again, and improves DIY 6 GHz diagnostics. Controlled USB radios and supported nodes share eligible channels while internal Wi-Fi continues its independent scans. Saved settings, Monitor selection, GPS behavior and recording formats are preserved. See the [channel guide](docs/guide/channel-priority.md), [performance guide](docs/guide/performance.md) and [changelog](CHANGELOG.md) for the behavior and its limits.
 
@@ -64,7 +64,7 @@ and the hardware checks that remain open.
 
 Quartermaster runs on the M5Stack CardputerZero and on a Raspberry Pi with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix) for ROCKNIX.
 
-Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.18 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.18) is the stable application release and keeps the **Latest** badge. The [1.5.18 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) is marked **Pre-release** until it has been tried on a real Pi. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
+Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.19 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.19) is the stable application release and keeps the **Latest** badge. The [1.5.18 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) is marked **Pre-release** until it has been tried on a real Pi. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
 
 The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
@@ -163,7 +163,7 @@ New to Quartermaster? The [user guide](docs/guide/README.md) explains everything
 - [Optional RTL-SDR V4/V4L host tools](docs/guide/rtl-host-tools.md): matched tools and library, explicit selection and rollback without replacing system drivers.
 - [FM and AM receiver selection](docs/guide/listen-receivers.md): RTL-SDR and HackRF listening, receiver limits and validation status.
 
-- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.18.
+- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.19.
 - [Quartermaster in RaspyJack](docs/guide/raspyjack.md): install, update and open it from the RaspyJack menu.
 - [Install and update](docs/guide/install.md) · [First start and the GPS](docs/guide/first-start.md) · [The wardrive screen and keys](docs/guide/wardrive.md) · [Settings](docs/guide/settings.md)
 - [Languages](docs/guide/languages.md): separate regional packs, English fallback and translation review.
@@ -222,7 +222,7 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. An installed app offers **Install** after verifying a matching stable GitHub package and its SHA256 digest. Installation asks for confirmation, requires recording and node work to stop, and preserves settings and logs. Older releases only check. See [the update flow and refusal messages](docs/guide/install.md#install-after-confirmation).
 
-The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.18, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.18 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.18) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
+The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.19, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.19 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.19) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
 
 ### On a DIY Raspberry Pi
 
@@ -284,7 +284,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 
 **Radios**
 
-- **Every supported Wi-Fi adapter at once.** Built-in and any [supported USB adapter](#wi-fi-adapters), single, dual or tri-band, across 2.4, 5 and 6 GHz. On any USB port, through a hub or not. Plug one in or pull one out in the middle of a wardrive and it joins or leaves.
+- **Selected, eligible Wi-Fi adapters together.** Built-in Wi-Fi keeps its independent scans. Up to six eligible [USB Wi-Fi adapters](#wi-fi-adapters) can share enabled 2.4, 5 and 6 GHz channels within their capabilities and saved choices; additional eligible adapters wait as spares. A new or reconnected adapter must qualify before joining. Actual USB, driver and power limits still apply.
 - **Each sweep is read the moment it ends.** Linux tells Quartermaster when a radio has finished a sweep. Quartermaster then reads what it heard and asks for the next sweep, as soon as NetworkManager allows. Everything heard in between goes into the log. See [Getting the most networks](docs/guide/more-networks.md#how-fast-an-adapter-scans).
 - **Bluetooth beside it.** The built-in radio logs Bluetooth LE and classic devices in every wardrive.
 - **No adapter needed.** The built-in Wi-Fi radio, Bluetooth and a GPS make a full wardriver.
@@ -1130,7 +1130,7 @@ On a long drive, memory pressure is checked against the combined detailed Wi-Fi 
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.5.18,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.5.19,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.

@@ -1,8 +1,9 @@
 # Releasing Quartermaster
 
-CardputerZero and the two Waveshare DIY profiles use the same application version, with separate
-packages and release tags. Existing tag workflows build and publish the artifacts. The distribution
-status workflow checks what a user can actually download afterward.
+CardputerZero and the two Waveshare DIY profiles share application source, with separate packages
+and release tags. Their published versions can differ. Publish only the platforms included in the
+release scope. Existing tag workflows build and publish the artifacts; the distribution status
+workflow checks what a user can actually download afterward.
 
 ## Prepare once, build the same source
 
@@ -14,9 +15,11 @@ status workflow checks what a user can actually download afterward.
 3. Use the successful **Tests** run for the exact source commit. A success on an earlier commit is not
    release evidence. Fix failures before tagging. Preserve saved configuration and platform boundaries:
    Standard is CardputerZero's default; PALPack is CardputerZero-only; rotation and HG are Waveshare-only.
-4. Tag the same validated commit as `v<version>` and `pi-v<version>`. The existing **Release**,
-   **Raspberry Pi prerelease** and **Raspberry Pi images** workflows do their builds. Do not dispatch a
-   second build while the first is queued or running. Resume by inspecting its run ID.
+4. For a combined release, tag the same validated commit as `v<version>` and `pi-v<version>`. For a
+   CardputerZero-only release, create only `v<version>` and keep the existing DIY package and image
+   versions in the download guides. The existing **Release**, **Raspberry Pi prerelease** and
+   **Raspberry Pi images** workflows build their respective platforms. Do not dispatch a second build
+   while the first is queued or running. Resume by inspecting its run ID.
 5. Keep CardputerZero as GitHub's **Latest** release. Leave DIY marked prerelease until physical acceptance
    supports promotion. Image publication requires both image builds and both emulated boot checks.
    Emulated startup does not verify a physical screen, power delivery, GPS, RTC or RF reception.
@@ -67,11 +70,15 @@ M5 registry and stock website can also have different cache lifetimes. Check and
 
 ## One distribution check
 
-From a checkout containing this tool, run:
+For an aligned CardputerZero and DIY release, run this from a checkout containing the tool:
 
 ```sh
 python tools/release_status.py --version 1.5.18 --json build/release-status.json --markdown build/release-status.md
 ```
+
+This command assumes both platforms use the specified version. The 1.5.19 CardputerZero release keeps
+DIY downloads at 1.5.18. Verify the requested CardputerZero destinations and the existing DIY links
+separately; do not publish a new Pi package or image to make the combined-version check pass.
 
 Use `--download-images` once when accepting newly published images to stream and hash their full bytes.
 Without it, the report explicitly says image metadata only: it compares GitHub digests, SHA-256 sidecars,

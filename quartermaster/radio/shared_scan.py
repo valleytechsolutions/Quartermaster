@@ -19,6 +19,7 @@ from quartermaster.system.scan_status import SCAN_FAILURE_PHASES
 from quartermaster.system.radio_choices import BANDS, frequency_band
 
 MAX_PARTICIPANTS = 32
+MAX_USB_SHARES = 6
 FRESH_SECONDS = 45.0
 TRANSITION_SECONDS = 120.0
 MAX_RETIRED = 64
@@ -193,6 +194,30 @@ class _Share(selected_scan.Selection):
     def _ordinary_full(self, requested, capabilities):
         return False
 
+    def _retry_admission(self, adapter, halt):
+        controller, identity = self.controller, self.member.identity
+        with controller.lock:
+            # Preserve one preparatory lease at a time. Neither connection
+            # waits on the helper while holding the controller lock.
+            if controller._preparing_usb_locked():
+                raise selected_scan.WaitingForHelper(managed_scan.Capacity.message)
+            controller.retrying = self.member
+        try:
+            super().prepare(adapter, halt)
+            with controller.lock:
+                if (controller.waiting.get(identity) is self.member and not self.closed and
+                        not controller.closed and not controller.retired and
+                        not halt.is_set() and not controller._activity_stopped() and self.held(adapter["interface"])):
+                    controller.members[identity] = controller.waiting.pop(identity)
+                    controller._request_topology_locked()
+                else:
+                    self.close()
+        finally:
+            with controller.lock:
+                controller.retrying = None
+        # Re-enter through the normal full sweep and receipt boundary.
+        raise _Transition("Preparing the selected adapter's shared channels")
+
     def prepare(self, adapter, halt):
         controller = self.controller
         if halt.is_set() or controller._activity_stopped():
@@ -215,7 +240,8 @@ class _Share(selected_scan.Selection):
                 if self.proxy is not None and self.proxy.state not in ("fallback", "restored"):
                     raise _Transition("Shared scan ownership restoration pending")
                 return _ordinary(adapter)
-            if controller.members.get(self.member.identity) is not self.member:
+            waiting = controller.waiting.get(self.member.identity) is self.member
+            if not waiting and controller.members.get(self.member.identity) is not self.member:
                 raise _Transition("Shared scan ownership restoration pending")
             if _fingerprint(adapter) != self.member.fingerprint or self.closed:
                 controller._request_topology_locked()
@@ -234,10 +260,30 @@ class _Share(selected_scan.Selection):
                 self.proxy.apply_tuning_undo()
             return dict(adapter, scan_policy="shared-idle", scan_freqs=(), scan_bands=[])
         if self.proxy is None and not self.held(adapter["interface"]):
-            if "scan_selection" in adapter:
+            if waiting or "scan_selection" in adapter:
                 raise _Transition("Waiting for USB automatic connection protection")
             return _ordinary(adapter)
-        prepared = super().prepare(dict(adapter, scan_selection=list(self.requested)), halt)
+        selected = dict(adapter, scan_selection=list(self.requested))
+        try:
+            if waiting:
+                return self._retry_admission(selected, halt)
+            prepared = super().prepare(selected, halt)
+        except selected_scan.WaitingForGuard as exc:
+            raise _Transition(str(exc)) from None
+        except selected_scan.WaitingForHelper:
+            # Keep the scanner and its retry deadline, but exclude it from
+            # staging and receipt timeouts. Repeated refusals must not keep
+            # restarting the healthy radios' assignments.
+            with controller.lock:
+                if (not controller.closed and not controller.retired and
+                        controller.members.get(self.member.identity) is self.member):
+                    controller.waiting[self.member.identity] = controller.members.pop(self.member.identity)
+                    controller._request_topology_locked()
+                # An ordinary Auto sweep carries no shared receipt. Retry
+                # through this same plan at the next eligible boundary.
+                if not halt.is_set() and controller._waiting_auto_locked(self.member):
+                    return _ordinary(adapter)
+            raise
         controller._recover_link(self.member, halt)
         if controller.tuning_enabled and self.proxy is not None:
             self.proxy.set_tuning(controller.tuning_wanted(self.member))
@@ -260,7 +306,7 @@ class _Share(selected_scan.Selection):
                     scan_result_bands=tuple(self.member.fingerprint[4]))
 
     def failed(self, adapter, exc):
-        if isinstance(exc, _Transition):
+        if isinstance(exc, (_Transition, selected_scan.WaitingForHelper)):
             return
         with self.controller.lock:
             failure = managed_scan.checked_failure(getattr(self.proxy, "last_failure", None))
@@ -303,6 +349,8 @@ class Shared:
         self.closed = self.retired = False
         self.generation = 0
         self.members, self.node_rows, self.node_expected, self.node_targets = {}, {}, {}, {}
+        self.waiting = {}
+        self.retrying = None
         self.node_signatures = {}
         self.node_receipts = {}
         self.node_transition = {}
@@ -545,6 +593,7 @@ class Shared:
             self.recovery_state, self.recovery_due = "retrying", None
             self.retired, self.recoverable, self.ordinary_restored = False, False, False
             self.members.clear()
+            self.waiting.clear()
             self.retiring.clear()
             self.node_rows, self.node_signatures = {}, {}
             self.node_targets, self.node_expected = {}, {}
@@ -603,17 +652,19 @@ class Shared:
             self._retire_locked("Channel sharing did not complete; restoring ordinary scans")
 
     def _quarantine_locked(self, member):
-        if self.closed or self.retired or self._activity_stopped() or self.members.get(member.identity) is not member:
+        if self.closed or self.retired or self._activity_stopped() or \
+                self._member_locked(member.identity) is not member:
             return
-        incarnation = _incarnation(member.fingerprint)
-        if incarnation not in self.quarantined:
+        # Keep the cooldown with its failure count. A transient unknown
+        # ifindex changes the fingerprint but cannot prove a replacement.
+        if member.identity not in self.quarantined:
             if len(self.quarantined) >= MAX_INCARNATIONS or len(self.physical_failures) >= MAX_INCARNATIONS and \
                     member.identity not in self.physical_failures:
                 self._retire_locked("Too many changed radio identities; restoring ordinary scans")
                 return
             self.physical_failures[member.identity] = self.physical_failures.get(member.identity, 0) + 1
             self.failure_attachments[member.identity] = _attachment(member.fingerprint)
-            self.quarantined[incarnation] = self.clock() + RETRY_SECONDS * self.physical_failures[member.identity]
+            self.quarantined[member.identity] = self.clock() + RETRY_SECONDS * self.physical_failures[member.identity]
         self._remove_locked(member)
         self._request_topology_locked()
 
@@ -718,11 +769,26 @@ class Shared:
         elif record.state not in ("unsupported", "failed", "exhausted"):
             record.state = "verified" if record.attempts else "clear"
 
+    def _member_locked(self, identity):
+        return self.members.get(identity) or self.waiting.get(identity)
+
+    def _waiting_auto_locked(self, member):
+        return (not self.closed and not self.retired and not self._activity_stopped() and
+                self.waiting.get(member.identity) is member and "scan_selection" not in member.original and
+                not member.plan.closed and member.plan.proxy is None and self.retrying is not member and
+                not any(self._collides(member.original, m) for m, _ in self.retiring.values()))
+
+    def _seats_full_locked(self):
+        # A displaced worker still occupies its seat until restoration
+        # is confirmed, even if the spare has a different interface.
+        return len(self.members) + len(self.waiting) + len(self.retiring) >= MAX_USB_SHARES
+
     def _remove_locked(self, member):
         if len(self.retiring) >= MAX_RETIRED:
             self._retire_locked("Too many pending radio restorations; restoring ordinary scans")
             return
         self.members.pop(member.identity, None)
+        self.waiting.pop(member.identity, None)
         self.retiring[id(member)] = (member, self.clock() + TRANSITION_SECONDS)
         member.plan.close()
 
@@ -741,6 +807,7 @@ class Shared:
         # Use the current incarnation, not a reused interface or an old scan
         # plan. A colliding new owner must fence old callbacks too.
         return not any(self._collides(adapter, member) for member in self.members.values()) and \
+            not any(self._collides(adapter, member) for member in self.waiting.values()) and \
             not any(self._collides(adapter, member) for member, _ in self.retiring.values())
 
     def _restore_retiring(self):
@@ -761,7 +828,7 @@ class Shared:
 
     def _reconcile_locked(self):
         changed = False
-        for identity, member in tuple(self.members.items()):
+        for identity, member in tuple(self.members.items()) + tuple(self.waiting.items()):
             candidate = self.inventory.get(identity)
             if candidate is None or candidate[0] != member.fingerprint or member.plan.closed:
                 self._remove_locked(member)
@@ -778,15 +845,17 @@ class Shared:
                 # full-sweep receipt still gate the replacement's ownership.
                 self.physical_failures.pop(identity, None)
                 self.failure_attachments.pop(identity, None)
-            incarnation = _incarnation(fp)
+                self.quarantined.pop(identity, None)
             pending_recovery = self._stall_pending_locked(identity, fp)
-            if identity in self.members or self.clock() < self.quarantined.get(incarnation, 0.) or \
+            if self._member_locked(identity) or self.clock() < self.quarantined.get(identity, 0.) or \
                     pending_recovery and not self._stall_due_locked(identity, fp) or \
                     self.physical_failures.get(identity, 0) >= MAX_PHYSICAL_FAILURES and not pending_recovery or \
                     any(self._collides(adapter, m) for m, _ in self.retiring.values()):
                 continue
-            self.quarantined.pop(incarnation, None)
-            if len(self.members) + len(self.node_rows) >= MAX_PARTICIPANTS:
+            if self._seats_full_locked():
+                continue
+            self.quarantined.pop(identity, None)
+            if len(self.members) + len(self.waiting) + len(self.node_rows) >= MAX_PARTICIPANTS:
                 self._retire_locked("Too many scan participants; restoring ordinary scans")
                 break
             member = _Member(identity, fp, _ordinary(adapter))
@@ -799,7 +868,9 @@ class Shared:
 
     def _cleanup(self):
         # No coordinator state lock across lease cleanup or node callbacks.
-        for member in tuple(self.members.values()) + tuple(m for m, _ in self.retiring.values()):
+        with self.lock:
+            owners = tuple(self.members.values()) + tuple(self.waiting.values()) + tuple(m for m, _ in self.retiring.values())
+        for member in owners:
             member.plan.close()
         if self.ticket is not None:
             try:
@@ -810,7 +881,7 @@ class Shared:
                 pass
         with self.lock:
             restored = self.ticket is None and all(m.plan.proxy is None or m.plan.proxy.state in ("fallback", "restored")
-                for m in tuple(self.members.values()) + tuple(m for m, _ in self.retiring.values()))
+                                                   for m in owners)
             self.ordinary_restored = restored
             self.phase = "ordinary" if restored and not self.closed else "restoring"
 
@@ -896,8 +967,11 @@ class Shared:
             member.pending_steady = False
         self._stage_usb_locked()
 
+    def _preparing_usb_locked(self):
+        return self.retrying is not None or any(not m.ready and m.current is not None for m in self.members.values())
+
     def _stage_usb_locked(self):
-        if any(not member.ready and member.current is not None for member in self.members.values()):
+        if self._preparing_usb_locked():
             return  # Finish one preparatory sweep before starting another lease.
         for identity in sorted(self.members):
             member = self.members[identity]
@@ -1320,6 +1394,19 @@ class Shared:
                     self.internal_receipts.pop(fingerprint, None)
         return completed
 
+    def _seats_locked(self, eligible):
+        """The adapters that can hold a lease, and the spare ones, which wait instead of scanning over the others.
+
+        The connection guard keeps its separate capacity; adapters it already holds come first."""
+        if len(eligible) <= MAX_USB_SHARES:
+            return eligible, {}
+        order = sorted(eligible, key=lambda identity: (
+            not self.held(eligible[identity][1]["interface"]), self._member_locked(identity) is None,
+            -len(eligible[identity][0][5]), identity))
+        seated = set(order[:MAX_USB_SHARES])
+        return ({identity: item for identity, item in eligible.items() if identity in seated},
+                {identity: item for identity, item in eligible.items() if identity not in seated})
+
     def attach(self, adapters):
         if not self.enabled or self.incompatible or self.closed or self._activity_stopped():
             return adapters
@@ -1336,6 +1423,7 @@ class Shared:
             fallback = dict((fp[0], (fp, a)) for fp, a in self._eligible(adapters, allow_connected=True))
             internal = dict(self._eligible(adapters, internal=True))
             with self.lock:
+                eligible, spare = self._seats_locked(eligible)
                 self.internal = internal
                 self.internal_inventory = tuple(_fingerprint(a) for a in adapters
                                                 if a.get("external") is False and not a.get("disabled"))
@@ -1365,7 +1453,7 @@ class Shared:
                 present = [tuple(a.get(k) for k in ("radio_id", "interface", "phy", "ifindex",
                                                    "usb_id", "driver", "mac")) for a in adapters]
                 self.tuning_eased = {identity for identity in self.tuning_eased if identity in present}
-                for identity, (fp, _) in eligible.items():
+                for identity, (fp, _) in (*eligible.items(), *spare.items()):
                     self._target_locked(("usb", identity), fp[5])
                 if not self.retired:
                     self._reconcile_locked()
@@ -1374,7 +1462,7 @@ class Shared:
                 out = []
                 for adapter in adapters:
                     fp = _fingerprint(adapter)
-                    member = self.members.get(adapter.get("radio_id"))
+                    member = self._member_locked(adapter.get("radio_id"))
                     if member is None and self.retired:
                         member = next((m for m in self.members.values() if any(adapter.get(k) and
                             adapter.get(k) == m.original.get(k) for k in ("interface", "phy"))), None)
@@ -1386,10 +1474,13 @@ class Shared:
                     elif member is not None:
                         out.append(dict(adapter, scan_plan=member.plan, shared_scan=True,
                                         scan_observer=self._observer(member)))
+                    elif adapter.get("radio_id") in spare and not self.retired:
+                        out.append(dict(adapter, scan_plan=self.paused, shared_scan=True))
                     elif self._ordinary_fallback_locked(adapter):
                         out.append(_ordinary(adapter))
-                    elif any(self._collides(adapter, m) for m, _ in self.retiring.values()) or \
-                            fp is not None and (_incarnation(fp) in self.quarantined or
+                    elif (not self.retired and adapter.get("radio_id") in eligible and self._seats_full_locked()) or \
+                            any(self._collides(adapter, m) for m, _ in self.retiring.values()) or \
+                            fp is not None and (fp[0] in self.quarantined or
                                 self.physical_failures.get(adapter.get("radio_id"), 0) >= MAX_PHYSICAL_FAILURES):
                         out.append(dict(adapter, scan_plan=self.paused, shared_scan=True))
                     elif fp in self.internal_tokens:
@@ -1482,10 +1573,14 @@ class Shared:
                 remaining = min(300., max(0., until - now))
             ordinary = {identity for identity, (_, adapter) in self.inventory.items()
                         if self._ordinary_fallback_locked(adapter)}
-            return {"policy": "shared", "state": "stopped" if self.closed else self.state,
+            ordinary.update(k for k, member in self.waiting.items() if self._waiting_auto_locked(member))
+            waiting = bool(self.waiting) and not (self.retired or self.closed)
+            state = "pending" if waiting and not self.members and not self.node_rows else self.state
+            return {"policy": "shared", "state": "stopped" if self.closed else state,
                     "visit_mode": self.visit_mode, "priority_usb_participant_count": len(priority),
                     "full_usb_participant_count": full_count,
-                    "phase": self.phase, "reason": self.reason, "generation": self.generation,
+                    "phase": self.phase, "generation": self.generation,
+                    "reason": managed_scan.Capacity.message if waiting else self.reason,
                     "ordinary_restored": self.ordinary_restored,
                     "reason_code": self.reason_code, "recovery_state": self.recovery_state,
                     "recovery_attempts": self.recovery_attempts, "recovery_max_attempts": RECOVERY_LIMIT,
@@ -1499,9 +1594,9 @@ class Shared:
                         for identity, record in self.stalls.items() if identity in self.fallback_inventory],
                     "topology_epoch": self.topology_epoch,
                     "quarantined_participant_count": min(MAX_PARTICIPANTS, len(self.suspended_nodes) + sum(
-                        k not in ordinary and (_incarnation(fp) in self.quarantined or
+                        k not in ordinary and (k in self.quarantined or
                             self.physical_failures.get(k, 0) >= MAX_PHYSICAL_FAILURES)
-                        for k, (fp, _) in self.inventory.items())),
+                        for k in self.inventory)),
                     "recovering_participant_count": len(self.retiring),
                     "popular_history_ready": self.popular_history_ready,
                     "popular_channel_count": self.popular_channel_count,

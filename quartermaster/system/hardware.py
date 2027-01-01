@@ -36,6 +36,8 @@ NODE_GPIO = "gpio"
 TOP_PORT_POWER = Path("/sys/class/leds/ext_5v_out/brightness")
 # Turns the D+ and D- pins of the top port into the fourth port of the USB hub, for a USB board on the top port.
 TOP_USB = Path("/sys/class/leds/ext_usb_gpio_fun/brightness")
+# How often a control just written is read before it counts as failed, and the pause between two reads.
+CONTROL_READS, CONTROL_PAUSE = 3, 0.01
 
 # Driver name -> chipset family, for the adapter line in the UI.
 DRIVER_CHIPSETS = {
@@ -276,6 +278,7 @@ def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
         names = []
     for name in names:
         base = Path(sys_net) / name
+        index = _read(base / "ifindex")
         phy = _read(base / "phy80211" / "name")
         try:
             driver = (base / "device" / "driver").resolve().name
@@ -329,6 +332,13 @@ def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
             "mac": _read(base / "address").upper(), "type": _read(base / "type"),
             "autosuspend": _read(usb / "power" / "control") if usb is not None else "",
         })
+        # A name can be reused while the capability probe runs. Only publish
+        # a kernel attachment if both ends of discovery agree. The persistent
+        # radio ID above must remain independent of kernel numbering.
+        if (re.fullmatch(r"[1-9][0-9]{0,9}", index) and int(index) <= 0x7fffffff and
+                re.fullmatch(r"phy[0-9]+", phy) and phy == _read(base / "phy80211" / "name") and
+                index == _read(base / "ifindex")):
+            adapters[-1]["ifindex"] = int(index)
     _mark_radio_identity_collisions(adapters)
     # External adapters first: they are why the user plugged them in.
     adapters.sort(key=lambda a: (not a["external"], -len(a["bands"]), a["interface"]))
@@ -487,21 +497,53 @@ def node_top_port(dev=Path("/dev"), power=TOP_PORT_POWER, cmdline=Path("/proc/cm
 
 
 
+def _control_on(path):
+    """Whether a supply or pin switch reads as on, at any brightness. None when it gives no usable answer."""
+    try:
+        value = int(path.read_text().strip())
+    # A read the kernel answers with "try again" reaches Python as a TypeError.
+    except (OSError, TypeError, ValueError):
+        return None
+    return value > 0 if value >= 0 else None
+
+
+def _set_control(path, on):
+    """Write a supply or pin switch and read it back a few times. True only once it reads as asked."""
+    path.write_text("255" if on else "0")
+    for attempt in range(CONTROL_READS):
+        if attempt:
+            time.sleep(CONTROL_PAUSE)
+        if _control_on(path) is on:
+            return True
+    return False
+
+
 def set_top_usb(on, switch=TOP_USB, power=TOP_PORT_POWER):
     """Make the D+ and D- pins of the top port a USB port (on) or GPIO pins again (off), with 5 V on the port for a
     USB board. A device on it then shows up like any other USB device. False where the CardputerZero's switch is
-    missing or cannot be set. A Cap LoRa-1262 requires GPIO already selected; TopUsb defers USB activation while
-    that cap owns the pins or its discovery probe is still releasing them."""
-    switch, power = Path(switch), Path(power)
-    if not switch.exists():
-        return False
+    missing, cannot be set or does not read back as asked. The pins become USB only once the 5 V reads as on; a
+    device without that supply switch goes without the check. A Cap LoRa-1262 requires GPIO already selected; TopUsb
+    defers USB activation while that cap owns the pins or its discovery probe is still releasing them."""
+    on, switch, power = bool(on), Path(switch), Path(power)
     try:
-        if on and power.exists() and power.read_text().strip() == "0":
-            power.write_text("255")
-        switch.write_text("255" if on else "0")
+        # exists() can turn a status error into False on newer Python versions.
+        # Only a genuinely missing supply is optional; other errors fail closed.
+        switch.stat()
+        powered_control = False
+        if on:
+            try:
+                power.stat()
+            except FileNotFoundError:
+                pass
+            else:
+                powered_control = True
+        if powered_control:
+            powered = _control_on(power)
+            if powered is None or not powered and not _set_control(power, True):
+                return False
+        return _set_control(switch, on)
     except OSError:
         return False
-    return True
 
 
 def gps_candidates(sys_tty=SYS_TTY, dev=Path("/dev"), extra=(), *, cardputer=True):

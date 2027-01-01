@@ -111,6 +111,7 @@ band after work is divided.
 | Stock, one USB adapter and Scout | The USB adapter and Scout split only frequencies each can perform. Only a capable USB adapter can take 6 GHz. |
 | Stock, mixed dual-band and tri-band USB adapters | Both USB adapters participate. Frequencies available only to the tri-band adapter stay with it; overlapping capabilities can be divided. |
 | Stock, two tri-band USB adapters and Scout | Both USB adapters and Scout share the permitted target. Two radios can have the same band labels while receiving different channels. |
+| Stock or DIY, three to six eligible USB adapters | Settled shares partition the permitted target within each adapter's capabilities. Additional eligible USB adapters wait as spares; bands available only on a spare can remain uncovered until it joins. The connection guard's eight-adapter limit is separate from these six seats. |
 | Multiple verified native nodes, with or without USB adapters | Each qualified local node or `coord1` wireless leaf receives an exact share within its own capabilities and saved Wi-Fi bands. Other receivers remain independent. |
 
 The built-in radio keeps ordinary NetworkManager scans and its internet connection. Internal scanning

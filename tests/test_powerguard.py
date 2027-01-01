@@ -271,6 +271,35 @@ def link(root, iface, port):
     os.symlink(root / "usb" / port / (port + ":1.0"), root / "net" / iface / "device")
 
 
+def test_powered_hub_children_restarting_twice_are_eased_while_parent_stays_up(tmp_path):
+    clock = Clock()
+    usb = tmp_path / "usb"
+    device(usb, "usb1", "1d6b:0002", devnum="1", hub="e0")
+    device(usb, "1-1", "0424:2514", devnum="2", hub="e0")
+    device(usb, "1-1.4", "05e3:0610", devnum="3", hub="e0", product="Powered hub")
+    fleet = [dict(ALFA, interface="wlan%d" % n, phy="phy%d" % n) for n in range(1, 4)]
+    for n, adapter in enumerate(fleet, 1):
+        port = "1-1.4.%d" % n
+        device(usb, port, "0e8d:7961", devnum=str(n + 3), wifi=True)
+        link(tmp_path, adapter["interface"], port)
+    guard = guard_for(tmp_path, clock, usb=usb)
+    guard.start(fleet)
+    assert all(item["powered"] for item in guard.load["devices"])
+    assert guard.load["ma"] == 0
+    actions = []
+    for attempt in (1, 2):
+        for n in range(1, 4):
+            (usb / ("1-1.4.%d" % n) / "devnum").write_text(str(attempt * 10 + n))
+        clock.tick()
+        actions += guard.check(fleet)
+        if attempt == 1:
+            assert not actions and guard.troubles == 0
+    assert (usb / "1-1.4" / "devnum").read_text() == "3\n"
+    assert actions == [("space", "wlan2", powerguard.SPACE), ("space", "wlan3", powerguard.SPACE)]
+    assert guard.troubles == 1 and not guard.stuck
+    guard.stop()
+
+
 def test_reseating_a_hub_by_hand_is_not_trouble(tmp_path):
     clock = Clock()
     usb = owner_rig(tmp_path)

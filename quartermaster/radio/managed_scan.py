@@ -40,7 +40,9 @@ PHY = re.compile(r"phy[0-9]+\Z")
 def failure_record(exc, phase):
     """Keep a bounded diagnostic, never raw helper output or device identity."""
     message = str(exc)[:256].lower()
-    if isinstance(exc, TimeoutError) or "timed out" in message or "timeout" in message:
+    if isinstance(exc, Capacity):
+        category = "capacity"
+    elif isinstance(exc, TimeoutError) or "timed out" in message or "timeout" in message:
         category = "timeout"
     elif getattr(exc, "errno", None) in (16,) or "(-16)" in message or "device or resource busy" in message:
         category = "busy"
@@ -83,6 +85,18 @@ class Declined(RuntimeError):
     """The optional split was declined and ordinary scanning is safe."""
 
 
+class Capacity(Declined):
+    """The helper refused a new client before it could take ownership."""
+    message = "Radio helper is busy, waiting for a free session"
+
+
+def admission_client(connect):
+    client, state, detail = connect()
+    if client is None and state == "error" and detail == "busy":
+        raise Capacity(Capacity.message)
+    return client
+
+
 class Lease:
     def __init__(self, system, journal, connect=helper_client.connect, sleep=time.sleep, feature=FEATURE):
         self.feature = feature
@@ -111,7 +125,7 @@ class Lease:
 
     def _helper(self):
         if self.client is None:
-            client, _, _ = self.connect()
+            client = admission_client(self.connect) if self.phase == "preflight" else self.connect()[0]
             if client is None:
                 raise Declined("Radio helper unavailable; scanning all bands")
             if self.feature not in (getattr(client, "features", None) or ()):
@@ -535,6 +549,8 @@ class Proxy:
         if state == "pending":
             raise Pending("USB scan ownership restoration pending")
         if state == "fallback":
+            if value.get("cmd") == "open" and failure == {"phase": "preflight", "category": "capacity"}:
+                raise Capacity(Capacity.message)
             if self.journal_key is not None and self.last_failure:
                 raise Declined(self.failure_message())
             raise Declined("Selected-band scan unavailable; waiting for recovery" if self.journal_key is not None else
