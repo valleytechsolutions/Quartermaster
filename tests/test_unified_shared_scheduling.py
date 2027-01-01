@@ -30,6 +30,13 @@ class History:
         self.closes += 1
 
 
+@pytest.fixture(autouse=True)
+def whole_band_timing(monkeypatch):
+    """The short frequency lists here stand for the long ones of a real radio."""
+    monkeypatch.setattr(popular_visits, "FULL_SHARE", 1)
+    monkeypatch.setattr(popular_visits, "BONUS_LEAST_SHARE", 1)
+
+
 @pytest.fixture
 def make(tmp_path):
     items = []

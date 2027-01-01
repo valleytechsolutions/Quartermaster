@@ -33,11 +33,11 @@ request must be a subset of its pinned current share, and every full request mus
 Changes to a share invalidate visit evidence from the previous generation.
 
 A USB participant using popular visits follows `radio.popular_visits`. A full assigned sweep is due 20
-seconds after the last completed one, well inside the 45-second life of a coverage receipt. Between full
+seconds after the last completed one for a share of 98 channels, less by the square of a smaller share, well inside the 45-second life of a coverage receipt. Between full
 sweeps, quick sweeps (every 2.4 and 5 GHz channel of the share and a third of its preferred 6 GHz channels)
 alternate with a bonus visit to the channels with the best recent yield: networks new to the session per
 visit, both halved every 30 seconds. A bonus visit has at most eight channels and at most a quarter of the
-share. A quick sweep that covers the whole share is a full sweep and renews its receipt. Failed or stale
+share; shares under 28 channels get none. A quick sweep that covers the whole share is a full sweep and renews its receipt. Failed or stale
 completions advance nothing, and a changed share requires full coverage as before. This is a
 request-frequency policy, not a driver dwell control or proof of faster physical scanning.
 

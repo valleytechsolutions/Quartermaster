@@ -2,13 +2,16 @@
 
 ## Unreleased
 
-- **Find more networks with Popular.** Popular visits 2.4 and 5 GHz channels more often and returns to the channels where the current drive is finding new networks. It no longer needs saved drives to start. 6 GHz gets fewer visits, so choose Auto when 6 GHz matters most.
+- **Share channels between any mix of USB Wi-Fi adapters.** The radio helper had room for two adapters, so a third one scanned every channel over the other two. Each adapter now gets its own channels, whether it is 2.4 GHz only, dual-band or tri-band, on the CardputerZero and on a DIY Pi. Up to 16 adapters scan at once; any beyond that wait as spares. With six tri-band adapters, each takes about a sixth of the 2.4, 5 and 6 GHz channels.
+- **Find more networks with Popular.** Popular visits 2.4 and 5 GHz channels more often and returns to the channels where the current drive is finding new networks. It no longer needs saved drives to start. With one or two adapters, 6 GHz gets fewer visits. The more adapters share the work, the closer Popular stays to full sweeps, so 6 GHz loses less.
 - **Use the same visits in Full + popular.** One USB radio scans like Popular while the others keep full sweeps. The radio with the most 2.4 and 5 GHz channels is chosen.
-- Auto and Monitor mode are unchanged.
+- **Leave adapters on a powered hub alone.** When USB power runs short, Power guard no longer slows or pauses adapters on a hub with its own power, unless that hub drops off itself.
+- Auto with one or two adapters, Monitor mode and every saved setting stay the same.
 
 ### Not yet tested on real hardware
 
-- The new visits passed automated tests and a simulation only. They need a drive against Auto on the same route.
+- Three or more adapters at once. Sharing between 3 to 16 passed automated tests with simulated adapters only.
+- The new Popular visits passed automated tests and a simulation only. They need a drive against Auto on the same route.
 
 ## 1.5.18
 

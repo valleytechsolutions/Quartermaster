@@ -43,6 +43,23 @@ def test_first_sweep_is_full_then_every_low_channel_returns_with_a_third_of_the_
     assert set.union(*spread) == set(filter(preferred_6ghz, SIX))
 
 
+def test_the_full_sweep_returns_sooner_to_a_smaller_share():
+    def wait(size):
+        return schedule((LOW + SIX)[:size])[2].full_seconds
+
+    whole = LOW + tuple(range(5500, 5721, 20)) + tuple(range(5745, 5886, 20)) + SIX
+    assert schedule(whole)[2].full_seconds == FULL_SECONDS
+    assert 4 < wait(49) < 6 and wait(17) < 1 and wait(17) < wait(33) < wait(49)
+
+
+def test_a_small_share_gets_no_bonus_visits():
+    clock, live, plan = schedule(LOW[:12] + SIX[:4])
+    live.found({LOW[0]: 50})
+    for _ in range(6):
+        values, _ = sweep(clock, plan, .2)
+        assert set(LOW[:12]) <= values
+
+
 def test_disabled_or_six_ghz_only_shares_keep_full_sweeps():
     for permitted, enabled in ((LOW + SIX, False), (SIX, True)):
         clock, live, plan = schedule(permitted, enabled=enabled)
@@ -53,7 +70,7 @@ def test_disabled_or_six_ghz_only_shares_keep_full_sweeps():
 def test_full_sweep_returns_on_its_timer_and_a_failed_one_stays_due():
     clock, _, plan = schedule()
     sweep(clock, plan)
-    clock.now += FULL_SECONDS
+    clock.now += plan.full_seconds + .01
     assert plan.next()[1] == "full"
     clock.now = 101.0
     assert plan.next()[1] == "full"

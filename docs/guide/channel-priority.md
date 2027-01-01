@@ -129,9 +129,9 @@ name or detecting a USB device is not enough.
 
 ## What full and priority sweeps mean
 
-The first requested sweep covers the full assigned share, and a full sweep returns 20 seconds after the
-last completed one. Together they keep every assigned channel covered, including all enabled 6 GHz
-channels. A failed, aborted or expired scan is not counted as a completed sweep. The 20 seconds are a
+The first requested sweep covers the full assigned share, and a full sweep returns up to 20 seconds
+after the last completed one. Together they keep every assigned channel covered, including all enabled 6 GHz
+channels. A failed, aborted or expired scan is not counted as a completed sweep. The time is a
 scheduling threshold: scans in progress, recovery and configured pauses can delay the next request.
 
 Between full sweeps, a USB radio using popular visits alternates two shorter requests:
@@ -145,6 +145,12 @@ Between full sweeps, a USB radio using popular visits alternates two shorter req
 **The tradeoff is 6 GHz.** A full 6 GHz pass takes about half of a three-band sweep, so visiting it less
 often leaves more time for 2.4 and 5 GHz. Expect fewer 6 GHz networks than in Auto. A radio whose share
 has only 6 GHz channels keeps full sweeps. Choose Auto when 6 GHz matters most.
+
+**Several adapters change the balance.** Each one has a smaller share and finishes it sooner, so full sweeps
+return sooner too: after 20 seconds with one three-band adapter, about 5 with two and under 1 with six. A
+share of fewer than 28 channels gets no bonus visits. With four or more adapters Popular is therefore close
+to Auto, and neither leaves much to gain. This works for any mix of 2.4 GHz only, dual-band and three-band
+adapters, on the CardputerZero and on a DIY Pi.
 
 Counts of new networks are kept per channel, in memory, for the current session only. Popular visits
 never use a frequency from another participant's share, shorten firmware dwell times, extend regulatory

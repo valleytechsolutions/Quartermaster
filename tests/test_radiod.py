@@ -319,7 +319,10 @@ def test_another_connection_cannot_touch_a_monitor_it_did_not_start(radios):
     vif = ask(sess, cmd="monitor_start", iface="wlan2")["vif"]
     assert ask(other, cmd="monitor_stop", vif=vif)["error"] == "not this connection's monitor"
     assert ask(other, cmd="capture", vif=vif)["ok"] is False
-    assert helper.open_session(lambda data: None) is None
+    spare = [helper.open_session(lambda data: None) for _ in range(radiod.MAX_CLIENTS - 2)]
+    assert None not in spare and helper.open_session(lambda data: None) is None
+    for unused in spare:
+        helper.close_session(unused)
     assert ask(other, cmd="monitor_start", iface="wlan1")["ok"]
     for n in range(3, 8):
         radios.add("wlan%d" % n, "phy%d" % n, "mt7921u", mac="00:c0:ca:00:00:0%d" % n)

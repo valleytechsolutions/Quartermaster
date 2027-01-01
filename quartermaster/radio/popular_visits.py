@@ -5,6 +5,10 @@ its coverage receipts. Between full sweeps, a quick sweep visits all the 2.4 and
 preferred 6 GHz channels, and a short bonus visit returns to the channels that gave the most new networks lately.
 Until this drive has found any, the channels learned from saved drives take the bonus visits.
 
+The smaller the share, the sooner the full sweep returns. With several adapters a full sweep is short, so skipping
+6 GHz would save little and lose networks there, and a small share gets no bonus visits: the gap between two
+requests would cost as much as the visit, and each one is another result to read.
+
 The idea of bonus visits by recent yield comes from ESP32DualBandWardriver by justcallmekoko (MIT); no code was
 taken. Only counts per frequency are kept, in memory, and nothing here names a network or a place.
 """
@@ -18,6 +22,8 @@ from quartermaster.system import faults
 from quartermaster.system.radio_choices import frequency_band
 
 FULL_SECONDS = 20.0
+FULL_SHARE = 98
+BONUS_LEAST_SHARE = 28
 PSC_PARTS = 3
 BONUS_MOST = 8
 BONUS_SHARE = 4
@@ -102,6 +108,7 @@ class Scheduler:
     def _split(self):
         self.base = tuple(f for f in self.permitted if frequency_band(f) != "6")
         self.preferred = tuple(f for f in self.permitted if preferred_6ghz(f))
+        self.full_seconds = FULL_SECONDS * min(1.0, len(self.permitted) / FULL_SHARE) ** 2
 
     def _seeded(self):
         seeded = tuple(f for f in self.learned if f in self.base)
@@ -118,10 +125,11 @@ class Scheduler:
         now = self.clock()
         retry = self.pending is not None and self.pending[1] == "full"
         if not self.enabled or not self.base or retry or self.last_full is None or \
-                not 0 <= now - self.last_full < FULL_SECONDS:
+                not 0 <= now - self.last_full < self.full_seconds:
             self.pending = self.permitted, "full"
             return self.pending
-        bonus = (self.live.best(self.permitted) or self._seeded()) if self.bonus_due else ()
+        bonus = (self.live.best(self.permitted) or self._seeded()) if self.bonus_due and \
+            len(self.permitted) >= BONUS_LEAST_SHARE else ()
         quick = bonus or tuple(sorted(self.base + self.preferred[self.part::PSC_PARTS]))
         self.pending = quick, "full" if quick == self.permitted else "priority"
         self._bonus = bool(bonus)
