@@ -40,8 +40,8 @@ The built-in Wi-Fi keeps that responsibility when it provides internet access. M
 rate rather than assuming the same timing as a disconnected USB adapter.
 
 All three [Channel priority choices](channel-priority.md) use the same shared allocation. Auto scans
-full assigned shares. Popular + full sweeps adds learned-channel revisits within each eligible USB
-share; Full + popular (2 USB) gives one stable USB that visit pattern when at least two can participate.
+full assigned shares. Popular + full sweeps visits 2.4 and 5 GHz more often within each eligible USB
+share and 6 GHz less often; Full + popular (2 USB) gives one stable USB that visit pattern when at least two can participate.
 A shorter priority sweep is not equivalent to a faster full assigned sweep, and rare-channel networks
 can be delayed or missed while moving. Compare coverage and unique-network yield across the schedules.
 

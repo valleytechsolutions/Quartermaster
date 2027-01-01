@@ -13,7 +13,8 @@ import statistics
 import threading
 import time
 
-from quartermaster.radio import autoconnect, channel_priority, helper_client, managed_scan, selected_scan, work_plan
+from quartermaster.radio import (
+    autoconnect, channel_priority, helper_client, managed_scan, popular_visits, selected_scan, work_plan)
 from quartermaster.system.scan_policy import visit_mode
 from quartermaster.system.scan_status import SCAN_FAILURE_PHASES
 from quartermaster.system.radio_choices import BANDS, frequency_band
@@ -340,6 +341,7 @@ class Shared:
         self.recoverable = False
         self.history, self.wall_clock = None, wall_clock
         self.logs, self.history_factory = logs, history_factory
+        self.live = popular_visits.Yield(clock=clock)
         self.history_active = active or (lambda _: False)
         self.paused = _Paused()
         self.balance_attempts = 0
@@ -824,32 +826,32 @@ class Shared:
             member.cost_samples = ()
             member.pending_steady = False
 
-    def _priority_members_locked(self, profile):
+    def _priority_members_locked(self):
         if self.visit_mode == "auto" or self.state != "active" or self.phase != "shared" or \
-                self.closed or self.retired or profile is None:
+                self.closed or self.retired:
             return ()
         candidates = tuple(key for key, member in sorted(self.members.items())
-                           if member.current and member.ready and self._fresh(member) and
-                           profile.usable(member.current, self.wall_clock()))
+                           if member.ready and self._fresh(member) and popular_visits.useful(member.current))
         if self.visit_mode == "popular":
             return candidates
         if len(self.members) < 2 or not candidates:
             return ()
         if self.priority_identity not in candidates:
-            self.priority_identity = candidates[0]
+            self.priority_identity = max(candidates, key=lambda key: popular_visits.useful(self.members[key].current))
         return (self.priority_identity,)
 
     def _request_locked(self, member):
         """Choose a fenced request within one owned share, without another lease."""
         profile = self.history.snapshot() if self.history is not None else None
-        priority = member.identity in self._priority_members_locked(profile)
+        priority = member.identity in self._priority_members_locked()
         epoch = (self.generation, member.revision)
+        learned = profile.preferred(member.current, self.wall_clock()) if priority and profile is not None else ()
         if member.schedule is None or member.schedule_epoch != epoch:
-            member.schedule = channel_priority.Scheduler(member.current,
-                profile if priority else None, clock=self.clock, wall_clock=self.wall_clock)
+            member.schedule = popular_visits.Scheduler(
+                member.current, self.live, enabled=priority, learned=learned, clock=self.clock)
             member.schedule_epoch = epoch
         else:
-            member.schedule.update(member.current, profile if priority else None)
+            member.schedule.update(member.current, priority, learned)
         requested, kind = member.schedule.next()
         if not requested or not set(requested).issubset(member.current) or \
                 kind == "full" and requested != member.current:
@@ -1244,6 +1246,15 @@ class Shared:
                         self.state, self.phase, self.reason = "pending", "settling", "Applying exact channel shares"
                         self.deadline = self.clock() + TRANSITION_SECONDS
 
+    def discovered(self, interface, counts):
+        """Networks new to this drive that a shared USB radio heard, by frequency. Auto does not use them."""
+        if self.visit_mode == "auto" or not counts:
+            return
+        with self.lock:
+            if self.closed or self.retired or all(m.original["interface"] != interface for m in self.members.values()):
+                return
+        self.live.found(counts)
+
     def _observer(self, member):
         def completed(adapter, outcome, duration):
             with self.lock:
@@ -1468,8 +1479,7 @@ class Shared:
     @property
     def status(self):
         with self.lock:
-            profile = self.history.snapshot() if self.history is not None else None
-            priority = self._priority_members_locked(profile)
+            priority = self._priority_members_locked()
             full_count = (sum(bool(member.current) for member in self.members.values()) - len(priority)
                           if not self.closed and not self.retired and self.state == "active" and self.phase == "shared"
                           else 0)

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Find more networks with Popular.** Popular visits 2.4 and 5 GHz channels more often and returns to the channels where the current drive is finding new networks. It no longer needs saved drives to start. 6 GHz gets fewer visits, so choose Auto when 6 GHz matters most.
+- **Use the same visits in Full + popular.** One USB radio scans like Popular while the others keep full sweeps. The radio with the most 2.4 and 5 GHz channels is chosen.
+- Auto and Monitor mode are unchanged.
+
+### Not yet tested on real hardware
+
+- The new visits passed automated tests and a simulation only. They need a drive against Auto on the same route.
+
 ## 1.5.18
 
 - **Keep scans moving on a slow card.** Recorded data is still confirmed to storage, but Wi-Fi scans no longer wait for that confirmation. If storage falls too far behind, recording pauses new entries and reports it, as before.

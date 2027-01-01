@@ -43,11 +43,13 @@ def reported_radio(number, text=PHY_TEXT):
 def completed_requests(test):
     requests = {row["radio_id"]: set(row["scan_freqs"]) for row in test.cycle()
                 if row.get("scan_policy") == "selected-bands"}
-    # These are requests with a matching completion callback, not just a proposed allocation.
+    # These are shares with a matching completion callback, not just a proposed allocation.
+    shares = {}
     for identity, frequencies in requests.items():
         receipt = test.subject.members[identity].receipt
-        assert receipt is not None and set(receipt[2]) == frequencies
-    return requests
+        assert receipt is not None and frequencies <= set(receipt[2])
+        shares[identity] = set(receipt[2])
+    return shares
 
 
 @pytest.mark.parametrize("mode", ["auto", "popular", "coordinated"])

@@ -32,14 +32,17 @@ hotplug recovery and bounded retry. Popularity cannot change any of those permis
 request must be a subset of its pinned current share, and every full request must match that share.
 Changes to a share invalidate visit evidence from the previous generation.
 
-For a USB participant using popular visits, the first priority request uses the ordinary learned
-subset across its assigned bands. The second existing priority slot narrows to positively learned
-5 GHz frequencies in that subset when possible. No additional slot is created: the two-successful-pass
-limit and 15-second due-full threshold remain in force. Failed or stale completions cannot consume a
-slot, and an expired history profile or changed share requires full coverage as before. This is a
+A USB participant using popular visits follows `radio.popular_visits`. A full assigned sweep is due 20
+seconds after the last completed one, well inside the 45-second life of a coverage receipt. Between full
+sweeps, quick sweeps (every 2.4 and 5 GHz channel of the share and a third of its preferred 6 GHz channels)
+alternate with a bonus visit to the channels with the best recent yield: networks new to the session per
+visit, both halved every 30 seconds. A bonus visit has at most eight channels and at most a quarter of the
+share. A quick sweep that covers the whole share is a full sweep and renews its receipt. Failed or stale
+completions advance nothing, and a changed share requires full coverage as before. This is a
 request-frequency policy, not a driver dwell control or proof of faster physical scanning.
 
-Usable history is loaded outside scan callbacks. Missing or unusable history uses full assigned sweeps.
+Usable history is loaded outside scan callbacks. It guides channel ownership and seeds the bonus
+visits until the session has its own yield; popular visits do not need it.
 An empty share waits without issuing an unrestricted request or creating a fake completed scan. A full
 sweep receipt describes completed assigned work; neither it nor a native PLAN/START/status or correlated
 wireless lease receipt proves
@@ -64,6 +67,6 @@ exclusive allocation. **Independent scans restored** describes current confirmed
 **Channels shared** describes a settled shared plan.
 
 Tests must cover legacy configuration aliases, unchanged unrelated settings, three-mode startup,
-share-contained priority requests, periodic full requests, history absence, mixed-mode eligibility,
+share-contained priority requests, periodic full requests, history absence, recent yield, mixed-mode eligibility,
 hotplug/Stop races, independent receivers and report compatibility. Physical acceptance still needs
 matched Auto/popular/mixed recordings and recovery checks on the intended hardware.

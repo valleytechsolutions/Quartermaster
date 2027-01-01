@@ -47,7 +47,7 @@ Older retired band preferences remain ignored. A new selection must be made in t
 manual limit applies; installing the update does not revive a previously removed band preference.
 
 With Monitor mode Off, all Channel priority choices coordinate eligible radios within their permitted
-frequencies. **Auto** scans full assigned shares. **Popular + full sweeps** adds revisits within USB shares;
+frequencies. **Auto** scans full assigned shares. **Popular + full sweeps** visits 2.4 and 5 GHz more often within USB shares;
 **Full + popular (2 USB)** selects one eligible USB for revisits while others scan full shares. There is no
 fixed rule assigning every 2.4 GHz channel to the internal radio: fresh completion evidence and each
 radio's enabled bands determine the allocation. Disabled radios remain excluded.

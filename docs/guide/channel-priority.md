@@ -10,8 +10,8 @@ frequency set. The three choices control how the assigned channels are visited.
 | Choice | What each participating radio does |
 | --- | --- |
 | **Auto** | Repeatedly scans its entire assigned share. |
-| **Popular + full sweeps** | Eligible USB radios revisit learned channels inside their own shares, with regular full sweeps of those shares. Native nodes scan their full assigned shares. |
-| **Full + popular (2 USB)** | With at least two eligible USB radios, one stable USB participant uses learned-channel revisits. Other radios scan their full shares. With fewer than two eligible USB radios, all participants scan their full shares. |
+| **Popular + full sweeps** | Eligible USB radios visit the 2.4 and 5 GHz channels of their own shares more often, return to the channels giving new networks, and make regular full sweeps of those shares. 6 GHz gets fewer visits. Native nodes scan their full assigned shares. |
+| **Full + popular (2 USB)** | With at least two eligible USB radios, one stable USB participant scans like Popular. Other radios scan their full shares. With fewer than two eligible USB radios, all participants scan their full shares. |
 
 A **full sweep** means all channels assigned to that radio, not every channel in the combined plan.
 The mixed mode retains its separate purpose without requiring one adapter to duplicate another adapter's
@@ -122,34 +122,33 @@ can participate. The remaining USB radios and native nodes repeatedly scan their
 The receivers need not be identical or have overlapping full-band capability. Explicit band selections
 remain hard limits rather than excluding the radio from coordination.
 
-Without two eligible USB radios or usable learned channels inside the chosen share, the mode uses full
-assigned sweeps. It does not narrow another radio to an empty or unsupported band to manufacture a pair.
+The radio with the most 2.4 and 5 GHz channels in its share is chosen. Without two eligible USB radios,
+the mode uses full assigned sweeps. It does not narrow another radio to an empty or unsupported band to manufacture a pair.
 A receiver must qualify through the normal ownership and completion checks; remembering its interface
 name or detecting a USB device is not enough.
 
 ## What full and priority sweeps mean
 
-The first requested sweep covers the full assigned share. A USB participant using popular revisits can
-then request a smaller learned subset of that same share. Regular full assigned sweeps preserve visits
-to the remaining channels. A failed, aborted or expired scan is not counted as a completed sweep.
+The first requested sweep covers the full assigned share, and a full sweep returns 20 seconds after the
+last completed one. Together they keep every assigned channel covered, including all enabled 6 GHz
+channels. A failed, aborted or expired scan is not counted as a completed sweep. The 20 seconds are a
+scheduling threshold: scans in progress, recovery and configured pauses can delay the next request.
 
-At most two successful priority sweeps follow a successful full sweep before another full sweep is due.
-A first priority sweep revisits learned channels across the assigned bands. When the share includes
-learned 5 GHz channels, the second priority sweep focuses on those channels; otherwise it repeats the
-ordinary learned subset. This does not add a scan pass or widen the assignment. The following full sweep
-still covers every assigned channel, including 2.4 GHz and 6 GHz where enabled.
-A full sweep is also due after 15 seconds since the last completed full sweep. This is a scheduling
-threshold, not a promise that a driver finishes every 15 seconds; in-flight scans, recovery and configured
-pauses can delay the next request. A changed assignment starts with a fresh full sweep.
+Between full sweeps, a USB radio using popular visits alternates two shorter requests:
 
-The preferred subset contains up to three learned frequencies per assigned band. For an assigned band
-without a learned entry it can include one permitted frequency. It never imports a frequency from
-another participant's share. The ownership preference for USB radios does not prove greater RF yield.
+- **A quick sweep** visits every 2.4 and 5 GHz channel in the share, and a third of its preferred 6 GHz
+  channels. Three quick sweeps cover all the preferred 6 GHz channels.
+- **A bonus visit** returns to the channels that gave the most networks new to this drive in the last
+  minute or so: at most eight, and at most a quarter of the share. Until the drive has found any, the
+  channels learned from saved drives are used. With neither, the next quick sweep follows at once.
 
-History that is missing, stale, unusable within the assignment or no smaller than the full share leaves
-that participant on full assigned sweeps. Channel priority does not shorten firmware dwell times, extend
-regulatory permissions or change Wi-Fi bands kept, signal filters, hidden-network preferences or GPS
-qualification. Scan scheduling thresholds are not promises about driver completion times.
+**The tradeoff is 6 GHz.** A full 6 GHz pass takes about half of a three-band sweep, so visiting it less
+often leaves more time for 2.4 and 5 GHz. Expect fewer 6 GHz networks than in Auto. A radio whose share
+has only 6 GHz channels keeps full sweeps. Choose Auto when 6 GHz matters most.
+
+Counts of new networks are kept per channel, in memory, for the current session only. Popular visits
+never use a frequency from another participant's share, shorten firmware dwell times, extend regulatory
+permissions or change Wi-Fi bands kept, signal filters, hidden-network preferences or GPS qualification.
 
 ## Optional monitor dwell
 
@@ -165,7 +164,9 @@ Driver switching and fallback can take longer than the requested timings. Longer
 intermittent frames on a popular channel, but it can delay visits elsewhere. See the
 [monitor dwell design](../design/monitor-popular-dwell.md) for the limits and hardware checks.
 
-## Where the popular list comes from
+## Where the learned channels come from
+
+Learned channels guide which radio owns which channel, and the first bonus visits of a drive.
 
 The reader uses recent completed local WiGLE CSV recordings, within a seven-day age window. It reads a
 bounded sample outside scan callbacks. Repeated rows for the same access-point address and frequency do

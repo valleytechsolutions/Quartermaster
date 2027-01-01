@@ -25,7 +25,7 @@ from quartermaster.logbook.gnss import gps_epoch
 from quartermaster.logbook.tracker import distance_m
 from quartermaster.logbook.timed_position import TimedPositions, timed
 from quartermaster.modes.engine import BANDS, DEFAULT_ROOT, MIN_FREE_BYTES, _ScoutSession, _stop_deep, _stop_source
-from quartermaster.radio import selected_scan, deepscan, shared_scan
+from quartermaster.radio import deepscan, popular_visits, selected_scan, shared_scan
 from quartermaster.radio.ble import BleScanner, SnapshotObservations, fresh_observation, poll_delay
 from quartermaster.system import radio_choices
 from quartermaster.radio.wifi import ScanUnavailable, WifiFleet
@@ -434,8 +434,13 @@ class Recon:
         return found + (self.nodes.adapters() if self.nodes is not None and self.fleet else []) + self._scout.radios()
 
     def _wifi_sink(self, networks, adapter):
+        found = {}
         for net in networks:
+            before = self.totals["wifi"]
             self._observe("wifi", net)
+            if self.totals["wifi"] > before:
+                found[net["frequency"]] = found.get(net["frequency"], 0) + 1
+        popular_visits.tell(getattr(self, "_popular_channels", None), adapter or {}, found)
 
     def _node_ble(self, seen):
         self._ble_batch(seen, partial=True)

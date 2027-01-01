@@ -54,7 +54,7 @@ def test_new_reports_distinguish_visit_mode_from_shared_assignment(mode, label):
     assert ("USB revisits", "1") in priority_rows(clean)
     assert ("USB full shares", "1") in priority_rows(clean)
     assert ("Status", "Channels shared") in priority_rows(clean)
-    assert "share" in mode_help(mode).lower()
+    assert ("6 GHz gets fewer visits" if mode == "popular" else "share") in mode_help(mode)
 
 
 @pytest.mark.parametrize("bad", [None, True, [], {}, "private", "shared"])

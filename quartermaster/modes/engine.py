@@ -25,7 +25,7 @@ from quartermaster.logbook.timed_position import LATEST, OLDEST, TimedPositions,
 from quartermaster.logbook.tracker import BLE, BT, WIFI, Tracker
 from quartermaster.logbook.wifi_names import NameHistory
 from quartermaster.lora import mesh, sx1262
-from quartermaster.radio import autoconnect, deepscan, managed_scan, selected_scan, shared_scan
+from quartermaster.radio import autoconnect, deepscan, managed_scan, popular_visits, selected_scan, shared_scan
 from quartermaster.radio.ble import BleScanner, SnapshotObservations, fresh_observation, poll_delay
 from quartermaster.system.bluetooth_health import snapshot as bluetooth_snapshot
 from quartermaster.radio.wifi import ScanUnavailable, WifiFleet
@@ -1993,7 +1993,7 @@ class Wardrive:
         if self._storage_pressure["paused"]:
             self._trim_tracked()
         counts = {"observations": len(networks), "waiting": len(networks) if self.waiting else 0}
-        history = None
+        history, found = None, {}
         for index, net in enumerate(() if self.waiting else networks):
             try:
                 if history is None and fix is not None and net.get("lag") is not None:
@@ -2006,6 +2006,8 @@ class Wardrive:
                     outcome, new = self._wifi_seen(net, when, place, min_rssi, observed)
                     counts[outcome] = counts.get(outcome, 0) + 1
                     counts["new"] = counts.get("new", 0) + int(new)
+                    if new:
+                        found[net["frequency"]] = found.get(net["frequency"], 0) + 1
                 else:
                     counts["late"] = counts.get("late", 0) + 1
             except Exception:
@@ -2017,6 +2019,7 @@ class Wardrive:
         # The monitor protocol merges listeners before handing networks over. Do not falsely attribute all of
         # those sightings to the first USB adapter. Managed scanners and nodes keep their own contribution.
         source = adapter or {}
+        popular_visits.tell(getattr(self, "_popular_channels", None), source, found)
         if self.deep is not None and source.get("role") == "monitor":
             source = {"interface": "monitor-pool", "monitor_pool": True, "external": True}
         self.performance.batch(source, counts, time.monotonic() - began)

@@ -357,7 +357,7 @@ def test_mode_lifecycle_keeps_other_radios_and_forwards_every_observation(tmp_pa
         else:
             assert subject.totals['wifi'] == 3
             assert subject.counters['observations'] == 3
-        assert choice.status['priority_usb_participant_count'] == 1
+        assert choice.status['priority_usb_participant_count'] == 2
         assert choice.status['usb_participant_count'] == 2 and choice.status['fixed_participant_count'] == 0
         assert choice.status['internal_scan_independent_count'] == 1
     finally:

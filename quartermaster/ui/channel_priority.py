@@ -16,8 +16,8 @@ def mode_words(value):
 
 def mode_help(value):
     return {"auto": ui_message("Split enabled channels between eligible radios. Each radio scans its full assigned share."),
-            "popular": ui_message("Revisit learned channels within each USB share, with regular full sweeps of that share."),
-            "coordinated": ui_message("With two eligible USB radios, one revisits learned channels. Others scan their full shares.")}[visit_mode(value)]
+            "popular": ui_message("Visits 2.4 and 5 GHz more often and returns to channels with new networks. 6 GHz gets fewer visits."),
+            "coordinated": ui_message("With two eligible USB radios, one makes extra visits like Popular. Others scan their full shares.")}[visit_mode(value)]
 
 
 def state_words(state):

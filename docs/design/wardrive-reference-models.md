@@ -53,15 +53,13 @@ non-C5 channel skipping is unsuitable for Quartermaster's capability-aware owner
 [ranking scope](https://github.com/Hamspiced/piglet/blob/a1f0226c452e9a4cbbbfdcf409f34dc0bbd3d1ed/Arduino%20Files/Piglet/MeshNode.cpp#L644-L719),
 [channel skipping](https://github.com/Hamspiced/piglet/blob/a1f0226c452e9a4cbbbfdcf409f34dc0bbd3d1ed/Arduino%20Files/Piglet/MeshNode.cpp#L1670-L1684).
 
-## Proposed experiment
+## Recent yield in popular visits
 
-Live yield scoring is a proposal and is **not implemented**. Current popularity uses completed-recording
-history. A future experiment could score recent distinct observations per measured elapsed time within
-already-owned frequencies, with expiry, fixed memory limits and visible pressure counters. It must retain
-full sweeps, fair coverage, strict receipts, all recording rules and alert admission. Managed revisits and
-monitor dwell need separate measurements. Nominal driver dwell is not elapsed completion time; reception
-benefits require repeatable hardware tests. First-encounter-only logging and silently dropping saturated
-queues are not adopted.
+Popular visits score networks new to the session per visit of each already-owned frequency, with expiry and
+fixed memory limits, and return to the best few channels. The idea comes from ESP32DualBandWardriver by
+justcallmekoko; the implementation is original. Full sweeps, fair coverage, strict receipts, all recording
+rules and alert admission are kept. Monitor dwell still uses saved history only. Reception benefits require
+repeatable hardware tests. First-encounter-only logging and silently dropping saturated queues are not adopted.
 
 ## Licensing
 

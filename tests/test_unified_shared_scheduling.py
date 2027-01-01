@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from quartermaster.radio import channel_priority, shared_scan, wifi
+from quartermaster.radio import channel_priority, popular_visits, shared_scan, wifi
 from tests.test_shared_scan import Harness, INTERNAL, Nodes, assert_partition, radio
 from tests.test_shared_node_integration import ALL_WIFI, Integration, adapter
 
@@ -110,16 +110,18 @@ def test_auto_and_alias_never_schedule_a_subset_or_read_usb_only_history(make, m
 
 
 @pytest.mark.parametrize("mode", ("popular", "coordinated"))
-def test_no_history_keeps_full_assigned_sweeps_without_releasing_the_lease(make, mode):
+def test_extra_visits_need_no_history_and_keep_the_lease_and_the_shares(make, mode):
     test = make(mode)
     test.book.profile = None
     test.settle()
     leases = {key: member.plan.proxy for key, member in test.subject.members.items()}
+    kinds = {}
     for _ in range(4):
         for row in test.cycle():
             if row.get("scan_policy") == "selected-bands":
-                assert row["shared_request_kind"] == "full"
-                assert set(row["scan_freqs"]) == set(row["shared_assigned_freqs"])
+                kinds.setdefault(row["radio_id"], set()).add(row["shared_request_kind"])
+                assert set(row["scan_freqs"]) <= set(row["shared_assigned_freqs"])
+    assert sum("priority" in kind for kind in kinds.values()) == 1
     assert test.book.starts == 1
     assert all(member.plan.proxy is leases[key] and leases[key].calls == ["open"]
                for key, member in test.subject.members.items())
@@ -142,19 +144,51 @@ def test_popular_visits_do_not_renew_full_share_coverage_or_change_full_cost(mak
     assert test.subject.status["full_usb_participant_count"] == 0
 
 
-def test_popular_cadence_has_two_priority_visits_then_a_complete_assigned_sweep(make):
+def test_popular_sweeps_2_4_and_5_ghz_every_time_and_the_whole_share_on_its_timer(make):
     test = make("popular")
     test.settle()
-    kinds = []
-    for _ in range(3):
+    began, fulls, quick = test.now, [], 0
+    for _ in range(60):
         source, request = prepared(test)
-        kinds.append(request["shared_request_kind"])
+        member = test.subject.members[source["radio_id"]]
+        base = {freq for freq in member.current if shared_scan.frequency_band(freq) != "6"}
+        if request["shared_request_kind"] == "full":
+            assert tuple(request["scan_freqs"]) == member.current
+            fulls.append(test.now)
+        elif base <= set(request["scan_freqs"]):
+            quick += 1
         test.now += 1
         complete(test, source, request)
-    assert kinds == ["priority", "priority", "full"]
+        assert test.subject._fresh(member)
+    gaps = [later - sooner for sooner, later in zip([began] + fulls, fulls)]
+    assert len(fulls) >= 2 and max(gaps) <= popular_visits.FULL_SECONDS + 2
+    assert quick >= 20
+
+
+def test_popular_returns_to_the_channels_that_just_gave_new_networks(make):
+    test = make("popular")
+    test.settle()
+    source, request = prepared(test)
+    complete(test, source, request)
     member = test.subject.members[source["radio_id"]]
-    assert tuple(request["scan_freqs"]) == member.current
-    assert member.receipt[3] == test.now
+    wanted = [freq for freq in member.current if shared_scan.frequency_band(freq) != "6"][-1]
+    test.subject.discovered(source["interface"], {wanted: 40})
+    visits = []
+    for _ in range(3):
+        source, request = prepared(test)
+        visits.append(tuple(request["scan_freqs"]))
+        complete(test, source, request)
+    assert (wanted,) in visits
+
+
+@pytest.mark.parametrize("mode", ("auto", "popular", "coordinated"))
+def test_only_shared_radios_teach_the_schedule_and_auto_never_learns(make, mode):
+    test = make(mode)
+    test.settle()
+    test.subject.discovered("wlan77", {2412: 9})
+    assert not test.subject.live.started()
+    test.subject.discovered(prepared(test)[0]["interface"], {2412: 9})
+    assert test.subject.live.started() == (mode != "auto")
 
 
 def test_full_share_deadline_preempts_remaining_priority_visits(make):
@@ -162,7 +196,7 @@ def test_full_share_deadline_preempts_remaining_priority_visits(make):
     test.settle()
     source, request = prepared(test)
     complete(test, source, request)
-    test.now += channel_priority.FULL_SECONDS
+    test.now += popular_visits.FULL_SECONDS
     source, request = prepared(test)
     assert request["shared_request_kind"] == "full"
     assert set(request["scan_freqs"]) == set(request["shared_assigned_freqs"])
@@ -184,7 +218,7 @@ def test_full_receipt_expires_even_when_subset_requests_continue_succeeding(make
 def test_failed_full_request_never_claims_a_fresh_complete_share(make):
     test = make("popular")
     test.settle()
-    test.now += channel_priority.FULL_SECONDS
+    test.now += popular_visits.FULL_SECONDS
     source, request = prepared(test)
     member = test.subject.members[source["radio_id"]]
     assert request["shared_request_kind"] == "full"
@@ -277,15 +311,17 @@ def test_new_generation_requires_full_requests_even_with_same_share_and_recent_f
     assert member.receipt[0] == test.subject.generation
 
 
-def test_expired_history_returns_to_full_share_without_an_unrestricted_fallback(make):
+def test_expired_history_is_ignored_without_an_unrestricted_fallback(make):
     test = make("popular")
     test.settle()
     leases = {key: member.plan.proxy for key, member in test.subject.members.items()}
     test.book.profile = channel_priority.Profile(((5180, 1),), 0., -channel_priority.HISTORY_AGE)
     test.settle()
-    source, request = prepared(test)
-    assert request["shared_request_kind"] == "full"
-    assert set(request["scan_freqs"]) == set(request["shared_assigned_freqs"])
+    for _ in range(3):
+        source, request = prepared(test)
+        assert set(request["scan_freqs"]) <= set(request["shared_assigned_freqs"])
+        assert set(request["scan_freqs"]) != {5180}
+        complete(test, source, request)
     assert all(member.plan.proxy is leases[key] and leases[key].calls == ["open"]
                for key, member in test.subject.members.items())
 
@@ -350,7 +386,7 @@ def test_cached_results_use_saved_supported_bands_without_qualifying_unrequested
              "dual": {2412, 5180, 5260}}[scope]
     assert set(member.current) == owned
     before = member.receipt
-    priority_sweeps, priority_passes = member.schedule.priority_sweeps, member.schedule.priority_passes
+    priority_sweeps = member.schedule.priority_sweeps
     last_full = member.schedule.last_full
     requests = []
     scanner = cache_scanner(test, source, requests)
@@ -358,15 +394,14 @@ def test_cached_results_use_saved_supported_bands_without_qualifying_unrequested
         test.now += 1
         observed = scanner.scan()
         request = requests[-1]
-        assert request["shared_request_kind"] == ("priority" if mode == "popular" else "full")
-        requested = owned if mode == "auto" else {5180}
-        if mode == "popular":
-            # Settling can already complete the first revisit when a share
-            # stays unchanged. Its second revisit focuses learned 5 GHz work.
-            assert priority_passes in (0, 1)
-            if priority_passes == 0 and scope != "5+6":
-                requested = {2412, 5180}
-        assert set(request["scan_freqs"]) == requested
+        kind = request["shared_request_kind"]
+        assert mode == "popular" or kind == "full"
+        requested = set(request["scan_freqs"])
+        if mode == "auto":
+            assert requested == owned
+        else:
+            # A seeded return visit to the channel learned from saved drives, or the quick sweep after it.
+            assert requested <= owned and 5180 in requested and (requested == owned) == (kind == "full")
         assert request["scan_bands"] == (["2.4", "5"] if 2412 in requested else ["5"])
         expected = {"5", "6"} if scope == "5+6" else {"2.4", "5"} if scope == "dual" else {"2.4", "5", "6"}
         assert set(request["scan_result_bands"]) == expected
@@ -375,7 +410,7 @@ def test_cached_results_use_saved_supported_bands_without_qualifying_unrequested
         seen = {item["frequency"] for item in observed}
         assert seen == {"all": {2412, 5180, 5955}, "5+6": {5180, 5955}, "dual": {2412, 5180}}[scope]
         assert all(item["ssid"] != "sample-4" and item["lag"] <= .07 for item in observed)
-        if mode == "popular":
+        if kind == "priority":
             assert member.receipt == before and member.schedule.priority_sweeps == priority_sweeps + 1
             assert member.schedule.last_full == last_full
         else:
