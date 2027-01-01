@@ -302,6 +302,7 @@ class PowerGuard:
         self._retrying, self._retry_at = None, None
         self._ports, self._gone, self._marked, self._dropped = {}, {}, {}, {}
         self._labels = {}
+        self._short_hubs = set()
         self._ifaces, self._iface_gone, self._iface_port = set(), {}, {}
         self._forgotten = []
         self._volts = None
@@ -441,20 +442,24 @@ class PowerGuard:
         if not current and not self._ports:
             return []
         signs = []
+        hubs = (self.load or {}).get("hubs", {})
         for port, (usb_id, devnum) in current.items():
             before = self._ports.get(port)
             gone = self._gone.pop(port, None)
             if before is not None and before[0] == usb_id and before[1] != devnum or \
                     gone is not None and gone[0] == usb_id and now - gone[1] <= REJOIN:
                 self._marked[port] = now
+                if port in hubs:
+                    self._short_hubs.add(port)
                 if now - self._dropped.get(port, -REJOIN - now) > REJOIN:
                     signs.append(("weak", "%s started again" % self._label(port)))
         lost = [port for port in self._ports if port not in current]
         for port in lost:
             self._gone[port] = (self._ports[port][0], now)
-        hubs = (self.load or {}).get("hubs", {})
         counted = {d["port"] for d in (self.load or {}).get("devices", ())}
         for port in lost:
+            if port in hubs:
+                self._short_hubs.add(port)
             children = [c for c in lost if c.startswith(port + ".")]
             if port in hubs and len([c for c in children if c in counted]) >= 2:
                 for item in [port] + children:
@@ -586,12 +591,19 @@ class PowerGuard:
         return [a for a in adapters if a.get("external") and a["interface"] not in self.parked and
                 a["interface"] != monitor]
 
+    def _own_power(self, adapter):
+        """Whether an adapter sits on a hub with its own power that has held up in this drive. Easing it would give
+        the Cardputer's port nothing. Once that hub has dropped off, its own supply is short and its adapters count."""
+        device = self._device_of(adapter["interface"])
+        return device is not None and device["powered"] and \
+            not any(device["port"].startswith(hub + ".") for hub in self._short_hubs)
+
     def _step(self, adapters, nodes, tuned, can_space, monitor, now):
         """The gentlest step left: undo tuning, then space the sweeps, then pause one adapter. An adapter plugged in
         later gets the gentle steps first too."""
         active = self._active(adapters, monitor)
         keeper = self._keeper(active)
-        extras = [a for a in active if a is not keeper]
+        extras = [a for a in active if a is not keeper and not self._own_power(a)]
         actions, stage = [], 0
         for stage in (1, 2, 3):
             if stage == 1:
@@ -638,7 +650,10 @@ class PowerGuard:
                     others.update(other.get("bands", ()))
             return len(set(a.get("bands", ())) - others)
 
-        candidates = [a for a in active if not (len(six) == 1 and six[0] is a)] or active
+        easable = [a for a in active if not self._own_power(a)]
+        if not easable:
+            return None
+        candidates = [a for a in easable if not (len(six) == 1 and six[0] is a)] or easable
         best = sorted(candidates, key=lambda a: (unique(a), "6" in a.get("bands", ()), -adapter_estimate(a)[1],
                                                  -active.index(a)))[0]
         return best["interface"]

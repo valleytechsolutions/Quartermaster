@@ -113,6 +113,17 @@ radios and the internal internet connection stay protected. See the [monitor gui
 adapters. Leave it on All to retain observations from every band. Disabled or unavailable channels remain
 excluded by the kernel.
 
+## Three or more adapters
+
+Plug the adapters into a powered hub and start a wardrive. There is nothing to set: Quartermaster gives each USB adapter its own channels, so no two of them scan the same one. With six tri-band adapters, each scans about a sixth of the 2.4, 5 and 6 GHz channels and comes back to them about six times as often as one adapter would. Any mix works: 2.4 GHz only adapters take 2.4 GHz channels, dual-band ones 2.4 and 5 GHz, and only tri-band ones 6 GHz. It is the same on a DIY Pi.
+
+- Channels are handed out after each adapter has finished one full scan, one adapter at a time. With six adapters that takes about a minute, and scans overlap until then.
+- Plugging an adapter in or pulling one out hands the channels out again.
+- Up to 16 USB adapters scan at once. Any beyond that wait, and one takes over when another is pulled out. With more adapters than channels, such as twelve 2.4 GHz only adapters, the extra ones wait too.
+- An adapter that keeps failing its shared scans goes back to scanning all its channels by itself, over the others, so that it still finds networks.
+- The built-in Wi-Fi keeps its own scans and is not part of the sharing.
+- Six tri-band adapters draw about 3.6 A, with peaks near 5.4 A. See [Power and USB hubs](power.md).
+
 ## Automatic connections during a wardrive
 
 When Wardrive starts, Quartermaster asks NetworkManager to pause automatic connections on disconnected
@@ -130,7 +141,7 @@ controls takes precedence over the temporary block.
 This applies to Wardrive, including its initial GPS wait. Recon uses the same temporary protection for
 USB adapters with an explicit band assignment, then restores it when Recon stops. Auto adapters in Recon
 and the idle app keep their existing behavior. Disabled scan adapters are excluded. USB monitor mode remains a separate setting, and normal
-scanning still uses NetworkManager when needed. The connection worker handles up to eight USB adapters;
+scanning still uses NetworkManager when needed. The connection worker handles up to 16 USB adapters;
 additional Auto adapters keep scanning and report this control as unavailable. A restricted band selection
 waits if it cannot acquire the required protection.
 

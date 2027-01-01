@@ -1320,6 +1320,19 @@ class Shared:
                     self.internal_receipts.pop(fingerprint, None)
         return completed
 
+    def _seats(self, eligible):
+        """The adapters that can hold a lease, and the spare ones, which wait instead of scanning over the others.
+
+        The connection guard takes a fixed number of adapters, so the ones it already holds come first."""
+        if len(eligible) <= autoconnect.MAX_ADAPTERS:
+            return eligible, {}
+        order = sorted(eligible, key=lambda identity: (
+            not self.held(eligible[identity][1]["interface"]), identity not in self.members,
+            -len(eligible[identity][0][5]), identity))
+        seated = set(order[:autoconnect.MAX_ADAPTERS])
+        return ({identity: item for identity, item in eligible.items() if identity in seated},
+                {identity: item for identity, item in eligible.items() if identity not in seated})
+
     def attach(self, adapters):
         if not self.enabled or self.incompatible or self.closed or self._activity_stopped():
             return adapters
@@ -1334,6 +1347,7 @@ class Shared:
                 return adapters
             eligible = dict((fp[0], (fp, a)) for fp, a in self._eligible(adapters))
             fallback = dict((fp[0], (fp, a)) for fp, a in self._eligible(adapters, allow_connected=True))
+            eligible, spare = self._seats(eligible)
             internal = dict(self._eligible(adapters, internal=True))
             with self.lock:
                 self.internal = internal
@@ -1365,7 +1379,7 @@ class Shared:
                 present = [tuple(a.get(k) for k in ("radio_id", "interface", "phy", "ifindex",
                                                    "usb_id", "driver", "mac")) for a in adapters]
                 self.tuning_eased = {identity for identity in self.tuning_eased if identity in present}
-                for identity, (fp, _) in eligible.items():
+                for identity, (fp, _) in (*eligible.items(), *spare.items()):
                     self._target_locked(("usb", identity), fp[5])
                 if not self.retired:
                     self._reconcile_locked()
@@ -1386,6 +1400,8 @@ class Shared:
                     elif member is not None:
                         out.append(dict(adapter, scan_plan=member.plan, shared_scan=True,
                                         scan_observer=self._observer(member)))
+                    elif adapter.get("radio_id") in spare and not self.retired:
+                        out.append(dict(adapter, scan_plan=self.paused, shared_scan=True))
                     elif self._ordinary_fallback_locked(adapter):
                         out.append(_ordinary(adapter))
                     elif any(self._collides(adapter, m) for m, _ in self.retiring.values()) or \
