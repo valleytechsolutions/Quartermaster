@@ -89,7 +89,7 @@ class AlertSound:
 class Recon:
     def __init__(self, cfg, gps, root=DEFAULT_ROOT, adapters=None, ble=None, fleet=WifiFleet, sound=None,
                  clock=time.time, nodes=None, deep=deepscan.DeepScan, *, display_profile="cardputer", scout=None,
-                 wifi_names=None):
+                 wifi_names=None, startup_inventory=None):
         self.cfg = dict(cfg)
         self.deep_class, self.deep = deep, None
         self.nodes = nodes
@@ -98,6 +98,7 @@ class Recon:
         self._own_wifi_names = wifi_names is None
         self.wifi_names = wifi_names if wifi_names is not None else NameHistory(self.root, clock=clock)
         self.adapters = adapters
+        self._startup_inventory = startup_inventory
         self.ble = ble
         self._own_ble = ble is None
         self.fleet_class = fleet
@@ -160,7 +161,10 @@ class Recon:
             self._hotplug = self._hotplug or self.adapters is None
             if self._hotplug:
                 hardware.forget_radios()
-                self.adapters = hardware.wifi_adapters()
+                if self._startup_inventory is not None:
+                    self.adapters = self._startup_inventory()["adapters"]
+                else:
+                    self.adapters = hardware.wifi_adapters()
             self.errors.clear()
             self._closed_selected_scans = None
             self._popular_channels = None

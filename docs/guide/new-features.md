@@ -2,11 +2,12 @@
 
 [Back to the guide](README.md)
 
-This page has short directions for what was added to Quartermaster from December 2026 through January 2027, versions 1.5.0 to 1.5.19. Each part says which device it is for and links to the page with the details. Your version is in **Settings > About**, the last line of **Settings**.
+This page has short directions for what was added to Quartermaster from December 2026 through January 2027, versions 1.5.0 to 1.5.20. Each part says which device it is for and links to the page with the details. Your version is in **Settings > About**, the last line of **Settings**.
 
 **On a DIY Pi**, the joystick moves and selects, **K2** goes back, and holding **K3** opens the actions that have a letter key on the CardputerZero. See [DIY controls](../diy.md#controls).
 
-- [Get 1.5.19 on CardputerZero](#get-1519-on-cardputerzero)
+- [Get 1.5.20 on CardputerZero](#get-1520-on-cardputerzero)
+- [Start while USB devices are connecting](#start-while-usb-devices-are-connecting)
 - [Use several USB Wi-Fi adapters](#use-several-usb-wi-fi-adapters)
 - [Check top-connector USB switching](#check-top-connector-usb-switching)
 - [See a long drive as one log](#see-a-long-drive-as-one-log)
@@ -25,7 +26,7 @@ This page has short directions for what was added to Quartermaster from December
 - [Change the language or turn the screen](#change-the-language-or-turn-the-screen)
 - [Get help from Diagnostics](#get-help-from-diagnostics)
 
-## Get 1.5.19 on CardputerZero
+## Get 1.5.20 on CardputerZero
 
 From 1.5.17, use [Check for updates](#update-from-inside-the-app). Older versions can check for updates but cannot install them, so update once as shown below. An app update keeps your settings and logs. A DIY Pi is offered a new version in the app only once its release is no longer marked **Pre-release** on GitHub.
 
@@ -35,7 +36,18 @@ From 1.5.17, use [Check for updates](#update-from-inside-the-app). Older version
 | DIY Pi | Install the 1.5.18 Pi package over the old one, or write the new SD image. Writing an image erases the card, so copy your logs first. [DIY guide](../diy.md) |
 | RaspyJack | Update RaspyJack, then open Quartermaster from its menu and accept the update. [RaspyJack steps](raspyjack.md) |
 
-**DIY downloads remain at 1.5.18.** The 1.5.19 CardputerZero update does not publish a new Pi package or image. Use the separate DIY download links above. Never install the DIY package on a CardputerZero, or the CardputerZero package on a Pi.
+**DIY downloads remain at 1.5.18.** The 1.5.20 CardputerZero update does not publish a new Pi package or image. Use the separate DIY download links above. Never install the DIY package on a CardputerZero, or the CardputerZero package on a Pi.
+
+## Start while USB devices are connecting
+
+**CardputerZero, from 1.5.20**
+
+1. If you manually start Wardrive or Recon and see **Waiting for stable radios**, open **Hardware** to check the list.
+2. Wait for **Checking…** to clear. If you saw **USB connection changed**, check that the adapters you expect are present, then start the mode again.
+
+If you use **Auto start**, stay on Home and let Quartermaster retry. Pressing a key cancels the pending start for this launch and leaves the saved setting unchanged.
+
+See [Waiting for stable radios](wifi-adapters.md#waiting-for-stable-radios) for what the app checks and why a device can keep a start waiting.
 
 ## Use several USB Wi-Fi adapters
 

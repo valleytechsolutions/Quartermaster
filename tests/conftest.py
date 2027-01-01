@@ -58,7 +58,9 @@ def no_host_message_clock(monkeypatch):
 def no_real_power_readings(tmp_path_factory, monkeypatch):
     """The power guard and the battery read the machine's own sysfs and kernel log, which tests must not see."""
     nowhere = tmp_path_factory.mktemp("power") / "missing"
-    for name in ("SYS_USB", "SYS_NET", "HWMON", "SUPPLIES", "KMSG"):
+    # An empty bus is a valid inventory. An unreadable bus cannot validate a power estimate.
+    monkeypatch.setattr(powerguard, "SYS_USB", nowhere.parent)
+    for name in ("SYS_NET", "HWMON", "SUPPLIES", "KMSG"):
         monkeypatch.setattr(powerguard, name, nowhere)
     monkeypatch.setattr(power, "SUPPLIES", nowhere)
 

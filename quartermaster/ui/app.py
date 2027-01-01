@@ -2,6 +2,7 @@
 
 
 from collections import deque
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,7 @@ from quartermaster.ui.recording_alerts import RecordingAlerts, storage_status
 from quartermaster.ui.stats_screen import StatsPages
 
 STALL_SECONDS = 10
+DISCOVERY_INTERVAL = 5.0
 FAULT_LIMIT, FAULT_WINDOW = 3, 10.0
 LOW, VERY_LOW, EMPTY = 20, 10, 3
 # The Cardputer stops here. Square handhelds keep recording with frequent checkpoints.
@@ -80,7 +82,7 @@ def serial_ports(sys_tty=hardware.SYS_TTY, dev=Path("/dev"), by_id=hardware.BY_I
 class HardwareWatch:
     """Keeps the battery level and the lists of adapters, Bluetooth radios and GPS ports fresh off the screen thread."""
 
-    def __init__(self, interval=5.0, gps_ports=None, battery_reader=None):
+    def __init__(self, interval=DISCOVERY_INTERVAL, gps_ports=None, battery_reader=None):
         self.interval = interval
         self._gps_ports = gps_ports
         self._battery_reader = battery_reader
@@ -97,73 +99,176 @@ class HardwareWatch:
         self._since, self._why = {}, {}
         self._module_index = ()
         self._stop = threading.Event()
-        self._thread = None
+        self._thread = self._discovery = None
+        self._lock = threading.Lock()
+        self._pending = deque(maxlen=1)
+        self._updated = None
+        self._powered = self._ports = None
 
-    def refresh(self):
+    def _health(self):
         level, now = (self._battery_reader or power.battery)(), time.monotonic()
-        # The fuel gauge misses a reading now and then, and the battery is still there.
+        # A missed fuel gauge reading is not a battery removal.
         if level:
             self.battery, self._battery_read = level, now
         elif self._battery_reader is not None or now - self._battery_read > BATTERY_SILENCE:
             self.battery = None
         if self.log_folder is not None:
             self.storage = storage_status(self.log_folder)
-        try:
-            self.adapters = hardware.wifi_adapters()
-            self.bluetooth = hardware.bluetooth_adapters()
-            if self.gh0st_bt_blocks is not None:
-                self.gh0st_bt_blocks = hardware.bluetooth_blocks()
-            self.gps_ports = (self._gps_ports or hardware.gps_candidates)()
-            self.serial_ports = serial_ports()
-            self.sdr, self.decoder = hardware.rtl_sdr_dongles(), adsb.find_decoder()
-            self.sky_use = adsb.in_use() if self.sdr else ""
-            self.hackrfs = hackrf.devices()
-            self.hackrf_tools = adsb.find_hackrf_tools() if self.hackrfs else None
-            self.adsbees = hardware.adsbee_receivers()
-            found = hardware.stalled_usb_adapters()
-            self.power = powerguard.usb_load(hubs_powered=self.hub_power())
-        except OSError:
-            return
-        # A driver needs a few seconds after plugging in; only a lasting stall is worth a warning.
-        # A driver disc that turns into an adapter is a new device on the same port, so it gets its few seconds too.
+
+    def _inventory(self):
+        # Collect a complete generation in private. A hub can block *anywhere*
+        # in this walk, including while the kernel is binding one of its children.
+        topology = powerguard.usb_snapshot(strict=True)
+        adapters = hardware.wifi_adapters()
+        if self._stop.is_set():
+            return None
+        bluetooth = hardware.bluetooth_adapters()
+        blocks = hardware.bluetooth_blocks() if self.gh0st_bt_blocks is not None else None
+        gps_ports = (self._gps_ports or hardware.gps_candidates)()
+        ports = serial_ports()
+        sdr, decoder = hardware.rtl_sdr_dongles(), adsb.find_decoder()
+        sky_use = adsb.in_use() if sdr else ""
+        hackrfs = hackrf.devices()
+        hackrf_tools = adsb.find_hackrf_tools() if hackrfs else None
+        adsbees = hardware.adsbee_receivers()
+        found = hardware.stalled_usb_adapters()
+        if self._stop.is_set():
+            return None
+        powered = self.hub_power()
+        load = powerguard.usb_load(hubs_powered=powered)
+        if self._stop.is_set():
+            return None
+        # A driver disc that turns into an adapter is a new device even on the same port.
+        now = time.monotonic()
         found = {(item["port"], item["usb_id"], item.get("plugged", "")): item for item in found}
-        self._since = {key: self._since.get(key, now) for key in found}
-        stalled = {key: item for key, item in found.items() if now - self._since[key] >= STALL_SECONDS}
-        # A new driver can bind without unplugging. Recheck after depmod or a binding change,
-        # without rereading the kernel log during ordinary refreshes.
-        if stalled:
-            index = hardware.module_index_state()
-            if index != self._module_index:
-                self._why.clear()
-                self._module_index = index
+        with self._lock:
+            previous, why, modules = self._since, self._why, self._module_index
+        since = {key: previous.get(key, now) for key in found}
+        stalled = {key: item for key, item in found.items() if now - since[key] >= STALL_SECONDS}
+        # A new driver can bind without unplugging. Recheck after depmod or a binding change.
+        index = hardware.module_index_state() if stalled else modules
         reasons = {}
         for key, item in stalled.items():
-            prior = self._why.get(key)
+            prior = why.get(key) if index == modules else None
             reasons[key] = prior if prior and prior.get("bound") == item.get("bound") else hardware.explain(item)
-        self._why = reasons
-        self.stalled = list(reasons.values())
+        if topology != powerguard.usb_snapshot(strict=True) or self._stop.is_set():
+            return None
+        # A slow walk can still produce a valid result. Stamp it only after
+        # rechecking the bus, before it can wait in the UI's pending slot.
+        completed = time.monotonic()
+        return dict(adapters=adapters, bluetooth=bluetooth, gh0st_bt_blocks=blocks, gps_ports=gps_ports,
+                    serial_ports=ports, sdr=sdr, decoder=decoder, sky_use=sky_use, hackrfs=hackrfs,
+                    hackrf_tools=hackrf_tools, adsbees=adsbees, power=load, _powered=powered,
+                    stalled=list(reasons.values()), _since=since, _why=reasons, _module_index=index,
+                    _updated=completed, _ports=topology)
+
+    def refresh(self):
+        """One synchronous sample for a watch that has no background owner."""
+        if self._thread is not None or self._stop.is_set():
+            return
+        self._health()
+        try:
+            result = self._inventory()
+        except OSError:
+            result = None
+        self._apply(result)
 
     def addresses(self):
         return hardware.local_addresses()
 
+    def _fresh(self, completed, powered):
+        # Budget one interval before the next walk and one for it to finish.
+        # Faster polling must not shorten this window or renew a blocked sample.
+        window = 2 * max(DISCOVERY_INTERVAL, self.interval)
+        return (not self._stop.is_set() and completed is not None and powered == self.hub_power() and
+                0 <= time.monotonic() - completed <= window)
+
+    @property
+    def discovering(self):
+        if self._updated is None:
+            return self._thread is not None or self._ports is not None
+        return self._thread is not None and not self._fresh(self._updated, self._powered)
+
+    def startup_inventory(self):
+        """Validate the published generation, including when Power guard is disabled."""
+        try:
+            if (self._fresh(self._updated, self._powered) and
+                    hardware.wifi_attachments_match(self.adapters) and
+                    powerguard.usb_snapshot(strict=True) == self._ports):
+                return dict(adapters=deepcopy(self.adapters), sdr=self.sdr, hackrfs=self.hackrfs, adsbees=self.adsbees)
+        except OSError:
+            pass
+        self.invalidate_inventory()
+        raise powerguard.InventoryChanged("USB inventory is no longer current")
+
+    def invalidate_inventory(self):
+        """A launch observed a change. Wait for a new sample before trying again."""
+        with self._lock:
+            self._updated = None
+            self._pending.clear()
+
+    def power_guard(self, cfg):
+        if (self.power is None or not self._fresh(self._updated, self._powered) or
+                bool(cfg.get("hub_power")) != self._powered):
+            raise powerguard.InventoryChanged("USB inventory is no longer current")
+        return powerguard.PowerGuard(cfg, initial_load=(self._ports, self.power))
+
+    def _apply(self, sample):
+        if sample is None or not self._fresh(sample["_updated"], sample["_powered"]):
+            # Keep the last complete picture for display, but do not start from it.
+            self._updated = None
+            return
+        self.__dict__.update(sample)
+
+    def publish(self):
+        """Take at most one complete sample between frames, never mid-render."""
+        with self._lock:
+            if self._pending:
+                self._apply(self._pending.pop())
+
     def start(self):
-        self._check()
-        if self._thread is None:
-            self._thread = threading.Thread(target=self._loop, daemon=True, name="hardware")
-            self._thread.start()
+        with self._lock:
+            if self._thread is not None or self._stop.is_set():
+                return
+            self._thread = threading.Thread(target=self._loop, daemon=True, name="hardware-health")
+            self._discovery = threading.Thread(target=self._discover, daemon=True, name="hardware")
+        # Preserve immediate battery protection, regardless of USB readiness.
+        self._check_health()
+        self._thread.start()
+        self._discovery.start()
 
     def _loop(self):
         while not self._stop.wait(self.interval):
-            self._check()
+            self._check_health()
 
-    def _check(self):
+    def _check_health(self):
         try:
-            self.refresh()
+            self._health()
         except Exception:
             faults.note("Hardware check")
 
+    def _discover(self):
+        # One worker for this watch's whole lifetime. A timeout cannot cancel a
+        # kernel read, so never start a replacement or join it on the UI thread.
+        while not self._stop.is_set():
+            result = None
+            try:
+                result = self._inventory()
+            except OSError:
+                pass
+            except Exception:
+                faults.note("Hardware check")
+            with self._lock:
+                if self._stop.is_set():
+                    return
+                self._pending.append(result)
+            if self._stop.wait(self.interval):
+                return
+
     def stop(self):
-        self._stop.set()
+        with self._lock:
+            self._stop.set()
+            self._pending.clear()
 
 
 class FlashJob:
@@ -440,11 +545,16 @@ class App:
         # The production transport remains unavailable until its GPIO data path
         # is validated. Constructing this source performs no hardware access.
         self.scout = FactoryScanner(cardputer=self.cardputer, band=cfg.get("scout_scan_band", "5"))
+        self.hw = hw or HardwareWatch()
+        startup_inventory = getattr(self.hw, "startup_inventory", None)
         self.wardrive_factory = wardrive or (
             lambda c, g, **extra: Wardrive(c, g, root=root, nodes=self.nodes, cap=self.cap, player=self.player,
-                                          scout=self.scout, display_profile=profile, wifi_names=self.wifi_names, **extra))
+                                          scout=self.scout, display_profile=profile, wifi_names=self.wifi_names,
+                                          guard=getattr(self.hw, "power_guard", powerguard.PowerGuard),
+                                          startup_inventory=startup_inventory, **extra))
         self.recon = recon or Recon(cfg, gps, root=root, nodes=self.nodes, sound=AlertSound(self.player),
-                                    scout=self.scout, display_profile=profile, wifi_names=self.wifi_names)
+                                    scout=self.scout, display_profile=profile, wifi_names=self.wifi_names,
+                                    startup_inventory=startup_inventory)
         self.fox_factory = fox or (lambda c, device: FoxHunt(c, device, self.gps))
         self.fox = None
         self.viewer_factory = viewer or (lambda: skyview.Viewer(
@@ -480,7 +590,6 @@ class App:
         self.uploader = uploader or uploads.Uploader(root, cfg, active=self.active_log, accounts_path=accounts_path)
         self._home_wifi = None
         self.uploader.reporter.on_change = lambda: self.call_soon(self.save)
-        self.hw = hw or HardwareWatch()
         self.hw.log_folder = self.logs_dir
         self.recording_alerts = RecordingAlerts()
         self.clock_health = ClockHealth() if profile == "cardputer" else None
@@ -501,6 +610,7 @@ class App:
         self._intro = intro
         self.toast_text, self.toast_color, self.toast_until = "", GOLD, 0.0
         self._booted = False
+        self._auto_pending = self._auto_starting = False
         self._calls = deque()
         self._files, self._files_at = [], None
         self._upload, self._upload_at = None, None
@@ -1904,6 +2014,9 @@ class App:
                 self.home()
                 self.push(screens.Wardrive(self))
             return True
+        if not lora_only and getattr(self.hw, "discovering", False):
+            self.toast(ui_message("Waiting for stable radios"), AMBER, 4)
+            return False
         battery = self.hw.battery
         if not self.square and battery and not battery["charging"] and battery["percent"] <= SAVE_LEVEL:
             self.toast(ui_message("Low battery. Plug in to start a wardrive."), RED, 5)
@@ -1938,6 +2051,14 @@ class App:
             drive.mesh_own = self.lora_sending().own()
         try:
             drive.start()
+        except powerguard.InventoryChanged:
+            # The guard can see a replacement even after the initial attachment check.
+            if hasattr(self.hw, "invalidate_inventory"):
+                self.hw.invalidate_inventory()
+            if self._auto_starting:
+                self._auto_pending = True
+            self.toast(ui_message("USB connection changed"), AMBER, 5)
+            return False
         except RuntimeError as exc:
             self.toast(str(exc) or ui_message("The wardrive could not start"), RED, 5)
             return False
@@ -2093,9 +2214,13 @@ class App:
             return self.toast(ui_message("Wait for the Scout connection to finish"), AMBER, 5)
         if self.node_mode_on():
             return
+        if getattr(self.hw, "discovering", False):
+            return self.toast(ui_message("Waiting for stable radios"), AMBER, 4)
         self.recon.cfg = dict(self.cfg)
         try:
             self.recon.start()
+        except powerguard.InventoryChanged:
+            return self.toast(ui_message("USB connection changed"), AMBER, 5)
         except RuntimeError as exc:
             return self.toast(str(exc) or ui_message("Recon could not start"), RED, 5)
         except OSError as exc:
@@ -2534,6 +2659,16 @@ class App:
         self.toast(ui_message("Battery almost empty. %s") % (ui_message("Wardrive saved. Closing now.") if saved else ui_message("Closing now.")), RED,
                    CLOSING_SECONDS)
 
+    def _try_auto_start(self):
+        # Only an inventory race can rearm this request. A manual start or a
+        # different failure (low battery, busy radios, storage) must not do so.
+        self._auto_pending = False
+        self._auto_starting = True
+        try:
+            self.start_wardrive(ask=False)
+        finally:
+            self._auto_starting = False
+
     def booted(self):
         from quartermaster.system import cap_startup
         paused = cap_startup.expected_pause(self._cap_startup_reason)
@@ -2544,7 +2679,11 @@ class App:
             if isinstance(self.screen, CapSwitch) and self.screen.result is not None:
                 return  # Keep an explicit handoff result visible without changing Auto start.
         if self.cfg.get("auto_start"):
-            self.start_wardrive(ask=False)
+            if getattr(self.hw, "discovering", False):
+                self._auto_pending = True
+                self.toast(ui_message("Waiting for stable radios"), AMBER, 4)
+            else:
+                self._try_auto_start()
         elif paused:
             self.toast(ui_message("Header paused; open Switch cap when needed"), GOLD, 7)
         elif not accounts.ready(self.accounts()):
@@ -2554,6 +2693,8 @@ class App:
                        ui_message("Settings were damaged and are back to defaults."), AMBER, 6)
 
     def step(self, timeout=0.05):
+        if hasattr(self.hw, "publish"):
+            self.hw.publish()
         while self._calls:
             self._calls.popleft()()
             self.dirty = True
@@ -2570,6 +2711,7 @@ class App:
             self.recording_alerts.update(self)
         self._listen()
         for key in self.keyboard.poll(timeout):
+            self._auto_pending = False
             if self._battery_notice and key != "QUIT":
                 if not key.repeat:
                     self._battery_notice = None
@@ -2591,6 +2733,12 @@ class App:
             self.dirty = True
             if self._deaf or not self.running:
                 break
+        if self._auto_pending and not self.hw.discovering:
+            if (self.running and not self.wardriving and isinstance(self.screen, screens.Home) and
+                    self.cfg.get("auto_start")):
+                self._try_auto_start()
+            else:
+                self._auto_pending = False
         self._listen()
         self.keep_awake()
 

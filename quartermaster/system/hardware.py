@@ -267,19 +267,72 @@ def forget_radios():
     _phy_info.clear()
 
 
+def _wifi_names(sys_net):
+    return sorted(p.name for p in Path(sys_net).iterdir()
+                  if ((p / "phy80211").exists() or (p / "wireless").exists()) and not ANSWERER.fullmatch(p.name))
+
+
+def _wireless_attachment(base):
+    """Pin a wireless-only interface to its kernel objects, never to the name alone."""
+    try:
+        (base / "phy80211").lstat()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    else:
+        return None  # A dangling link or unreadable PHY name is not a legacy interface.
+    try:
+        net = base.stat()
+        wireless = (base / "wireless").stat()
+        if not stat.S_ISDIR(wireless.st_mode):
+            return None
+        # Some drivers expose only the netdevice. If there is a parent, pin
+        # its target too. A broken parent link cannot stand in for an absent one.
+        objects = [net, wireless]
+        try:
+            (base / "device").lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            objects.append((base / "device").stat())
+    except OSError:
+        return None
+    return tuple((obj.st_dev, obj.st_ino) for obj in objects)
+
+
+def wifi_attachments_match(adapters):
+    """Validate an existing inventory without reading USB strings or probing capabilities."""
+    if sorted(a["interface"] for a in adapters) != _wifi_names(SYS_NET):
+        return False
+    for adapter in adapters:
+        base = SYS_NET / adapter["interface"]
+        if (not adapter.get("radio_id") or not adapter.get("ifindex") or
+                _read(base / "ifindex") != str(adapter["ifindex"])):
+            return False
+        if adapter.get("phy"):
+            if _read(base / "phy80211" / "name") != adapter["phy"]:
+                return False
+        else:
+            legacy = adapter.get("_wireless_attachment")
+            if not legacy or _wireless_attachment(base) != legacy:
+                return False
+    return True
+
+
 def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
     """Every Wi-Fi interface with what the scanner and the UI need to know about it."""
     from quartermaster.system import wifi_health
     adapters = []
     try:
-        names = sorted(p.name for p in Path(sys_net).iterdir()
-                       if ((p / "phy80211").exists() or (p / "wireless").exists()) and not ANSWERER.fullmatch(p.name))
+        names = _wifi_names(sys_net)
     except OSError:
         names = []
     for name in names:
         base = Path(sys_net) / name
         index = _read(base / "ifindex")
         phy = _read(base / "phy80211" / "name")
+        legacy = None if phy else _wireless_attachment(base)
         try:
             driver = (base / "device" / "driver").resolve().name
         except OSError:
@@ -336,9 +389,12 @@ def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
         # a kernel attachment if both ends of discovery agree. The persistent
         # radio ID above must remain independent of kernel numbering.
         if (re.fullmatch(r"[1-9][0-9]{0,9}", index) and int(index) <= 0x7fffffff and
-                re.fullmatch(r"phy[0-9]+", phy) and phy == _read(base / "phy80211" / "name") and
                 index == _read(base / "ifindex")):
-            adapters[-1]["ifindex"] = int(index)
+            if re.fullmatch(r"phy[0-9]+", phy) and phy == _read(base / "phy80211" / "name"):
+                adapters[-1]["ifindex"] = int(index)
+            elif legacy is not None and legacy == _wireless_attachment(base):
+                adapters[-1]["ifindex"] = int(index)
+                adapters[-1]["_wireless_attachment"] = legacy
     _mark_radio_identity_collisions(adapters)
     # External adapters first: they are why the user plugged them in.
     adapters.sort(key=lambda a: (not a["external"], -len(a["bands"]), a["interface"]))
@@ -619,7 +675,8 @@ def stalled_usb_adapters(sys_usb=Path("/sys/bus/usb/devices")):
     except OSError:
         return stalled
     for node in nodes:
-        if not (node / "idVendor").is_file():
+        # Hub strings can wait on the USB device lock during a child probe.
+        if not (node / "idVendor").is_file() or _read(node / "bDeviceClass") == "09":
             continue
         usb_id = "%s:%s" % (_read(node / "idVendor").lower(), _read(node / "idProduct").lower())
         product = " ".join(x for x in (_read(node / "manufacturer"), _read(node / "product")) if x)

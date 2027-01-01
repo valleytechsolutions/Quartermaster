@@ -45,11 +45,13 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds sup
 
 ## Which Quartermaster do I need?
 
-This page is for Quartermaster 1.5.19.
+This page is for Quartermaster 1.5.20.
 
-Quartermaster 1.5.19 shares channels across [up to six eligible USB Wi-Fi adapters](docs/guide/wifi-adapters.md#three-or-more-adapters), keeps helper-capacity waits separate from radio failures, and confirms [top-connector USB switching](docs/guide/top-connector.md#choices-and-status) before remembering success. Auto adapters can keep ordinary scanning while waiting when safe fallback is available; selected bands are never widened to get around a wait. Sustained mixed-device USB operation with continuous GPS still needs physical acceptance. It keeps the remembered [Scout/LoRa cap switching](docs/guide/switch-cap.md) on supported CardputerZero hosts, [in-app package updates](docs/guide/install.md) and explicit [RTL-SDR/HackRF FM and AM receiver selection](docs/guide/listen-receivers.md). Switching an already fitted cap closes and reopens Quartermaster without another system reboot. After a normal reboot, the app opens its normal menu with header use paused; independent radios and USB GPS remain available, including when no cap is fitted. Use Switch cap to activate the fitted cap when needed. The verified selection then continues across app restarts in that boot. The screen reports ownership or preparation problems instead of guessing which cap is fitted.
+Quartermaster 1.5.20 checks USB devices in the background so you can use the controls while an adapter starts. Wardrive and Recon check the connected radios against the last complete list before starting. If you see **Waiting for stable radios**, [check Hardware before trying again](docs/guide/wifi-adapters.md#waiting-for-stable-radios).
 
-The update also rejects stale USB replies, lets returning adapters qualify for channel sharing again, and improves DIY 6 GHz diagnostics. Controlled USB radios and supported nodes share eligible channels while internal Wi-Fi continues its independent scans. Saved settings, Monitor selection, GPS behavior and recording formats are preserved. See the [channel guide](docs/guide/channel-priority.md), [performance guide](docs/guide/performance.md) and [changelog](CHANGELOG.md) for the behavior and its limits.
+Since 1.5.19, Quartermaster shares channels across [up to six eligible USB Wi-Fi adapters](docs/guide/wifi-adapters.md#three-or-more-adapters), keeps helper-capacity waits separate from radio failures, and confirms [top-connector USB switching](docs/guide/top-connector.md#choices-and-status) before remembering success. Auto adapters can keep ordinary scanning while waiting when safe fallback is available; selected bands are never widened to get around a wait. Sustained mixed-device USB operation with continuous GPS still needs physical acceptance. It keeps the remembered [Scout/LoRa cap switching](docs/guide/switch-cap.md) on supported CardputerZero hosts, [in-app package updates](docs/guide/install.md) and explicit [RTL-SDR/HackRF FM and AM receiver selection](docs/guide/listen-receivers.md). Switching an already fitted cap closes and reopens Quartermaster without another system reboot. After a normal reboot, the app opens its normal menu with header use paused; independent radios and USB GPS remain available, including when no cap is fitted. Use Switch cap to activate the fitted cap when needed. The verified selection then continues across app restarts in that boot. The screen reports ownership or preparation problems instead of guessing which cap is fitted.
+
+Quartermaster also rejects stale USB replies, lets returning adapters qualify for channel sharing again, and improves DIY 6 GHz diagnostics. Controlled USB radios and supported nodes share eligible channels while internal Wi-Fi continues its independent scans. Saved settings, Monitor selection, GPS behavior and recording formats are preserved. See the [channel guide](docs/guide/channel-priority.md), [performance guide](docs/guide/performance.md) and [changelog](CHANGELOG.md) for the behavior and its limits.
 
 ADSBee USB aircraft reception, HackRF USB aircraft reception and HackRF FM listening use ordinary feature names. Short CardputerZero checks received and saved aircraft while Wi-Fi, Bluetooth and LC29H GPS continued; HackRF Pro FM checks confirmed clear station audio, mute/unmute and return to wardriving. Specific AM station reception, wireless aircraft nodes, receiver reconnects and other hardware combinations retain separate acceptance checks. [LG290P USB GPS guidance](docs/guide/lg290p.md) explains supported positioning and the distinction between a GPS fix and RTK corrections.
 
@@ -59,12 +61,12 @@ Per-adapter band choices remain available under Hardware and constrain the share
 USB monitor mode remains separately selectable, and upgrades preserve saved settings.
 See the [changelog](CHANGELOG.md) for the changes and validation limits.
 
-The screenshots use rendered sample data. Check the [changelog](CHANGELOG.md#1513) for the changes
+The screenshots use rendered sample data. Check the [changelog](CHANGELOG.md#1520) for the changes
 and the hardware checks that remain open.
 
 Quartermaster runs on the M5Stack CardputerZero and on a Raspberry Pi with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix) for ROCKNIX.
 
-Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.19 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.19) is the stable application release and keeps the **Latest** badge. The [1.5.18 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) is marked **Pre-release** until it has been tried on a real Pi. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
+Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.20 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.20) is the stable application release and keeps the **Latest** badge. The [1.5.18 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) is marked **Pre-release** until it has been tried on a real Pi. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
 
 The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
@@ -163,7 +165,7 @@ New to Quartermaster? The [user guide](docs/guide/README.md) explains everything
 - [Optional RTL-SDR V4/V4L host tools](docs/guide/rtl-host-tools.md): matched tools and library, explicit selection and rollback without replacing system drivers.
 - [FM and AM receiver selection](docs/guide/listen-receivers.md): RTL-SDR and HackRF listening, receiver limits and validation status.
 
-- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.19.
+- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.20.
 - [Quartermaster in RaspyJack](docs/guide/raspyjack.md): install, update and open it from the RaspyJack menu.
 - [Install and update](docs/guide/install.md) · [First start and the GPS](docs/guide/first-start.md) · [The wardrive screen and keys](docs/guide/wardrive.md) · [Settings](docs/guide/settings.md)
 - [Languages](docs/guide/languages.md): separate regional packs, English fallback and translation review.
@@ -222,7 +224,7 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. An installed app offers **Install** after verifying a matching stable GitHub package and its SHA256 digest. Installation asks for confirmation, requires recording and node work to stop, and preserves settings and logs. Older releases only check. See [the update flow and refusal messages](docs/guide/install.md#install-after-confirmation).
 
-The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.19, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.19 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.19) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
+The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.20, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.20 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.20) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
 
 ### On a DIY Raspberry Pi
 
@@ -1130,7 +1132,7 @@ On a long drive, memory pressure is checked against the combined detailed Wi-Fi 
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.5.19,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.5.20,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.

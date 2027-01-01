@@ -37,7 +37,7 @@ Restart the Cardputer once after the first install. The install gives your user 
 
 Then open **Quartermaster** from the launcher.
 
-## What the 1.5.19 update preserves
+## What the 1.5.20 update preserves
 
 Use the package for your platform. An ordinary package upgrade retains saved settings, recordings and upload credentials, including your Channel priority and Monitor selection. It does not flash nodes, migrate Scout firmware or change the host's Wi-Fi country. Scout's experimental Companion migration remains a separate CardputerZero-only procedure.
 

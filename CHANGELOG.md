@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.20
+
+- **Keep the controls responsive during USB discovery.** Quartermaster checks connected devices in the background. The screen can redraw and respond to keys while an adapter is slow to start. Battery checks run separately. Hardware shows **Checking…** while it waits for a current list.
+- **Check the radios before starting Wardrive or Recon.** Both modes reuse the last complete list after checking the connected USB devices and Wi-Fi interfaces again. A replacement, a change to the hub power setting or an expired list can delay a start. The freshness window begins when the connection check finishes, so a slow check can still produce a usable list.
+- **Keep Auto start pending during discovery.** If the connection changes during startup, Auto start waits for a fresh list and tries again from Home. Pressing a key cancels the pending attempt. A manual start still requires another keypress to retry.
+
+### Hardware limits
+
+A stalled USB device can still delay a start. This update changes how the app handles discovery. It leaves the Linux USB driver and hub power limits unchanged. Sustained operation with six USB devices and continuous GPS still needs physical testing.
+
+This release is for CardputerZero. DIY package and image downloads remain at 1.5.18.
+
 ## 1.5.19
 
 - **Share channels across up to six eligible USB Wi-Fi adapters.** The radio helper has room for their separate scan leases and capability checks. Once startup and handoffs settle, each participant scans its assigned channels within its supported and selected bands. Additional eligible adapters wait as spares and can join after a seat is released and cleanup finishes. Bands available only on a spare can remain uncovered until it joins. The built-in Wi-Fi keeps its independent scans and internet connection.

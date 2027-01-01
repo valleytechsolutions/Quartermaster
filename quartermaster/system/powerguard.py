@@ -128,6 +128,30 @@ def _kind(node, usb_id, product):
     return "", ""
 
 
+class InventoryChanged(RuntimeError):
+    """The guard must not start on the power estimate for a different set of devices."""
+
+
+def usb_snapshot(sys_usb=None, *, strict=False):
+    """Only the port, descriptor IDs and device number. No USB strings or configuration attributes."""
+    root = Path(SYS_USB if sys_usb is None else sys_usb)
+    try:
+        nodes = [p for p in root.iterdir() if ":" not in p.name]
+    except OSError:
+        if strict:
+            raise
+        return {}
+    found = {}
+    for node in nodes:
+        devnum = _read(node / "devnum")
+        vendor, product = _read(node / "idVendor"), _read(node / "idProduct")
+        if strict and not (devnum and vendor and product):
+            raise OSError("USB enumeration in progress")
+        if devnum:
+            found[node.name] = ("%s:%s" % (vendor, product), devnum)
+    return found
+
+
 def usb_load(sys_usb=None, hubs_powered=False):
     """What the USB radios, GPS and nodes draw, as estimates, on the Cardputer's port and on each unpowered hub.
 
@@ -144,7 +168,6 @@ def usb_load(sys_usb=None, hubs_powered=False):
         if not (node / "idVendor").is_file():
             continue
         usb_id = "%s:%s" % (_read(node / "idVendor").lower(), _read(node / "idProduct").lower())
-        product = " ".join(x for x in (_read(node / "manufacturer"), _read(node / "product")) if x)
         if _read(node / "bDeviceClass") == "09":
             try:
                 attributes = int(_read(node / "bmAttributes") or "0", 16)
@@ -152,10 +175,11 @@ def usb_load(sys_usb=None, hubs_powered=False):
                 attributes = 0
             parent = _parent(node.name)
             if usb_id in BUS_HUBS or parent is not None:
-                hubs[node.name] = {"port": node.name, "usb_id": usb_id, "label": product or "USB hub",
+                hubs[node.name] = {"port": node.name, "usb_id": usb_id, "label": "USB hub",
                                    "powered": hubs_powered or bool(attributes & 0x40) and usb_id not in BUS_HUBS,
                                    "ma": 0, "peak": 0, "children": [], "nodes": 0}
             continue
+        product = " ".join(x for x in (_read(node / "manufacturer"), _read(node / "product")) if x)
         kind, chip = _kind(node, usb_id, product)
         if kind:
             ma, peak = estimate(kind, chip)
@@ -273,7 +297,7 @@ class PowerGuard:
     forget() hands the names over once."""
 
     def __init__(self, cfg=None, sys_usb=None, sys_net=None, hwmon=None, supplies=None, kmsg=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, *, initial_load=None):
         self.cfg = cfg or {}
         self.sys_usb = Path(SYS_USB if sys_usb is None else sys_usb)
         self.sys_net = Path(SYS_NET if sys_net is None else sys_net)
@@ -282,6 +306,7 @@ class PowerGuard:
         self.kmsg_path = KMSG if kmsg is None else kmsg
         self.clock = clock
         self.load = None
+        self._initial_load = initial_load
         self.level = 0
         self.parked, self.permanent, self.retried = [], set(), set()
         self.spaced, self.untuned = set(), set()
@@ -310,15 +335,30 @@ class PowerGuard:
 
     def _usb_load(self):
         load = usb_load(self.sys_usb, bool(self.cfg.get("hub_power")))
+        self._remember(load)
+        return load
+
+    def _remember(self, load):
         for item in load["devices"] + list(load["hubs"].values()):
             self._labels[item["port"]] = item["label"]
-        return load
 
     def start(self, adapters):
         """Read what is plugged in. Returns the start plan: {"stagger", "sky", "nodes"}, the seconds between the
         adapters' first sweeps and how long the aircraft radio and the nodes on USB wait to start."""
-        self.load = self._usb_load()
-        self._ports = self._snapshot()
+        if self._initial_load is None:
+            self.load = self._usb_load()
+            self._ports = self._snapshot()
+        else:
+            ports, load = self._initial_load
+            try:
+                self._ports = usb_snapshot(self.sys_usb, strict=True)
+            except OSError as exc:
+                raise InventoryChanged("USB devices are changing. Try again shortly.") from exc
+            if ports != self._ports:
+                raise InventoryChanged("USB devices changed. Try again shortly.")
+            self._initial_load = None
+            self.load = load
+            self._remember(load)
         self._kmsg = Kmsg(self.kmsg_path)
         self._battery = self._find_battery()
         self._volts = self._voltage()
@@ -348,16 +388,7 @@ class PowerGuard:
         self.notice = {"id": self._notices, "kind": kind, "text": text}
 
     def _snapshot(self):
-        try:
-            nodes = [p for p in self.sys_usb.iterdir() if ":" not in p.name]
-        except OSError:
-            return {}
-        found = {}
-        for node in nodes:
-            devnum = _read(node / "devnum")
-            if devnum:
-                found[node.name] = ("%s:%s" % (_read(node / "idVendor"), _read(node / "idProduct")), devnum)
-        return found
+        return usb_snapshot(self.sys_usb)
 
     def _find_battery(self):
         try:

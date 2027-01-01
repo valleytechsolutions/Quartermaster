@@ -7,7 +7,15 @@
 - The chip inside the adapter matters, not the brand. Look up the chip of a model before you buy it.
 - Ordinary scanning uses any wireless interface Linux brings up. Support depends on the installed kernel module, its USB ID table, and the adapter firmware.
 - Small "nano" adapters are the safest choice for power. Big adapters with several antennas may need a [powered USB hub](power.md).
-- Plug adapters in or out at any time, even during a wardrive. They join or leave within seconds.
+- You can plug adapters in or out during a wardrive. A new adapter can join once Linux has started it and Quartermaster has checked it.
+
+## Waiting for stable radios
+
+On CardputerZero from 1.5.20, Quartermaster checks for USB devices in the background. You can still use the menus during discovery. **Hardware** can show the last complete list alongside **Checking…** while a new check is in progress.
+
+Wardrive and Recon use a recent list to avoid repeating discovery when you press Start. They check the USB connections and Wi-Fi interfaces again, even with Power guard off. If a radio was replaced, the hub power setting changed or the list is too old, wait for **Checking…** to clear. Check that the expected adapters appear and try again. By default the list is valid for ten seconds after the check finishes.
+
+If **Auto start** is waiting, leave the app on Home to let it start when the radios are ready. A keypress cancels the pending attempt. If a device stays stuck in Linux, it can keep the other radios waiting too. See [Wi-Fi availability](#wi-fi-availability) for how to check an adapter that never becomes ready.
 
 ## Which chips work
 

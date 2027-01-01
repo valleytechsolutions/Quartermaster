@@ -4,10 +4,10 @@ import time
 
 from quartermaster.system.language import message as ui_message
 from quartermaster import __version__
-from quartermaster.aircraft import adsbee, hackrf
+from quartermaster.aircraft import adsbee
 from quartermaster.alerts import recon
 from quartermaster.online import accounts
-from quartermaster.system import config, hardware
+from quartermaster.system import config
 from quartermaster.ui.gfx import (AMBER, CONTENT_BOTTOM, FAINT, GOLD, LINE, MUTED, TEXT, W, font)
 from quartermaster.ui.channel_priority import mode_help
 from quartermaster.ui.screens.about import About, Updates
@@ -251,6 +251,9 @@ class Settings(Screen, ListMixin):
         if app.cfg.get("deep_scan") == "debug" and name in self.DEBUG_OVERRIDES:
             app.toast(ui_message("Choose USB monitor On or Off to use saved settings"), AMBER, 5)
             return True
+        if (name in ("deep_scan_adapter", "adsb_hackrf_serial", "adsb_adsbee_serial") and
+                getattr(app.hw, "discovering", False)):
+            return app.toast(ui_message("Waiting for stable radios"), AMBER)
         if name == "language":
             self.choose_language(app)
         elif name == "radio_assignments":
@@ -308,14 +311,14 @@ class Settings(Screen, ListMixin):
         elif name == "adsb_hackrf_serial" and not self.locked(app, name):
             choices = [("", ui_message("Only connected HackRF"), ui_message("Requires exactly one HackRF"))]
             choices += [(item["serial"], ui_message("HackRF …") + item["serial"][-8:], item["label"])
-                        for item in hackrf.devices()]
+                        for item in getattr(app.hw, "hackrfs", [])]
             selected = app.cfg.get(name, "")
             if selected and selected not in {row[0] for row in choices}:
                 choices.append((selected, "…" + selected[-8:] + ui_message(" (unplugged)"), ui_message("Saved receiver")))
             app.push(Picker(label, choices, selected, lambda value: app.change(name, value)))
         elif name == "adsb_adsbee_serial" and not self.locked(app, name):
             choices = [("", ui_message("Only connected ADSBee"), ui_message("Requires exactly one ADSBee"))]
-            found = adsbee.devices()
+            found = getattr(app.hw, "adsbees", [])
             for item in found:
                 try:
                     serial = adsbee.serial_number(item.get("serial", ""))
@@ -329,7 +332,7 @@ class Settings(Screen, ListMixin):
             app.push(Picker(label, choices, selected, lambda value: app.change(name, value)))
         elif name == "deep_scan_adapter" and not self.locked(app, name):
             choices = [("auto", ui_message("Auto"), ui_message("Picks a spare adapter"))]
-            for adapter in hardware.wifi_adapters():
+            for adapter in app.hw.adapters:
                 if adapter.get("external"):
                     choices.append((adapter["interface"], adapter["interface"], adapter.get("label", "")))
             app.push(Picker(label, choices, app.cfg.get(name), lambda value: app.change(name, value)))
