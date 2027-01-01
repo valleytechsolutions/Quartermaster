@@ -430,7 +430,7 @@ def test_excess_adapters_are_reported_not_silently_ignored(monkeypatch):
     monkeypatch.setattr(Guard, "_run", lambda self: finished.wait(2))
     guard = Guard()
     guard.sync([{"interface": "wlan%d" % n, "external": True} for n in range(ac.MAX_ADAPTERS + 2)])
-    assert guard.status["wlan16"] == guard.status["wlan17"] == "unavailable"
+    assert guard.status["wlan%d" % ac.MAX_ADAPTERS] == guard.status["wlan%d" % (ac.MAX_ADAPTERS + 1)] == "unavailable"
     assert len(guard._wanted) == ac.MAX_ADAPTERS
     finished.set()
     guard.close()

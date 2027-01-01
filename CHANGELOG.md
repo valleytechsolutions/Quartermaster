@@ -2,13 +2,13 @@
 
 ## Unreleased
 
-- **Share channels between any mix of USB Wi-Fi adapters.** The radio helper had room for two adapters, so a third one scanned every channel over the other two. Each adapter now gets its own channels, whether it is 2.4 GHz only, dual-band or tri-band, on the CardputerZero and on a DIY Pi. Up to 16 adapters scan at once; any beyond that wait as spares. With six tri-band adapters, each takes about a sixth of the 2.4, 5 and 6 GHz channels.
+- **Share channels between any mix of USB Wi-Fi adapters.** The radio helper had room for two adapters, so a third one scanned every channel over the other two. Each adapter now gets its own channels, whether it is 2.4 GHz only, dual-band or tri-band, on the CardputerZero and on a DIY Pi. Up to six USB adapters scan at once; any beyond that wait as spares. With six tri-band adapters, each takes about a sixth of the 2.4, 5 and 6 GHz channels.
 - **Leave adapters on a powered hub alone.** When USB power runs short, Power guard no longer slows or pauses adapters on a hub with its own power, unless that hub drops off itself.
 - Scanning with one or two adapters, and every saved setting, stay the same.
 
 ### Not yet tested on real hardware
 
-- Three or more adapters at once. Sharing between 3 to 16 passed automated tests with simulated adapters only.
+- Three or more adapters at once. Sharing between three to six passed automated tests with simulated adapters only.
 
 ## 1.5.18
 

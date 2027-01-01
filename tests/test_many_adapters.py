@@ -1,4 +1,4 @@
-"""Any number and mix of USB adapters each hold their own scan lease and never share a channel."""
+"""Up to six USB adapters of any mix each hold their own scan lease and never share a channel."""
 
 import threading
 
@@ -41,7 +41,7 @@ def lease(helper, number):
     return session
 
 
-@pytest.mark.parametrize("count", [1, 2, 3, 4, 5, 6, 8, 16])
+@pytest.mark.parametrize("count", [1, 2, 3, 4, 5, 6, 8])
 def test_every_adapter_holds_a_lease_and_scans_at_the_same_time(hub, count):
     radios, helper = hub
     sessions = {number: lease(helper, number) for number in range(1, count + 1)}
@@ -77,7 +77,7 @@ def test_helper_limits_cover_every_adapter_the_connection_guard_takes():
     assert radiod.MAX_CLIENTS > autoconnect.MAX_ADAPTERS
 
 
-@pytest.mark.parametrize("count", [3, 4, 5, 6, 8])
+@pytest.mark.parametrize("count", [3, 4, 5, 6])
 def test_tri_band_adapters_split_every_channel_without_overlap(make, count):
     test = make([INTERNAL] + [radio(number, TRI_BAND) for number in range(1, count + 1)])
     test.settle()
@@ -110,8 +110,7 @@ LOW = [freq for freq in TRI_BAND if freq < 3000]
 DUAL = [freq for freq in TRI_BAND if freq < 5900]
 
 
-@pytest.mark.parametrize("low,dual,tri", [(1, 0, 2), (2, 2, 2), (4, 1, 1), (0, 6, 0), (6, 0, 0), (1, 4, 1), (5, 5, 5),
-                                          (16, 0, 0), (12, 3, 1)])
+@pytest.mark.parametrize("low,dual,tri", [(1, 0, 2), (2, 2, 2), (4, 1, 1), (0, 6, 0), (6, 0, 0), (1, 4, 1), (3, 2, 1)])
 def test_any_mix_of_bands_splits_without_overlap(make, low, dual, tri):
     bands = [LOW] * low + [DUAL] * dual + [TRI_BAND] * tri
     test = make([INTERNAL] + [radio(number, freqs) for number, freqs in enumerate(bands, 1)])
@@ -145,3 +144,14 @@ def test_the_adapters_the_connection_guard_holds_get_the_seats(make):
     test.settle()
     assert_partition(test.subject, TRI_BAND)
     assert {member.original["interface"] for member in test.subject.members.values()} == held
+
+
+def test_a_spare_with_more_bands_does_not_hold_up_the_six(make):
+    test = make([radio(number, LOW) for number in range(1, 7)], held=lambda iface: iface != "wlan7")
+    test.settle()
+    test.adapters.append(radio(7, TRI_BAND))
+    test.settle()
+    for _ in range(5):
+        requested = [freq for adapter in test.cycle() for freq in adapter["scan_freqs"]]
+        assert sorted(requested) == sorted(LOW)
+        test.now += 1
