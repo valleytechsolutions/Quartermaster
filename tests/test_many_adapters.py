@@ -215,3 +215,49 @@ def test_a_spare_with_more_bands_does_not_hold_up_the_six(make):
         requested = [freq for adapter in test.cycle() for freq in adapter["scan_freqs"]]
         assert sorted(requested) == sorted(LOW)
         test.now += 1
+
+
+def test_an_adapter_that_is_never_released_does_not_keep_a_spare_out(make):
+    test = make([radio(i, TRI_BAND) for i in range(1, 8)])
+    test.settle()
+    subject = test.subject
+    old = next(source for source in test.sources() if source.get("radio_id") in subject.members)
+    member = subject.members[old["radio_id"]]
+    spare = next(a["radio_id"] for a in test.adapters if a["radio_id"] not in subject.members)
+    prepared = member.plan.prepare(old, test.halt)
+    subject.physical_failures[member.identity] = shared_scan.MAX_PHYSICAL_FAILURES - 1
+    member.plan.proxy.recovery_ok = False
+    try:
+        old["scan_observer"](prepared, "error", .1)
+        test.sources()
+        assert spare not in subject.members
+        test.now += shared_scan.TRANSITION_SECONDS + 1
+        test.settle()
+        assert spare in subject.members and member.identity not in subject.members
+        assert len(subject.members) == shared_scan.MAX_USB_SHARES
+        assert_partition(subject, TRI_BAND)
+    finally:
+        member.plan.proxy.recovery_ok = True
+        member.plan.stopping = True
+        if member.plan.cleanup:
+            member.plan.cleanup.join(2)
+
+
+def test_stop_does_not_wait_out_the_pause_between_two_release_attempts(make):
+    test = make([radio(1, TRI_BAND)])
+    test.settle()
+    plan = next(iter(test.subject.members.values())).plan
+    plan.cleanup_delay = 60
+    proxy, attempts = plan.proxy, []
+
+    def restore(recording=False):
+        attempts.append(recording)
+        proxy.process = object()
+        return len(attempts) > 1
+
+    proxy.close = proxy.restore = restore
+    proxy.close = lambda recording=False: False
+    test.subject.close()
+    plan.next_recovery = 0
+    plan.cleanup.join(3)
+    assert not plan.cleanup.is_alive() and len(attempts) == 2

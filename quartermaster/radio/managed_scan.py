@@ -35,6 +35,7 @@ MAX_REPLY = 8 * 1024 * 1024
 MAX_REQUEST = 8192
 RPC_TIMEOUT = 50.0
 NM_TIMEOUT = 5.0   # a busy device can answer late; only a missing reply ends a scan lease
+NM_SILENT_TIMEOUT = 2.0  # one more try after a missing reply
 NM_SCAN_TIMEOUT = 10.0  # a lease that already holds the radio outlasts a short pause
 PHY = re.compile(r"phy[0-9]+\Z")
 
@@ -427,6 +428,10 @@ def serve(sock, lease):
                 failure = failure_record(exc, getattr(lease, "phase", "request"))
                 if command != "close":
                     cleanup_recording = True
+                if isinstance(exc, (ac.Unavailable, ac.BusGone)) and getattr(lease, "system", None) is not None:
+                    # It was just silent for a full wait. Stop may be waiting
+                    # for this answer, and the journal allows a later retry.
+                    lease.system.timeout = NM_SILENT_TIMEOUT
                 try:
                     lease.close(recording=cleanup_recording)
                 except Exception:

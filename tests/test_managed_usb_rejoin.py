@@ -3,6 +3,7 @@
 from copy import deepcopy
 import socket
 import threading
+from types import SimpleNamespace
 
 import pytest
 
@@ -134,3 +135,23 @@ def test_identity_guard_does_not_add_nm_queries_or_journal_writes_per_sweep():
     assert len(journal.writes) == 3, "the existing durable first-scan optimization remains"
     assert (system.props, system.changes) == before
     assert lease.close(recording=True)
+
+
+@pytest.mark.parametrize("failure, expected", ((ms.ac.Unavailable("no answer"), 2.0), (ms.Declined("busy"), 5.0)))
+def test_a_silent_system_gets_one_short_last_try(failure, expected):
+    waits = []
+
+    class Lease:
+        system, phase = SimpleNamespace(timeout=ms.NM_TIMEOUT), "scan"
+
+        def scan(self, freqs):
+            raise failure
+
+        def close(self, recording=False):
+            waits.append(self.system.timeout)
+
+    parent, child = socket.socketpair()
+    with parent, child:
+        ms._send(parent, {"cmd": "scan", "freqs": [2412]})
+        ms.serve(child, Lease())
+    assert waits == [expected] * 2

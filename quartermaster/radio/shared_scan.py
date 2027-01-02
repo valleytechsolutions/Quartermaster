@@ -821,8 +821,10 @@ class Shared:
 
     def _seats_full_locked(self):
         # A displaced worker still occupies its seat until restoration
-        # is confirmed, even if the spare has a different interface.
-        return len(self.members) + len(self.waiting) + len(self.retiring) >= MAX_USB_SHARES
+        # is confirmed, even if the spare has a different interface. One that
+        # is overdue must not keep a healthy spare out for the whole drive.
+        pending = sum(self.clock() < deadline for _, deadline in self.retiring.values())
+        return len(self.members) + len(self.waiting) + pending >= MAX_USB_SHARES
 
     def _remove_locked(self, member):
         if len(self.retiring) >= MAX_RETIRED:
@@ -1456,10 +1458,11 @@ class Shared:
             return eligible, {}
         # Keep exhausted attachments in inventory for ordinary fallback and
         # status, but rank only radios that can still take or retain a lease.
+        overdue = {member.identity for member, deadline in self.retiring.values() if self.clock() >= deadline}
         candidates = [identity for identity, (fp, _) in eligible.items()
-                      if not self._resting_locked(identity) or
-                      self._member_locked(identity) is not None or self._stall_pending_locked(identity, fp) or
-                      self._replacement_locked(identity, fp)]
+                      if self._member_locked(identity) is not None or identity not in overdue and (
+                          not self._resting_locked(identity) or self._stall_pending_locked(identity, fp) or
+                          self._replacement_locked(identity, fp))]
         order = sorted(candidates, key=lambda identity: (
             not self.held(eligible[identity][1]["interface"]), self._member_locked(identity) is None,
             -len(eligible[identity][0][5]), identity))
@@ -1684,6 +1687,9 @@ class Shared:
                 for member in self.members.values():
                     member.cost_samples, member.pending_steady = (), False
                 self.recoverable, self.recovery_state, self.recovery_due = False, "", None
+                for member in (*self.members.values(), *self.waiting.values(),
+                               *(member for member, _ in self.retiring.values())):
+                    member.plan.stopping = True
             self._cleanup()
             if self.guard is not None:
                 self.guard.close()

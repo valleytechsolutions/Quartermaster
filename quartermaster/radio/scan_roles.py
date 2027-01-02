@@ -30,6 +30,7 @@ class Roles:
         self.next_recovery = 0.0
         self.cleanup = None
         self.cleanup_delay = .25
+        self.stopping = False
 
     @staticmethod
     def eligible(adapters):
@@ -199,8 +200,11 @@ class Roles:
                 continue
             # Every new worker is a process. A radio that cannot be released
             # yet must not keep the processor busy for the rest of a drive.
-            time.sleep(self.cleanup_delay)
+            until = time.monotonic() + self.cleanup_delay
             self.cleanup_delay = min(CLEANUP_RETRY_SECONDS, self.cleanup_delay * 2)
+            time.sleep(.25)
+            while not self.stopping and time.monotonic() < until:
+                time.sleep(.25)
 
     @property
     def status(self):
