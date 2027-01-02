@@ -7,17 +7,24 @@ the Cap and its driver enforce that ownership before probing.
 """
 
 import threading
+import time
 
 from quartermaster.lora import sx1262
 from quartermaster.system import hardware
 
+# A switch that fails is tried again by a later sync, this many times in all and this many seconds apart. Choosing
+# the setting again, or a change of what the pins are needed for, starts over.
+TRIES, RETRY_SECONDS = 3, 5.0
+
 
 class TopUsb:
-    def __init__(self, cap, switch=None, *, reserved=False):
-        self.cap, self.switch = cap, switch
+    def __init__(self, cap, switch=None, *, reserved=False, clock=time.monotonic):
+        self.cap, self.switch, self.clock = cap, switch, clock
         self.reserved = reserved
         self.want = False
-        self.on = False
+        self.on = False             # what the last switch that worked selected
+        self.uncertain = False      # a switch failed since, so the pins can be either way
+        self._target, self._tries, self._next = None, 0, 0.0
         self.fitted = None          # with LoRa switched off nothing looks for the cap, so one look is made here
         self._probe = None
         self._lock = threading.Lock()
@@ -28,7 +35,9 @@ class TopUsb:
         return self.want and not self.on and (self.cap.state == sx1262.FOUND or self.fitted is True)
 
     def set(self, want):
-        self.want = bool(want)
+        with self._lock:
+            self.want = bool(want)
+            self._target = None
         self.sync()
 
     def sync(self):
@@ -57,9 +66,21 @@ class TopUsb:
                 target = not self.fitted
             else:
                 target = True
-            if target != self.on:
-                self.on = target
-                (self.switch or hardware.set_top_usb)(target)
+            if target != self.on or self.uncertain:
+                self._apply(target)
+
+    def _apply(self, target):
+        """Switch the pins under self._lock, and remember the new route only when that worked."""
+        now = self.clock()
+        if target != self._target:
+            self._target, self._tries, self._next = target, 0, now
+        if self._tries >= TRIES or now < self._next:
+            return
+        self._tries += 1
+        self._next = now + RETRY_SECONDS
+        self.uncertain = True
+        if (self.switch or hardware.set_top_usb)(target) is not False:
+            self.on, self.uncertain = target, False
 
     def _look(self):
         fitted = False

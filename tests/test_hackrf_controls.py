@@ -63,11 +63,13 @@ def test_hackrf_readiness_does_not_require_rtl_and_explains_missing_tools(tmp_pa
 
 def test_receiver_picker_retains_unplugged_selection_and_blocks_live_changes(tmp_path, monkeypatch):
     app = make_app(tmp_path, adsb_source="hackrf", adsb_hackrf_serial="b" * 32)
-    monkeypatch.setattr(hackrf, "devices", lambda: [DEVICE])
+    app.hw.hackrfs = [DEVICE]
+    monkeypatch.setattr(hackrf, "devices", lambda: pytest.fail("Picker queried USB on the UI thread"))
     settings = screens.Settings()
     settings.index = next(i for i, row in enumerate(settings.items) if row[0] == "adsb_hackrf_serial")
     app.push(settings)
     press(app, "ENTER")
+    assert DEVICE["serial"] in [row[0] for row in app.screen.options]
     assert any("unplugged" in str(row) for row in app.screen.options)
     app.sky = SimpleNamespace()
     app.change("adsb_source", "auto")

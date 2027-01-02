@@ -178,7 +178,9 @@ SECTIONS = [
          ui_message("What scrolls on the wardrive screen.")),
         ("auto_start", ui_message("Start wardrive on launch"), [(False, ui_message("No")), (True, ui_message("Yes"))],
          ui_message("Skip the menu and start scanning.")),
-        ("splash", ui_message("Boot animation"), ON_OFF, ui_message("Show the ship at launch.")),
+        ("splash", ui_message("Boot animation"), ON_OFF, ui_message("Show an animation at launch.")),
+        ("boot_style", ui_message("Boot style"), [("compass", ui_message("Compass")), ("legacy", ui_message("Legacy ship"))],
+         ui_message("The picture the boot animation shows.")),
     ]),
     (ui_message("WAVESHARE DIY"), [
         ("hat_rotation", ui_message("Display rotation"), [(0, ui_message("0 degrees")), (90, ui_message("90 degrees")),

@@ -58,7 +58,9 @@ def no_host_message_clock(monkeypatch):
 def no_real_power_readings(tmp_path_factory, monkeypatch):
     """The power guard and the battery read the machine's own sysfs and kernel log, which tests must not see."""
     nowhere = tmp_path_factory.mktemp("power") / "missing"
-    for name in ("SYS_USB", "SYS_NET", "HWMON", "SUPPLIES", "KMSG"):
+    # An empty bus is a valid inventory. An unreadable bus cannot validate a power estimate.
+    monkeypatch.setattr(powerguard, "SYS_USB", nowhere.parent)
+    for name in ("SYS_NET", "HWMON", "SUPPLIES", "KMSG"):
         monkeypatch.setattr(powerguard, name, nowhere)
     monkeypatch.setattr(power, "SUPPLIES", nowhere)
 
@@ -68,6 +70,17 @@ def no_real_home_wifi(monkeypatch):
     """Home Wi-Fi talks to the machine's own NetworkManager: no test sees it unless it brings its own."""
     from quartermaster.online import homewifi
     monkeypatch.setattr(homewifi, "builtin_interface", lambda adapters=None: None)
+
+
+@pytest.fixture(autouse=True)
+def no_real_phone_setup_network(monkeypatch):
+    from tools import phone_setup_network
+
+    def injected_bus(self):
+        if self._bus is None:
+            raise OSError("Phone setup tests require a synthetic NetworkManager bus")
+        return self._bus
+    monkeypatch.setattr(phone_setup_network.Network, "bus", injected_bus)
 
 
 @pytest.fixture(autouse=True)

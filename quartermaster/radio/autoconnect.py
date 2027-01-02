@@ -23,7 +23,7 @@ NM = "org.freedesktop.NetworkManager"
 NM_PATH = "/org/freedesktop/NetworkManager"
 DEVICE = NM + ".Device"
 PROPERTIES = "org.freedesktop.DBus.Properties"
-MAX_ADAPTERS = 6
+MAX_ADAPTERS = 8
 MAX_MESSAGE = 4096
 RECHECK = 15.0
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,14}\Z")
@@ -503,7 +503,7 @@ class Guard:
                 closing = self._closed.is_set()
                 sock.sendall(json.dumps({"close": True} if closing else wanted).encode() + b"\n")
                 data = b""
-                deadline = time.monotonic() + max(150, 20 * len(wanted))  # Bounded commands for each adapter.
+                deadline = time.monotonic() + 150  # Bounded commands for up to eight adapters.
                 while b"\n" not in data:
                     if time.monotonic() >= deadline:
                         raise Unavailable("Connection guard timed out")

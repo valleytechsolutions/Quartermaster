@@ -163,6 +163,11 @@ def test_failed_start_keeps_a_live_process_reserved_until_cleanup_succeeds(sessi
     session.tick()
     assert len(session.processes) == 1 and instance.proc is proc
     assert proc in adsb._children and not proc.stdout.closed
+    if session.kind == "receiver":
+        instance.request_stop()
+        instance.stop()
+        assert instance._ending and instance.proc is proc and proc in adsb._children
+        assert not proc.stdout.closed and len(session.processes) == 1
     if session.source == "hackrf":
         proc.stubborn = False
     else:
@@ -213,8 +218,12 @@ def test_end_does_not_close_a_pipe_while_its_reader_is_still_running(session):
     blocked.start()
     instance._listener = blocked
     try:
-        instance._end()
-        assert instance._ending and instance.proc is proc
+        if session.kind == "receiver":
+            instance.request_stop()
+            instance.stop()
+        else:
+            instance._end()
+        assert instance._ending and instance.proc is proc and instance._listener is blocked
         assert instance.state == adsb.FAILED and not proc.stdout.closed
         release.set()
         blocked.join(2)

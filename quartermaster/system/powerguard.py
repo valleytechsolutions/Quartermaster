@@ -128,6 +128,30 @@ def _kind(node, usb_id, product):
     return "", ""
 
 
+class InventoryChanged(RuntimeError):
+    """The guard must not start on the power estimate for a different set of devices."""
+
+
+def usb_snapshot(sys_usb=None, *, strict=False):
+    """Only the port, descriptor IDs and device number. No USB strings or configuration attributes."""
+    root = Path(SYS_USB if sys_usb is None else sys_usb)
+    try:
+        nodes = [p for p in root.iterdir() if ":" not in p.name]
+    except OSError:
+        if strict:
+            raise
+        return {}
+    found = {}
+    for node in nodes:
+        devnum = _read(node / "devnum")
+        vendor, product = _read(node / "idVendor"), _read(node / "idProduct")
+        if strict and not (devnum and vendor and product):
+            raise OSError("USB enumeration in progress")
+        if devnum:
+            found[node.name] = ("%s:%s" % (vendor, product), devnum)
+    return found
+
+
 def usb_load(sys_usb=None, hubs_powered=False):
     """What the USB radios, GPS and nodes draw, as estimates, on the Cardputer's port and on each unpowered hub.
 
@@ -144,7 +168,6 @@ def usb_load(sys_usb=None, hubs_powered=False):
         if not (node / "idVendor").is_file():
             continue
         usb_id = "%s:%s" % (_read(node / "idVendor").lower(), _read(node / "idProduct").lower())
-        product = " ".join(x for x in (_read(node / "manufacturer"), _read(node / "product")) if x)
         if _read(node / "bDeviceClass") == "09":
             try:
                 attributes = int(_read(node / "bmAttributes") or "0", 16)
@@ -152,10 +175,11 @@ def usb_load(sys_usb=None, hubs_powered=False):
                 attributes = 0
             parent = _parent(node.name)
             if usb_id in BUS_HUBS or parent is not None:
-                hubs[node.name] = {"port": node.name, "usb_id": usb_id, "label": product or "USB hub",
+                hubs[node.name] = {"port": node.name, "usb_id": usb_id, "label": "USB hub",
                                    "powered": hubs_powered or bool(attributes & 0x40) and usb_id not in BUS_HUBS,
                                    "ma": 0, "peak": 0, "children": [], "nodes": 0}
             continue
+        product = " ".join(x for x in (_read(node / "manufacturer"), _read(node / "product")) if x)
         kind, chip = _kind(node, usb_id, product)
         if kind:
             ma, peak = estimate(kind, chip)
@@ -273,7 +297,7 @@ class PowerGuard:
     forget() hands the names over once."""
 
     def __init__(self, cfg=None, sys_usb=None, sys_net=None, hwmon=None, supplies=None, kmsg=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, *, initial_load=None):
         self.cfg = cfg or {}
         self.sys_usb = Path(SYS_USB if sys_usb is None else sys_usb)
         self.sys_net = Path(SYS_NET if sys_net is None else sys_net)
@@ -282,6 +306,7 @@ class PowerGuard:
         self.kmsg_path = KMSG if kmsg is None else kmsg
         self.clock = clock
         self.load = None
+        self._initial_load = initial_load
         self.level = 0
         self.parked, self.permanent, self.retried = [], set(), set()
         self.spaced, self.untuned = set(), set()
@@ -302,7 +327,6 @@ class PowerGuard:
         self._retrying, self._retry_at = None, None
         self._ports, self._gone, self._marked, self._dropped = {}, {}, {}, {}
         self._labels = {}
-        self._short_hubs = set()
         self._ifaces, self._iface_gone, self._iface_port = set(), {}, {}
         self._forgotten = []
         self._volts = None
@@ -311,15 +335,30 @@ class PowerGuard:
 
     def _usb_load(self):
         load = usb_load(self.sys_usb, bool(self.cfg.get("hub_power")))
+        self._remember(load)
+        return load
+
+    def _remember(self, load):
         for item in load["devices"] + list(load["hubs"].values()):
             self._labels[item["port"]] = item["label"]
-        return load
 
     def start(self, adapters):
         """Read what is plugged in. Returns the start plan: {"stagger", "sky", "nodes"}, the seconds between the
         adapters' first sweeps and how long the aircraft radio and the nodes on USB wait to start."""
-        self.load = self._usb_load()
-        self._ports = self._snapshot()
+        if self._initial_load is None:
+            self.load = self._usb_load()
+            self._ports = self._snapshot()
+        else:
+            ports, load = self._initial_load
+            try:
+                self._ports = usb_snapshot(self.sys_usb, strict=True)
+            except OSError as exc:
+                raise InventoryChanged("USB devices are changing. Try again shortly.") from exc
+            if ports != self._ports:
+                raise InventoryChanged("USB devices changed. Try again shortly.")
+            self._initial_load = None
+            self.load = load
+            self._remember(load)
         self._kmsg = Kmsg(self.kmsg_path)
         self._battery = self._find_battery()
         self._volts = self._voltage()
@@ -349,16 +388,7 @@ class PowerGuard:
         self.notice = {"id": self._notices, "kind": kind, "text": text}
 
     def _snapshot(self):
-        try:
-            nodes = [p for p in self.sys_usb.iterdir() if ":" not in p.name]
-        except OSError:
-            return {}
-        found = {}
-        for node in nodes:
-            devnum = _read(node / "devnum")
-            if devnum:
-                found[node.name] = ("%s:%s" % (_read(node / "idVendor"), _read(node / "idProduct")), devnum)
-        return found
+        return usb_snapshot(self.sys_usb)
 
     def _find_battery(self):
         try:
@@ -442,24 +472,20 @@ class PowerGuard:
         if not current and not self._ports:
             return []
         signs = []
-        hubs = (self.load or {}).get("hubs", {})
         for port, (usb_id, devnum) in current.items():
             before = self._ports.get(port)
             gone = self._gone.pop(port, None)
             if before is not None and before[0] == usb_id and before[1] != devnum or \
                     gone is not None and gone[0] == usb_id and now - gone[1] <= REJOIN:
                 self._marked[port] = now
-                if port in hubs:
-                    self._short_hubs.add(port)
                 if now - self._dropped.get(port, -REJOIN - now) > REJOIN:
                     signs.append(("weak", "%s started again" % self._label(port)))
         lost = [port for port in self._ports if port not in current]
         for port in lost:
             self._gone[port] = (self._ports[port][0], now)
+        hubs = (self.load or {}).get("hubs", {})
         counted = {d["port"] for d in (self.load or {}).get("devices", ())}
         for port in lost:
-            if port in hubs:
-                self._short_hubs.add(port)
             children = [c for c in lost if c.startswith(port + ".")]
             if port in hubs and len([c for c in children if c in counted]) >= 2:
                 for item in [port] + children:
@@ -591,19 +617,12 @@ class PowerGuard:
         return [a for a in adapters if a.get("external") and a["interface"] not in self.parked and
                 a["interface"] != monitor]
 
-    def _own_power(self, adapter):
-        """Whether an adapter sits on a hub with its own power that has held up in this drive. Easing it would give
-        the Cardputer's port nothing. Once that hub has dropped off, its own supply is short and its adapters count."""
-        device = self._device_of(adapter["interface"])
-        return device is not None and device["powered"] and \
-            not any(device["port"].startswith(hub + ".") for hub in self._short_hubs)
-
     def _step(self, adapters, nodes, tuned, can_space, monitor, now):
         """The gentlest step left: undo tuning, then space the sweeps, then pause one adapter. An adapter plugged in
         later gets the gentle steps first too."""
         active = self._active(adapters, monitor)
         keeper = self._keeper(active)
-        extras = [a for a in active if a is not keeper and not self._own_power(a)]
+        extras = [a for a in active if a is not keeper]
         actions, stage = [], 0
         for stage in (1, 2, 3):
             if stage == 1:
@@ -650,10 +669,7 @@ class PowerGuard:
                     others.update(other.get("bands", ()))
             return len(set(a.get("bands", ())) - others)
 
-        easable = [a for a in active if not self._own_power(a)]
-        if not easable:
-            return None
-        candidates = [a for a in easable if not (len(six) == 1 and six[0] is a)] or easable
+        candidates = [a for a in active if not (len(six) == 1 and six[0] is a)] or active
         best = sorted(candidates, key=lambda a: (unique(a), "6" in a.get("bands", ()), -adapter_estimate(a)[1],
                                                  -active.index(a)))[0]
         return best["interface"]

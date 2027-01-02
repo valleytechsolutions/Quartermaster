@@ -461,6 +461,7 @@ class AdapterScanner:
         self._direct_error = ""
         self.requester = requester if requester is not None else nm_scan.Requester(self.interface, clock=clock)
         self._scan_adapter = None
+        self.last_scan_adapter = None
         self._plans = []
         self._event_requested = None
         self._event_inflight = False
@@ -541,6 +542,7 @@ class AdapterScanner:
         # Discovery can replace self.adapter while a scan runs. Pin its plan and
         # effective assignment until the last partial/final batch is delivered.
         source = self.adapter
+        self.last_scan_adapter = source
         plan = source.get("scan_plan")
         observer = source.get("scan_observer")
         observed_at = self.clock() if callable(observer) else None
@@ -612,6 +614,7 @@ class AdapterScanner:
                 except Exception:
                     # Optional planning evidence cannot discard scan results.
                     faults.note("Reporting coordinated Wi-Fi scan completion")
+            self.last_scan_adapter = self.scan_adapter
             self._scan_adapter = None
 
     def _scan(self):
@@ -966,6 +969,7 @@ class WifiFleet:
         self.stopped = threading.Event()
         self.lock = threading.Lock()
         self.running = {}      # interface -> (scanner, stop event, initial delay)
+        self._ifindices = {}   # last confirmed netdevice identity, across incomplete inventory reads
         self._workers = {}     # includes unplugged interfaces until their in-flight scan finishes
         self.performance = None
 
@@ -990,12 +994,18 @@ class WifiFleet:
         with self.lock:
             for name, (scanner, gone, _) in list(self.running.items()):
                 adapter = present.get(name)
-                if adapter is None or self._radio_id(adapter) != self._radio_id(scanner.adapter):
+                index = self._ifindex(adapter) if adapter is not None else None
+                previous = self._ifindices.get(name)
+                if (adapter is None or self._radio_id(adapter) != self._radio_id(scanner.adapter) or
+                        previous is not None and index is not None and previous != index):
                     gone.set()
                     self.events.wake()
                     del self.running[name]
+                    self._ifindices.pop(name, None)
                 else:
                     scanner.adapter = adapter
+                    if index is not None:
+                        self._ifindices[name] = index
             for name, adapter in present.items():
                 if name in self.running or self.stopped.is_set():
                     continue
@@ -1008,6 +1018,7 @@ class WifiFleet:
                 if hasattr(scanner, "handover"):
                     scanner.handover = self._handing(scanner, gone)
                 self.running[name] = (scanner, gone, self._delay(adapter))
+                self._ifindices[name] = self._ifindex(adapter)
                 if name not in self._workers:
                     thread = None
                     try:
@@ -1017,6 +1028,7 @@ class WifiFleet:
                     except BaseException:
                         gone.set()
                         del self.running[name]
+                        self._ifindices.pop(name, None)
                         if thread is None or thread.ident is None:
                             self._workers.pop(name, None)
                         raise
@@ -1028,7 +1040,7 @@ class WifiFleet:
             if gone.is_set():
                 return
             try:
-                self.sink(networks, scanner.adapter)
+                self.sink(networks, getattr(scanner, "scan_adapter", scanner.adapter))
             except Exception:
                 faults.note("Wi-Fi scan on %s" % scanner.interface)
         return hand_over
@@ -1036,6 +1048,13 @@ class WifiFleet:
     @staticmethod
     def _radio_id(adapter):
         return (adapter.get("phy") or adapter.get("mac"), adapter.get("usb_id"), adapter.get("driver"))
+
+    @staticmethod
+    def _ifindex(adapter):
+        # An absent/malformed snapshot cannot prove replacement or erase a
+        # prior identity. A later confirmed index still detects reattachment.
+        value = adapter.get("ifindex")
+        return value if type(value) is int and 0 < value <= 0x7fffffff else None
 
     def _worker(self, name):
         # Linux can give a new radio the old one's interface name while a scan is still returning.
@@ -1076,21 +1095,24 @@ class WifiFleet:
             return
         while not self.stopped.is_set() and not gone.is_set():
             began, scanned = self.clock(), False
+            source = scanner.adapter
             try:
                 networks = scanner.scan()
+                source = getattr(scanner, "last_scan_adapter", None) or source
                 scanned = True
                 idle = getattr(scanner, "active_policy", "auto") in ("shared-idle", "shared-waiting")
                 if self.performance is not None and not idle:
-                    self.performance.sweep(scanner.adapter, self.clock() - began, True,
+                    self.performance.sweep(source, self.clock() - began, True,
                                            outcome=getattr(scanner, "last_scan_outcome", "unverified"))
                 failures = 0
                 scanner.last_error = ""
                 if not gone.is_set() and not idle:
-                    self.sink(networks, scanner.adapter)
+                    self.sink(networks, source)
                 gone.wait(self.interval + self.spacing.get(scanner.interface, 0.0))
             except Exception as exc:
                 if not scanned and self.performance is not None:
-                    self.performance.sweep(scanner.adapter, self.clock() - began, False, outcome="unverified")
+                    source = getattr(scanner, "last_scan_adapter", None) or source
+                    self.performance.sweep(source, self.clock() - began, False, outcome="unverified")
                 known = isinstance(exc, (ScanUnavailable, OSError, subprocess.SubprocessError))
                 if not known:
                     faults.note("Wi-Fi scan on %s" % scanner.interface)
@@ -1109,6 +1131,7 @@ class WifiFleet:
             for _, gone, _ in self.running.values():
                 gone.set()
             self.running.clear()
+            self._ifindices.clear()
             threads = list(self._workers.values())
         self.events.wake()
         deadline = time.monotonic() + 25

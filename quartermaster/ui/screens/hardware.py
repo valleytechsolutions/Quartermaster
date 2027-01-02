@@ -47,6 +47,10 @@ class Hardware(Screen):
         if status is not None:
             scanning = {a["interface"]: a for a in status["adapters"]}
         cards = []
+        pending = getattr(app.hw, "discovering", False)
+        if pending:
+            cards.append({"tag": "USB", "color": AMBER, "title": ui_message("Checking…"),
+                          "detail": ui_message("Waiting for stable radios")})
         for item in app.hw.stalled:
             title, detail = hardware.stall_words(item)
             cards.append({"tag": "!", "color": AMBER, "title": title, "edge": AMBER, "detail": detail,
@@ -177,7 +181,7 @@ class Hardware(Screen):
                 cards.append(scout)
         known = app.nodes.known()
         blocks = getattr(app.hw, "gh0st_bt_blocks", None)
-        if not app.hw.adapters and not any(node["connected"] for node in known):
+        if not pending and not app.hw.adapters and not any(node["connected"] for node in known):
             cards.append({"tag": "WIFI", "color": AMBER, "title": ui_message("No Wi-Fi adapter found"),
                           "detail": ui_message("Plug in a USB Wi-Fi adapter any time.") if blocks is not None else
                                     ui_message("Bluetooth still scans. Plug in a USB adapter any time.")})

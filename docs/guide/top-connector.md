@@ -43,6 +43,16 @@ Changes are blocked during recording, Recon, flashing, connection/recovery
 work and active hub operations. Stop and save first. Selecting an option
 does not flash firmware, rewrite boot configuration or reboot the device.
 
+From 1.5.19, Quartermaster remembers a successful USB switch only after the
+controls read back as requested. Where the platform exposes a supply control,
+the supply must read as on before USB routing is enabled. An already powered
+shared supply is left on. Switching makes up to three attempts in total, at least
+five seconds apart; a changed setting permits another attempt. Existing cap
+ownership and probe guards still apply. Readback confirms the software control,
+not the electrical pin state: check actual USB enumeration and GPS operation
+before relying on a new hardware combination. The physical change procedure
+below remains necessary.
+
 ## Changing the hardware
 
 ### Header LoRa detection and USB ownership

@@ -1022,7 +1022,20 @@ def test_phone_setup_shows_the_page_only_while_its_screen_is_open(tmp_path, draw
     assert isinstance(setup, screens.PhoneSetup) and setup.server is not None
     text = screen_text(app, drawn)
     assert "http://192.168.1.50:%d" % setup.server.port in text and "Waiting for your phone" in text
-    assert "%s %s" % (setup.server.pin[:3], setup.server.pin[3:]) in text and setup.code[1].size == (116, 116)
+    assert "%s %s" % (setup.server.pin[:3], setup.server.pin[3:]) in text
+    from PIL import Image
+    from quartermaster.online import qr
+    unit, picture = qr.image(setup.link(), scale=1, border=4), setup.code[1]
+    assert setup.code[0] == setup.link() and picture.width == picture.height
+    scale, remainder = divmod(picture.width, unit.width)
+    assert 1 <= scale <= 4 and remainder == 0
+    assert picture.height <= gfx.CONTENT_BOTTOM - gfx.CONTENT_TOP - 2
+    assert ImageChops.difference(picture, unit.resize(picture.size, Image.Resampling.NEAREST)).getbbox() is None
+    margin = 4 * scale
+    for box in ((0, 0, picture.width, margin), (0, 0, margin, picture.height),
+                (0, picture.height - margin, picture.width, picture.height),
+                (picture.width - margin, 0, picture.width, picture.height)):
+        assert picture.crop(box).convert("L").getextrema() == (255, 255)
     port = setup.server.port
 
     def fetch(method, path, body=None, cookie=""):
@@ -1053,6 +1066,158 @@ def test_phone_setup_shows_the_page_only_while_its_screen_is_open(tmp_path, draw
     offline.open("Keys")
     press(offline, "ENTER")
     assert offline.screen.server is None and "Not on a network" in screen_text(offline, drawn)
+
+
+def test_phone_setup_network_requires_explicit_choice_and_shows_two_distinct_codes(tmp_path, drawn, monkeypatch):
+    from types import SimpleNamespace
+    app = make_app(tmp_path, hw=Hardware(addresses=()), monitor_adapter="wlan1", deep_scan=True)
+    before = dict(app.cfg)
+    events = []
+    server = SimpleNamespace(port=8642, pin="123456", locked=False, saves=0, visits=0)
+    session = SimpleNamespace(server=server, state="ready", error="",
+                              network=SimpleNamespace(address="10.42.0.1", ssid="Quartermaster-TEST",
+                                                      password="synthetic-password"),
+                              close=lambda: events.append("closed"))
+    monkeypatch.setattr(app, "setup_network", lambda: events.append("started") or session)
+    app.open("Keys")
+    press(app, "ENTER", "W")
+    assert isinstance(app.screen, screens.Confirm) and events == []
+    press(app, "ESC")
+    assert events == []
+    press(app, "W", "RIGHT", "ENTER")
+    setup = app.screen
+    assert events == ["started"] and setup.link().startswith("WIFI:T:WPA;")
+    assert "1. Join setup Wi-Fi" in screen_text(app, drawn)
+    press(app, "ENTER")
+    assert setup.link() == "http://10.42.0.1:8642/#123456"
+    assert "http://10.42.0.1:8642" in screen_text(app, drawn)
+    session.state = "closed"
+    press(app, "L", "W", "RIGHT", "ENTER")
+    assert setup.join_step and (setup.code == (None, None) or setup.code[0].startswith("WIFI:"))
+    session.state = "ready"
+    setup.check(app)
+    assert setup.link().startswith("WIFI:T:WPA;")
+    press(app, "ESC")
+    assert events == ["started", "started", "closed"] and app.cfg == before
+
+
+def test_r36_phone_setup_keeps_same_network_guidance_and_never_offers_ap(tmp_path, drawn, monkeypatch):
+    from quartermaster.ui.square import SquareUI
+    app = make_app(tmp_path, hw=Hardware(addresses=()))
+    app.square = SquareUI(640, handheld=True)
+    app.open("Keys")
+    press(app, "ENTER")
+    setup = app.screen
+    assert isinstance(setup, screens.PhoneSetup)
+    assert [key for key, _ in setup.hints(app)] == ["Esc"]
+    assert "same-network" in app.phone_setup_blocked()
+    monkeypatch.setattr(app, "setup_network", lambda: pytest.fail("R36 must not launch AP transport"))
+    press(app, "W", "ENTER")
+    assert app.screen is setup and setup.network is None
+    text = screen_text(app, drawn)
+    assert "Connect the R36MAX and phone to the same network." in text
+    assert "Setup Wi-Fi" not in text and "the Pi" not in text
+    press(app, "ESC")
+
+
+def test_phone_ui_translates_fixed_text_but_keeps_wifi_identity_raw(tmp_path, drawn, monkeypatch):
+    from types import SimpleNamespace
+    from quartermaster.system import language
+    app = make_app(tmp_path, hw=Hardware(addresses=()))
+    app.open("Keys")
+    press(app, "ENTER")
+    setup = app.screen
+    setup.network = SimpleNamespace(state="ready", error="", close=lambda: None,
+        server=SimpleNamespace(port=8642, pin="123456", locked=False, saves=0, visits=0),
+        network=SimpleNamespace(address="10.42.0.1", ssid="Settings", password="Settings"))
+    monkeypatch.setattr(language, '_code', 'fr')
+    monkeypatch.setattr(language, '_messages', {'1. Join setup Wi-Fi': 'JOIN_TRANSLATED',
+        'Password': 'PASS_TRANSLATED', 'Settings': 'WRONG_NETWORK'})
+    text = screen_text(app, drawn)
+    assert 'JOIN_TRANSLATED' in text and 'PASS_TRANSLATED' in text
+    assert 'Settings' in text and 'WRONG_NETWORK' not in text
+    assert setup.link() == 'WIFI:T:WPA;S:Settings;P:Settings;;'
+    setup.closed(app)
+
+
+def test_phone_setup_refuses_during_radio_ownership_and_does_not_disconnect(tmp_path, monkeypatch):
+    app = make_app(tmp_path, hw=Hardware(addresses=()))
+    app.open("Keys")
+    press(app, "ENTER")
+    monkeypatch.setattr(app, "setup_network", lambda: pytest.fail("busy radio must not start setup Wi-Fi"))
+    ownership.claim("wardrive")
+    try:
+        press(app, "W")
+        assert isinstance(app.screen, screens.PhoneSetup)
+        assert "Stop the active radio session" in app.toast_text
+    finally:
+        ownership.release("wardrive")
+    press(app, "ESC")
+
+
+def test_phone_network_start_closes_old_listener_before_even_a_fast_worker(tmp_path, monkeypatch):
+    app = make_app(tmp_path)
+    app.open("Keys")
+    press(app, "ENTER")
+    setup = app.screen
+    original = setup.server
+
+    def immediate_failure():
+        assert original.server is None and original.closed
+        raise RuntimeError("Synthetic authorization refusal")
+    monkeypatch.setattr(app, "setup_network", immediate_failure)
+    setup.start_network(app)
+    assert setup.server is not None and setup.server is not original
+    assert setup.network is None and app.toast_text == "Synthetic authorization refusal"
+    press(app, "ESC")
+
+
+@pytest.mark.parametrize("profile,size", [(None, 320), ("st7735-128", 128), ("st7789-240", 240)])
+def test_phone_render_fixtures_draw_both_steps_without_transport(tmp_path, monkeypatch, profile, size):
+    from tools import render_screens
+    from quartermaster.system import phone_setup_client
+    monkeypatch.setattr(phone_setup_client.Network, 'start', lambda *args: pytest.fail('render cannot launch transport'))
+    display = render_screens.Hat(profile, size) if profile else None
+    app = render_screens.build(tmp_path, display=display)
+    pictures, links = {}, {}
+
+    def shot(name):
+        pictures[name] = render_screens.steady(app).copy()
+        links[name] = app.screen.link()
+    try:
+        render_screens.phone_setup_pages(app, shot)
+        assert set(pictures) == {'phone-setup-wifi', 'phone-setup-page'}
+        assert all(picture.width == size for picture in pictures.values())
+        assert links['phone-setup-wifi'] == 'WIFI:T:WPA;S:Quartermaster-ABCD;P:0123456789ab;;'
+        assert links['phone-setup-page'] == 'http://10.42.0.1:8642/#482913'
+    finally:
+        app.shutdown()
+
+
+@pytest.mark.parametrize("transition", ["starting", "closing", "closed", "cancelled", "expired"])
+def test_phone_qr_is_hidden_without_a_live_ready_generation(tmp_path, drawn, transition):
+    from types import SimpleNamespace
+    import threading
+    app = make_app(tmp_path, hw=Hardware(addresses=()))
+    app.open("Keys")
+    press(app, "ENTER")
+    setup = app.screen
+    server = SimpleNamespace(port=8642, pin="123456", locked=False, saves=0, visits=0, expired=False)
+    session = SimpleNamespace(server=server, state="ready", error="", cancelled=threading.Event(),
+        network=SimpleNamespace(address="10.42.0.1", ssid="Quartermaster-ABCD", password="0123456789ab"),
+        close=lambda: None)
+    setup.network = session
+    assert "Quartermaster-ABCD" in screen_text(app, drawn) and setup.code[1] is not None
+    if transition == "cancelled":
+        session.cancelled.set()
+    elif transition == "expired":
+        server.expired = True
+    else:
+        session.state = transition
+    text = screen_text(app, drawn)
+    assert "Quartermaster-ABCD" not in text and "0123456789ab" not in text
+    assert setup.code == (None, None) and setup.server is None and setup.addresses == []
+    press(app, "ESC")
 
 
 def test_boot_animation_then_menu_and_auto_start(tmp_path, drawn):

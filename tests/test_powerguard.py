@@ -271,6 +271,35 @@ def link(root, iface, port):
     os.symlink(root / "usb" / port / (port + ":1.0"), root / "net" / iface / "device")
 
 
+def test_powered_hub_children_restarting_twice_are_eased_while_parent_stays_up(tmp_path):
+    clock = Clock()
+    usb = tmp_path / "usb"
+    device(usb, "usb1", "1d6b:0002", devnum="1", hub="e0")
+    device(usb, "1-1", "0424:2514", devnum="2", hub="e0")
+    device(usb, "1-1.4", "05e3:0610", devnum="3", hub="e0", product="Powered hub")
+    fleet = [dict(ALFA, interface="wlan%d" % n, phy="phy%d" % n) for n in range(1, 4)]
+    for n, adapter in enumerate(fleet, 1):
+        port = "1-1.4.%d" % n
+        device(usb, port, "0e8d:7961", devnum=str(n + 3), wifi=True)
+        link(tmp_path, adapter["interface"], port)
+    guard = guard_for(tmp_path, clock, usb=usb)
+    guard.start(fleet)
+    assert all(item["powered"] for item in guard.load["devices"])
+    assert guard.load["ma"] == 0
+    actions = []
+    for attempt in (1, 2):
+        for n in range(1, 4):
+            (usb / ("1-1.4.%d" % n) / "devnum").write_text(str(attempt * 10 + n))
+        clock.tick()
+        actions += guard.check(fleet)
+        if attempt == 1:
+            assert not actions and guard.troubles == 0
+    assert (usb / "1-1.4" / "devnum").read_text() == "3\n"
+    assert actions == [("space", "wlan2", powerguard.SPACE), ("space", "wlan3", powerguard.SPACE)]
+    assert guard.troubles == 1 and not guard.stuck
+    guard.stop()
+
+
 def test_reseating_a_hub_by_hand_is_not_trouble(tmp_path):
     clock = Clock()
     usb = owner_rig(tmp_path)
@@ -793,57 +822,3 @@ def test_a_pause_with_the_radio_helper_stops_the_adapter_at_once_and_a_new_adapt
     assert drive._unparked([ALFA, newcomer, BUILTIN]) == [ALFA, newcomer, BUILTIN]
     drive.deep = None
     drive.stop()
-
-
-def powered_rig(root, hub="e0"):
-    """Two adapters on the Cardputer's own ports and four on a hub with its own power."""
-    usb = root / "usb"
-    device(usb, "usb1", "1d6b:0002", devnum="1", hub="e0")
-    device(usb, "1-1", "0424:2514", devnum="2", hub="e0")
-    device(usb, "1-1.4", "05e3:0610", devnum="3", product="USB2.0 Hub", hub=hub)
-    ports = ["1-1.1", "1-1.2", "1-1.4.1", "1-1.4.2", "1-1.4.3", "1-1.4.4"]
-    for number, port in enumerate(ports, 1):
-        device(usb, port, "0e8d:7961", devnum=str(number + 3), product="Wireless_Device", wifi=True)
-        (root / "net").mkdir(exist_ok=True)
-        link(root, "wlan%d" % number, port)
-    return usb, [dict(ALFA, interface="wlan%d" % number) for number in range(1, 7)]
-
-
-def test_trouble_never_slows_adapters_on_a_hub_with_its_own_power(tmp_path):
-    clock = Clock()
-    usb, fleet = powered_rig(tmp_path)
-    guard = guard_for(tmp_path, clock, usb=usb)
-    plan = guard.start(fleet)
-    assert guard.load["ma"] == 1200 and plan["stagger"] == powerguard.STAGGER
-    alarm(tmp_path)
-    steps = []
-    for _ in range(8):
-        clock.tick(powerguard.SETTLE)
-        steps += guard.check(fleet, tuned=[a["interface"] for a in fleet])
-    assert steps and {step[1] for step in steps} <= {"wlan1", "wlan2"}
-
-
-def test_a_powered_hub_that_drops_off_has_its_adapters_eased_again(tmp_path):
-    clock = Clock()
-    usb, fleet = powered_rig(tmp_path)
-    guard = guard_for(tmp_path, clock, usb=usb)
-    guard.start(fleet)
-    for port in ("1-1.4", "1-1.4.1", "1-1.4.2", "1-1.4.3", "1-1.4.4"):
-        (usb / port / "devnum").write_text("4%s" % port[-1])
-    clock.tick()
-    guard.check(fleet)
-    alarm(tmp_path)
-    clock.tick()
-    assert {step[1] for step in guard.check(fleet)} == {"wlan2", "wlan3", "wlan4", "wlan5", "wlan6"}
-
-
-def test_a_hub_that_hides_its_power_follows_the_hub_power_setting(tmp_path):
-    clock = Clock()
-    usb, fleet = powered_rig(tmp_path, hub="a0")
-    for powered, expected in ((False, {"wlan2", "wlan3", "wlan4", "wlan5", "wlan6"}), (True, {"wlan2"})):
-        guard = guard_for(tmp_path, clock, usb=usb)
-        guard.cfg = {"hub_power": powered}
-        guard.start(fleet)
-        alarm(tmp_path)
-        clock.tick()
-        assert {step[1] for step in guard.check(fleet)} == expected

@@ -101,6 +101,23 @@ def test_two_usb_devices_held_and_restored_without_touching_internal():
     assert not journal.rows
 
 
+def test_all_eight_usb_connection_holds_are_restored():
+    backend, system, journal = setup()
+    names = ["wlan%d" % n for n in range(1, 9)]
+    template = system.props[system.paths["wlan1"]]
+    for n, iface in enumerate(names[2:], 3):
+        path = ac.NM_PATH + "/Devices/%d" % (n + 2)
+        system.ids[iface] = ["/sys/usb/1-%d" % n, 122 + n, 3 + n]
+        system.paths[iface] = path
+        system.props[path] = dict(template, Interface=iface)
+    assert backend.sync(names, now=0) == {iface: "held" for iface in names}
+    assert len(journal.rows) == 8
+    assert all(system.props[system.paths[iface]]["Autoconnect"] is False for iface in names)
+    backend.restore()
+    assert all(system.props[system.paths[iface]]["Autoconnect"] is True for iface in names)
+    assert not journal.rows
+
+
 def test_nm_restart_reholds_autoconnect_for_only_our_exact_managed_scan_lease():
     backend, system, journal = setup()
     backend.sync(["wlan1"], now=0)
@@ -429,8 +446,10 @@ def test_excess_adapters_are_reported_not_silently_ignored(monkeypatch):
     finished = threading.Event()
     monkeypatch.setattr(Guard, "_run", lambda self: finished.wait(2))
     guard = Guard()
-    guard.sync([{"interface": "wlan%d" % n, "external": True} for n in range(ac.MAX_ADAPTERS + 2)])
-    assert guard.status["wlan%d" % ac.MAX_ADAPTERS] == guard.status["wlan%d" % (ac.MAX_ADAPTERS + 1)] == "unavailable"
+    guard.sync([{"interface": "wlan%d" % n, "external": True} for n in range(10)])
+    assert guard._wanted == ["wlan%d" % n for n in range(8)]
+    assert guard.status["wlan6"] == guard.status["wlan7"] == "pending"
+    assert guard.status["wlan8"] == guard.status["wlan9"] == "unavailable"
     assert len(guard._wanted) == ac.MAX_ADAPTERS
     finished.set()
     guard.close()

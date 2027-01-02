@@ -105,7 +105,7 @@ See [Drive Alerts and Recon](alerts.md).
 | Setting | Choices | What it does |
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
-| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms** (5 of 22). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms** (5 of 22). There are 23 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
 | My alert sounds | A list | Your own MP3 or WAV sounds, to pick as tones in **Alert me about**. **OK** plays one, **D** deletes it. See [Your own sounds](alerts.md#your-own-sounds). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
 | Tone volume | Loud, Kinda loud, **Medium**, Quiet, Silent | Sets the level for previews, wardrive alerts and Recon. The system volume can limit loudness. Silent keeps the on-screen alerts. |
@@ -144,7 +144,8 @@ On CardputerZero, the 5% battery alarm and save-and-stop protection remain activ
 | Language | **English** and separate translation preview packs | Changes interface text. Recordings, radio choices, GPS and upload data keep their original values. Press **L** anywhere in Settings to open the language list. See [Languages](languages.md). |
 | Live list shows | **Wi-Fi + BLE**, Wi-Fi, Bluetooth | What scrolls on the wardrive screen. |
 | Start wardrive on launch | **No**, Yes | Skip the menu and start scanning. |
-| Boot animation | **On**, Off | Show the ship at launch. |
+| Boot animation | **On**, Off | Show an animation at launch. |
+| Boot style | **Compass**, Legacy ship | The picture the boot animation shows. The ship carries the three logos on its sails. |
 
 ## Keys and About
 
@@ -187,7 +188,7 @@ On CardputerZero, the 5% battery alarm and save-and-stop protection remain activ
 
 - A theme changes colors only. Every screen keeps its layout, and a screen takes the same time to draw in every theme.
 - Each theme has its own color for good news, for a warning and for each Wi-Fi band, so the marks keep their meaning. In BWM a GPS fix is white, because red is the color of the theme.
-- The boot animation is the same black and gold ship in every theme.
+- The boot animation looks the same in every theme.
 
 ## Where settings are kept
 

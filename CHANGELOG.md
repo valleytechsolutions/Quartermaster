@@ -1,14 +1,47 @@
 # Changelog
 
-## Unreleased
+## 1.5.21
 
-- **Share channels between any mix of USB Wi-Fi adapters.** The radio helper had room for two adapters, so a third one scanned every channel over the other two. Each adapter now gets its own channels, whether it is 2.4 GHz only, dual-band or tri-band, on the CardputerZero and on a DIY Pi. Up to six USB adapters scan at once; any beyond that wait as spares. With six tri-band adapters, each takes about a sixth of the 2.4, 5 and 6 GHz channels.
-- **Leave adapters on a powered hub alone.** When USB power runs short, Power guard no longer slows or pauses adapters on a hub with its own power, unless that hub drops off itself.
-- Scanning with one or two adapters, and every saved setting, stay the same.
+- **A new boot animation.** A compass turns behind a large Quartermaster spyglass while the app loads. The earlier ship with its three logos is still there: choose **Settings > Boot style > Legacy ship**. If you switched the boot animation off, it stays off. Square screens get their own layout.
+- **Keep scan results with the correct USB attachment.** When a returning network interface keeps its name but has a new confirmed interface index, cancel the old scan worker and wait for its cleanup before scanning the replacement. In-progress results and performance counters retain the adapter and channel assignment that actually performed the scan when discovery refreshes the radio list.
+- **Choose Rangers as an alert tone.** The optional bundled recording appears in the tone picker and uses the existing preview, Tone volume and system mute controls. Saved tones and defaults are unchanged.
+- **Stop the aircraft receiver sooner.** When you stop a wardrive, Quartermaster asks the aircraft receiver to shut down before waiting for Wi-Fi scans to finish. The receiver reads the remaining messages and writes a final recovery checkpoint so the app can recover the last aircraft sightings if saving is interrupted.
+- **Recognize the radio helper's systemd runtime directory during updates.** The updater accepts the verified private-directory layout left by the radio service when its recovery state is empty. Pending recovery, unexpected paths and unsafe files still block installation. An older installed updater that reports **Radio recovery state is redirected** needs one update through the existing manual package route; see the [installation guide](docs/guide/install.md).
+- **Stop pausing the header by mistake on Gh0st OS.** Since 1.5.17, Quartermaster could open on **Switch cap** and keep the cap's LoRa radio, GPS and 5 V supply off, although no cap choice had ever been saved. By default, Gh0st OS runs each app in a sandbox that hides which files belong to the system, and a missing cap record was read as a damaged one. Quartermaster now confirms that no record exists before it uses the header. If it cannot confirm that, the header stays paused. Not yet tested on a Gh0st OS device.
+- **Give directions that work in the sandbox.** Switching between Scout and LoRa is still unavailable there. **Switch cap** and **Check LoRa cap** now say so and name the next step, instead of sending you to a switch that cannot run.
 
-### Not yet tested on real hardware
+- **Enter upload keys through temporary Setup Wi-Fi.** Phone setup offers a protected network using built-in Wi-Fi where the operating system permits it. Separate QR codes join the network and open the setup page. Closing setup checks restoration of the previous saved connection while preserving a newer user choice. The existing-network method remains available, and the guide includes first-time steps and manual fallback.
+- **Validate the complete key entry.** Invalid encoded WiGLE values, incomplete first-use WiGLE pairs, oversized keys and unsupported characters reject the form without replacing existing keys. Pasted values are no longer silently shortened. Local-only setup clearly distinguishes saving keys from verifying them online. Expired or closed pages reject late writes.
 
-- Three or more adapters at once. Sharing between three to six passed automated tests with simulated adapters only.
+### Availability and physical limits
+
+This is a CardputerZero update. DIY package and image downloads remain at 1.5.18. The fixes have automated coverage; temporary setup still needs physical phone, DHCP, authorization and Wi-Fi restoration checks on supported images. The Gh0st OS cap correction has not been physically verified on that image. Linux USB drivers and electrical limits are unchanged, and continuous GPS with six USB peripherals remains unverified.
+
+## 1.5.20
+
+- **Keep the controls responsive during USB discovery.** Quartermaster checks connected devices in the background. The screen can redraw and respond to keys while an adapter is slow to start. Battery checks run separately. Hardware shows **Checking…** while it waits for a current list.
+- **Check the radios before starting Wardrive or Recon.** Both modes reuse the last complete list after checking the connected USB devices and Wi-Fi interfaces again. A replacement, a change to the hub power setting or an expired list can delay a start. The freshness window begins when the connection check finishes, so a slow check can still produce a usable list.
+- **Keep Auto start pending during discovery.** If the connection changes during startup, Auto start waits for a fresh list and tries again from Home. Pressing a key cancels the pending attempt. A manual start still requires another keypress to retry.
+
+### Hardware limits
+
+A stalled USB device can still delay a start. This update changes how the app handles discovery. It leaves the Linux USB driver and hub power limits unchanged. Sustained operation with six USB devices and continuous GPS still needs physical testing.
+
+This release is for CardputerZero. DIY package and image downloads remain at 1.5.18.
+
+## 1.5.19
+
+- **Share channels across up to six eligible USB Wi-Fi adapters.** The radio helper has room for their separate scan leases and capability checks. Once startup and handoffs settle, each participant scans its assigned channels within its supported and selected bands. Additional eligible adapters wait as spares and can join after a seat is released and cleanup finishes. Bands available only on a spare can remain uncovered until it joins. The built-in Wi-Fi keeps its independent scans and internet connection.
+- **Wait for helper capacity without treating it as a broken radio.** A confirmed capacity refusal keeps a bounded retry without consuming a radio's failure attempts. Auto adapters can continue ordinary scanning while waiting when safe fallback is available; explicitly selected bands keep waiting instead of widening the scan. A returning participant completes a fresh qualifying scan before joining the shared plan.
+- **Recognize confirmed USB reattachments.** Check the interface identity consistently during discovery, reject replies from replaced attachments and give a confirmed new attachment a fresh admission attempt. Unreadable or changing identity does not authorize a reset. Existing reset limits, cleanup barriers, saved radio choices and Monitor selection remain in place.
+- **Confirm top-connector USB switching and retry failures.** Check the supply and route controls before remembering a successful switch. Switching makes up to three attempts in total, at least five seconds apart; a changed setting permits another attempt. Keep cap ownership and probe guards, and leave an already powered shared supply on. Software readback does not prove the electrical route changed.
+- **Keep the separate connection and power protections.** The connection guard still handles up to eight adapters, separately from the six shared-channel seats. Power guard retains its existing response to repeated failures of powered-hub children even when their parent hub stays connected.
+
+### Validation and hardware limits
+
+The admission, reconnect, sharing and routing changes have automated regression coverage. Sustained use of six USB ports with mixed Wi-Fi, SDR and LoRa devices, uninterrupted GPS, actual connector switching and long-drive stability still require physical acceptance. This release does not establish a physical USB-hang fix, a six-adapter power rating or a proportional scan-speed increase. Startup, handoff and ordinary fallback scans can overlap.
+
+This is a CardputerZero release. Published DIY packages and image downloads remain at 1.5.18; no new DIY image is part of this release. Earlier physical acceptance limits remain in the entries below.
 
 ## 1.5.18
 

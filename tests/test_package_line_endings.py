@@ -47,7 +47,7 @@ def crlf_checkout(tmp_path, monkeypatch):
     support.mkdir()
     for name in ("scout_gpio_setup.py", "scout_gpio_trial.py", "scout_companion_setup.py", "scout_companion_migrate.py",
                  "cap_profile_plan.py", "cap_profile_client.py", "cap_profile_switch.py", "cap_handoff_owner.py",
-                 "cap_runtime.py", "cap_preference.py", "update_client.py"):
+                 "cap_runtime.py", "cap_preference.py", "update_client.py", "phone_setup_network.py"):
         (support / name).write_bytes(b'"""Package fixture."""\r\n')
     (support / "pi_aio_setup.py").write_bytes(b'"""AIO setup fixture."""\r\n')
     (support / "scout_gpio_trial").mkdir()
@@ -97,6 +97,7 @@ def check_stage(stage, target, source):
         assert not (stage / "usr/share/doc/quartermaster/pi5-aio-hat.md").exists()
     assert not (stage / "etc/quartermaster/pi-aio.json").exists()
     assert b"\r" not in (app / "tools/update_client.py").read_bytes()
+    assert b"\r" not in (app / "tools/phone_setup_network.py").read_bytes()
     for name in text_files:
         data = (stage / name).read_bytes()
         assert b"\r" not in data, name

@@ -26,6 +26,14 @@ def shared_owned(adapter):
     return adapter.get("shared_scan") is True and getattr(adapter.get("scan_plan"), "shared_scan_owner", False) is True
 
 
+class WaitingForHelper(ScanUnavailable):
+    """A confirmed capacity wait with no lease outstanding."""
+
+
+class WaitingForGuard(ScanUnavailable):
+    """The automatic connection guard has not reserved this adapter."""
+
+
 class Selection(scan_roles.Roles):
     """One scanner owns acquisition/retry at sweep boundaries; cleanup is asynchronous."""
 
@@ -51,13 +59,14 @@ class Selection(scan_roles.Roles):
     def _proposal(self, adapter):
         client = None
         try:
-            client, _, _ = self.connect()
+            client = managed_scan.admission_client(self.connect)
             if client is None or managed_scan.SELECTED_FEATURE not in (getattr(client, "features", None) or ()):
                 raise ScanUnavailable("Selected bands need the updated radio helper")
             reports = client.request("adapters", timeout=5).get("adapters", [])
             report = next((a for a in reports if a.get("interface") == adapter["interface"]), {})
             if (report.get("phy") != adapter.get("phy") or report.get("usb") is not True or
-                    type(report.get("ifindex")) is not int or report["ifindex"] <= 0):
+                    type(report.get("ifindex")) is not int or report["ifindex"] <= 0 or
+                    adapter.get("ifindex") is not None and adapter["ifindex"] != report["ifindex"]):
                 raise ScanUnavailable("Selected-band adapter identity is not confirmed")
             if report.get("connected") is not False or report.get("default_route") is not False:
                 raise ScanUnavailable("Adapter is connected or routed; selected bands are paused")
@@ -116,13 +125,19 @@ class Selection(scan_roles.Roles):
             if self.attempts >= 3:
                 raise ScanUnavailable(self.error or "Selected bands unavailable; stop and retry")
             if self.clock() < self.next_attempt:
+                if self.failure.get("category") == "capacity":
+                    raise WaitingForHelper(managed_scan.Capacity.message)
                 raise ScanUnavailable(self.error or "Waiting to retry selected bands")
             if not self.held(adapter["interface"]):
-                raise ScanUnavailable("Waiting for USB automatic connection protection")
+                raise WaitingForGuard("Waiting for USB automatic connection protection")
             self.attempts += 1
             self.next_attempt = self.clock() + 5.0
             try:
                 proposal = self._proposal(adapter)
+                # Discovery releases its client before the worker starts.
+                # The guard can transfer the interface during that round trip.
+                if not self.held(adapter["interface"]):
+                    raise WaitingForGuard("Waiting for USB automatic connection protection")
                 with self.lock:
                     if self.closed or halt.is_set():
                         raise managed_scan.Pending("Wi-Fi scans are stopping")
@@ -132,16 +147,26 @@ class Selection(scan_roles.Roles):
                                                   journal_key=adapter["radio_id"].removeprefix("wifi:"))
                     self.proxy.purpose = self.purpose
                 self.proxy.open(cancelled=lambda: self.closed or halt.is_set())
+            except WaitingForGuard:
+                self.attempts -= 1
+                raise
             except (OSError, ValueError, ScanUnavailable, helper_client.HelperError,
                     managed_scan.Pending, managed_scan.Declined) as exc:
                 self._remember_failure(exc, "preflight")
                 self.error = str(exc) if isinstance(exc, ScanUnavailable) else "Selected bands unavailable; stop and retry"
-                if self.proxy is not None:
-                    self._restore(self.proxy)
+                restored = self.proxy is None or self._restore(self.proxy)
+                if isinstance(exc, managed_scan.Capacity) and restored:
+                    self.proxy, self.assignment = None, None
+                    self.attempts -= 1
+                    self.next_attempt = self.clock() + 5.0
+                    self.error = managed_scan.Capacity.message
+                    raise WaitingForHelper(self.error) from None
                 raise ScanUnavailable(self.error) from None
         if self.closed or halt.is_set():
             raise managed_scan.Pending("Wi-Fi scans are stopping")
         self.reason, self.error = "selected", ""
+        if self.failure.get("category") == "capacity":
+            self.failure = {}
         return dict(adapter, helper=self.proxy, scan_policy="selected-bands", scan_bands=list(self.requested),
                     scan_freqs=list(self.assignment["freqs"]))
 

@@ -36,6 +36,8 @@ NODE_GPIO = "gpio"
 TOP_PORT_POWER = Path("/sys/class/leds/ext_5v_out/brightness")
 # Turns the D+ and D- pins of the top port into the fourth port of the USB hub, for a USB board on the top port.
 TOP_USB = Path("/sys/class/leds/ext_usb_gpio_fun/brightness")
+# How often a control just written is read before it counts as failed, and the pause between two reads.
+CONTROL_READS, CONTROL_PAUSE = 3, 0.01
 
 # Driver name -> chipset family, for the adapter line in the UI.
 DRIVER_CHIPSETS = {
@@ -265,18 +267,72 @@ def forget_radios():
     _phy_info.clear()
 
 
+def _wifi_names(sys_net):
+    return sorted(p.name for p in Path(sys_net).iterdir()
+                  if ((p / "phy80211").exists() or (p / "wireless").exists()) and not ANSWERER.fullmatch(p.name))
+
+
+def _wireless_attachment(base):
+    """Pin a wireless-only interface to its kernel objects, never to the name alone."""
+    try:
+        (base / "phy80211").lstat()
+    except FileNotFoundError:
+        pass
+    except OSError:
+        return None
+    else:
+        return None  # A dangling link or unreadable PHY name is not a legacy interface.
+    try:
+        net = base.stat()
+        wireless = (base / "wireless").stat()
+        if not stat.S_ISDIR(wireless.st_mode):
+            return None
+        # Some drivers expose only the netdevice. If there is a parent, pin
+        # its target too. A broken parent link cannot stand in for an absent one.
+        objects = [net, wireless]
+        try:
+            (base / "device").lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            objects.append((base / "device").stat())
+    except OSError:
+        return None
+    return tuple((obj.st_dev, obj.st_ino) for obj in objects)
+
+
+def wifi_attachments_match(adapters):
+    """Validate an existing inventory without reading USB strings or probing capabilities."""
+    if sorted(a["interface"] for a in adapters) != _wifi_names(SYS_NET):
+        return False
+    for adapter in adapters:
+        base = SYS_NET / adapter["interface"]
+        if (not adapter.get("radio_id") or not adapter.get("ifindex") or
+                _read(base / "ifindex") != str(adapter["ifindex"])):
+            return False
+        if adapter.get("phy"):
+            if _read(base / "phy80211" / "name") != adapter["phy"]:
+                return False
+        else:
+            legacy = adapter.get("_wireless_attachment")
+            if not legacy or _wireless_attachment(base) != legacy:
+                return False
+    return True
+
+
 def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
     """Every Wi-Fi interface with what the scanner and the UI need to know about it."""
     from quartermaster.system import wifi_health
     adapters = []
     try:
-        names = sorted(p.name for p in Path(sys_net).iterdir()
-                       if ((p / "phy80211").exists() or (p / "wireless").exists()) and not ANSWERER.fullmatch(p.name))
+        names = _wifi_names(sys_net)
     except OSError:
         names = []
     for name in names:
         base = Path(sys_net) / name
+        index = _read(base / "ifindex")
         phy = _read(base / "phy80211" / "name")
+        legacy = None if phy else _wireless_attachment(base)
         try:
             driver = (base / "device" / "driver").resolve().name
         except OSError:
@@ -329,6 +385,16 @@ def wifi_adapters(sys_net=SYS_NET, runner=subprocess.run):
             "mac": _read(base / "address").upper(), "type": _read(base / "type"),
             "autosuspend": _read(usb / "power" / "control") if usb is not None else "",
         })
+        # A name can be reused while the capability probe runs. Only publish
+        # a kernel attachment if both ends of discovery agree. The persistent
+        # radio ID above must remain independent of kernel numbering.
+        if (re.fullmatch(r"[1-9][0-9]{0,9}", index) and int(index) <= 0x7fffffff and
+                index == _read(base / "ifindex")):
+            if re.fullmatch(r"phy[0-9]+", phy) and phy == _read(base / "phy80211" / "name"):
+                adapters[-1]["ifindex"] = int(index)
+            elif legacy is not None and legacy == _wireless_attachment(base):
+                adapters[-1]["ifindex"] = int(index)
+                adapters[-1]["_wireless_attachment"] = legacy
     _mark_radio_identity_collisions(adapters)
     # External adapters first: they are why the user plugged them in.
     adapters.sort(key=lambda a: (not a["external"], -len(a["bands"]), a["interface"]))
@@ -487,21 +553,53 @@ def node_top_port(dev=Path("/dev"), power=TOP_PORT_POWER, cmdline=Path("/proc/cm
 
 
 
+def _control_on(path):
+    """Whether a supply or pin switch reads as on, at any brightness. None when it gives no usable answer."""
+    try:
+        value = int(path.read_text().strip())
+    # A read the kernel answers with "try again" reaches Python as a TypeError.
+    except (OSError, TypeError, ValueError):
+        return None
+    return value > 0 if value >= 0 else None
+
+
+def _set_control(path, on):
+    """Write a supply or pin switch and read it back a few times. True only once it reads as asked."""
+    path.write_text("255" if on else "0")
+    for attempt in range(CONTROL_READS):
+        if attempt:
+            time.sleep(CONTROL_PAUSE)
+        if _control_on(path) is on:
+            return True
+    return False
+
+
 def set_top_usb(on, switch=TOP_USB, power=TOP_PORT_POWER):
     """Make the D+ and D- pins of the top port a USB port (on) or GPIO pins again (off), with 5 V on the port for a
     USB board. A device on it then shows up like any other USB device. False where the CardputerZero's switch is
-    missing or cannot be set. A Cap LoRa-1262 requires GPIO already selected; TopUsb defers USB activation while
-    that cap owns the pins or its discovery probe is still releasing them."""
-    switch, power = Path(switch), Path(power)
-    if not switch.exists():
-        return False
+    missing, cannot be set or does not read back as asked. The pins become USB only once the 5 V reads as on; a
+    device without that supply switch goes without the check. A Cap LoRa-1262 requires GPIO already selected; TopUsb
+    defers USB activation while that cap owns the pins or its discovery probe is still releasing them."""
+    on, switch, power = bool(on), Path(switch), Path(power)
     try:
-        if on and power.exists() and power.read_text().strip() == "0":
-            power.write_text("255")
-        switch.write_text("255" if on else "0")
+        # exists() can turn a status error into False on newer Python versions.
+        # Only a genuinely missing supply is optional; other errors fail closed.
+        switch.stat()
+        powered_control = False
+        if on:
+            try:
+                power.stat()
+            except FileNotFoundError:
+                pass
+            else:
+                powered_control = True
+        if powered_control:
+            powered = _control_on(power)
+            if powered is None or not powered and not _set_control(power, True):
+                return False
+        return _set_control(switch, on)
     except OSError:
         return False
-    return True
 
 
 def gps_candidates(sys_tty=SYS_TTY, dev=Path("/dev"), extra=(), *, cardputer=True):
@@ -577,7 +675,8 @@ def stalled_usb_adapters(sys_usb=Path("/sys/bus/usb/devices")):
     except OSError:
         return stalled
     for node in nodes:
-        if not (node / "idVendor").is_file():
+        # Hub strings can wait on the USB device lock during a child probe.
+        if not (node / "idVendor").is_file() or _read(node / "bDeviceClass") == "09":
             continue
         usb_id = "%s:%s" % (_read(node / "idVendor").lower(), _read(node / "idProduct").lower())
         product = " ".join(x for x in (_read(node / "manufacturer"), _read(node / "product")) if x)

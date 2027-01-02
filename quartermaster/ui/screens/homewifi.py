@@ -88,6 +88,9 @@ class HomeWifi(Screen, ListMixin):
 
     def why_not(self, app):
         """Why nothing can be joined now, or ""."""
+        from quartermaster.system import ownership
+        if ownership.owner() == "phone setup":
+            return ui_message("Close phone setup and wait for Wi-Fi to be restored first.")
         service = self.service(app)
         if app.wardriving:
             return "Stop the wardrive first. Joining a network never runs during one."

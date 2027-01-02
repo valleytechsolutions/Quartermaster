@@ -18,6 +18,7 @@ HEADER = struct.Struct("<IIId")
 TIMEOUT = 25.0
 REPLY_POLL_SECONDS = .1
 MAX_ID = 2 ** 31 - 1
+_BUSY = {"ok": False, "error": "busy"}
 WORDS = {
     "missing": "Radio helper not installed. Update Quartermaster in the AppStore.",
     "no_group": "Restart the Cardputer once so the new permission applies.",
@@ -59,6 +60,7 @@ class Client:
         self.cpu = 0.0
         self._waiting = {}
         self._next_id = 0
+        self._admission_busy = False
         self._chunked = None
         self.features = None
 
@@ -88,9 +90,20 @@ class Client:
         return pid if pid > 0 else None
 
     def _read(self):
+        sock, first = self.sock, True
         try:
             while not self.closed.is_set():
-                data = self.sock.recv(1 << 17)
+                try:
+                    data = sock.recv(1 << 17)
+                except ConnectionResetError:
+                    # Closing with hello unread can put the reset ahead of
+                    # radiod's refusal. Check the queue once without waiting.
+                    if first and not self.closed.is_set():
+                        queued = sock.recv(1 << 17, socket.MSG_DONTWAIT)
+                        if queued.startswith(b"J"):
+                            self._reply(queued[1:], refusal_only=True)
+                    break
+                first = False
                 if not data:
                     break
                 kind, body = data[:1], data[1:]
@@ -121,13 +134,15 @@ class Client:
             for box in boxes:
                 box.put(None)
 
-    def _reply(self, body):
+    def _reply(self, body, *, refusal_only=False):
         try:
             reply = json.loads(body.decode("utf-8"))
         except ValueError:
             reply = {"ok": False, "error": "unreadable reply"}
         if not isinstance(reply, dict):
             reply = {"ok": False, "error": "refused"}
+        if refusal_only and reply != _BUSY:
+            return
         rid = reply.pop("id", None)
         chunks = reply.pop("chunks", 0)
         if isinstance(chunks, int) and chunks > 0:
@@ -148,6 +163,10 @@ class Client:
     def _deliver(self, rid, reply):
         with self.lock:
             if rid is None:
+                # A full service sends its unnumbered refusal immediately,
+                # sometimes before the opening thread can register hello.
+                if self._next_id == 0 and reply == _BUSY:
+                    self._admission_busy = True
                 rid = min(self._waiting, default=None)
             box = self._waiting.pop(rid, None)
         if box is not None:
@@ -158,6 +177,8 @@ class Client:
             raise ValueError("timeout must be finite and non-negative, or None")
         box = queue.Queue(maxsize=1)
         with self.lock:
+            if cmd == "hello" and self._admission_busy:
+                raise HelperError("busy")
             if self.sock is None or self.closed.is_set():
                 raise HelperError("the radio helper is not connected")
             self._next_id = self._next_id % MAX_ID + 1
@@ -167,8 +188,12 @@ class Client:
             try:
                 self.sock.send(message)
             except OSError as exc:
-                self._waiting.pop(rid, None)
-                raise HelperError(str(exc))
+                # The peer can close after queuing the refusal. Let the reader
+                # deliver that packet or EOF under the original hello deadline.
+                if not (cmd == "hello" and rid == 1 and self.reader is not None and timeout is not None
+                        and isinstance(exc, (BrokenPipeError, ConnectionResetError))):
+                    self._waiting.pop(rid, None)
+                    raise HelperError(str(exc))
         try:
             # A process signal can reach the reader while the main thread is
             # parked here. Return to Python periodically so its pending signal

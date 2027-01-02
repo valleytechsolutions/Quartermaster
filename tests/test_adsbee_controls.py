@@ -123,7 +123,8 @@ def test_adsbee_hardware_ready_without_sdr_tools_and_follows_selected_identity(t
 
 def test_adsbee_picker_requires_unique_known_serial_and_preserves_unplugged_choice(tmp_path, monkeypatch):
     app = make_app(tmp_path, adsb_source="adsbee", adsb_adsbee_serial="saved")
-    monkeypatch.setattr(adsbee, "devices", lambda: [DEVICE, dict(DEVICE), dict(DEVICE, serial="")])
+    app.hw.adsbees = [DEVICE, dict(DEVICE), dict(DEVICE, serial="")]
+    monkeypatch.setattr(adsbee, "devices", lambda: pytest.fail("Picker queried USB on the UI thread"))
     settings = screens.Settings()
     settings.index = next(i for i, row in enumerate(settings.items) if row[0] == "adsb_adsbee_serial")
     app.push(settings)

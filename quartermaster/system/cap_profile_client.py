@@ -106,7 +106,12 @@ def trusted_file(path):
 
 
 def context_ready(config_path=None):
-    """No source-checkout or custom-settings launch may prepare the host."""
+    """No source-checkout, custom-settings or sandboxed launch may prepare the host.
+
+    Under an app sandbox's own sudo the helper would see only that app's
+    processes, so it could not check who else holds the header. The sandbox also
+    hides root's ownership of these files, and trusted_file refuses them.
+    """
     from quartermaster.system import config
     return (os.name == 'posix' and Path(__file__).absolute() == APP / 'quartermaster/system/cap_profile_client.py'
             and Path(config_path if config_path is not None else config.PATH) == CONFIG

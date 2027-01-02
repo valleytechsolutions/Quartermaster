@@ -7,7 +7,15 @@
 - The chip inside the adapter matters, not the brand. Look up the chip of a model before you buy it.
 - Ordinary scanning uses any wireless interface Linux brings up. Support depends on the installed kernel module, its USB ID table, and the adapter firmware.
 - Small "nano" adapters are the safest choice for power. Big adapters with several antennas may need a [powered USB hub](power.md).
-- Plug adapters in or out at any time, even during a wardrive. They join or leave within seconds.
+- You can plug adapters in or out during a wardrive. A new adapter can join once Linux has started it and Quartermaster has checked it.
+
+## Waiting for stable radios
+
+On CardputerZero from 1.5.20, Quartermaster checks for USB devices in the background. You can still use the menus during discovery. **Hardware** can show the last complete list alongside **Checking…** while a new check is in progress.
+
+Wardrive and Recon use a recent list to avoid repeating discovery when you press Start. They check the USB connections and Wi-Fi interfaces again, even with Power guard off. If a radio was replaced, the hub power setting changed or the list is too old, wait for **Checking…** to clear. Check that the expected adapters appear and try again. By default the list is valid for ten seconds after the check finishes.
+
+If **Auto start** is waiting, leave the app on Home to let it start when the radios are ready. A keypress cancels the pending attempt. If a device stays stuck in Linux, it can keep the other radios waiting too. See [Wi-Fi availability](#wi-fi-availability) for how to check an adapter that never becomes ready.
 
 ## Which chips work
 
@@ -115,14 +123,30 @@ excluded by the kernel.
 
 ## Three or more adapters
 
-Plug the adapters into a powered hub and start a wardrive. There is nothing to set: Quartermaster gives each USB adapter its own channels, so no two of them scan the same one. With six tri-band adapters, each scans about a sixth of the 2.4, 5 and 6 GHz channels and comes back to them about six times as often as one adapter would. Any mix works: 2.4 GHz only adapters take 2.4 GHz channels, dual-band ones 2.4 and 5 GHz, and only tri-band ones 6 GHz. It is the same on a DIY Pi.
+Shared-channel scanning can admit up to six eligible USB Wi-Fi adapters. Once each participant has completed the
+required initial scan and the handoff has settled, the participants receive non-overlapping channel assignments
+within their capabilities, saved band choices and current regulatory limits. Scans can overlap during startup,
+handoffs or an independent fallback. The built-in Wi-Fi keeps its own scans and internet connection.
 
-- Channels are handed out after each adapter has finished one full scan, one adapter at a time. With six adapters that takes about a minute, and scans overlap until then.
-- Plugging an adapter in or pulling one out hands the channels out again.
-- Up to six USB adapters scan at once; the built-in Wi-Fi does not count. Any beyond that wait, and one takes over when another is pulled out.
-- An adapter that keeps failing its shared scans goes back to scanning all its channels by itself, over the others, so that it still finds networks.
-- The built-in Wi-Fi keeps its own scans and is not part of the sharing.
-- Six tri-band adapters draw about 3.6 A, with peaks near 5.4 A. See [Power and USB hubs](power.md).
+Additional eligible USB adapters wait as spares. A spare can join after a seated adapter leaves and its old lease
+has been restored. Adapters already held by the connection guard take precedence, followed by existing shared
+participants. Bands available only on a waiting spare can remain uncovered until it joins. The connection guard
+still handles up to eight adapters; its capacity is separate from the six shared-channel seats. Monitor and
+direct-scan modes retain their existing behavior.
+
+A participant waiting for the radio helper is different from a spare waiting for a shared seat. A confirmed
+helper-capacity refusal retries at scan boundaries, at least five seconds apart, without using the adapter's
+failure attempts. An **Auto** adapter can keep ordinary scanning while it waits when safe fallback is available.
+An explicit band selection keeps waiting rather than scanning excluded bands. Joining or rejoining sharing
+requires a fresh qualifying scan. A confirmed new USB attachment receives a fresh admission attempt; an
+unreadable or changing interface identity does not authorize a reset or discard the existing reset limits.
+
+Smaller channel assignments do not promise a proportional increase in scan speed. Actual timing depends on the
+adapters, enabled channels, USB path and other activity. Choose hub and supply ratings for the actual connected
+load; a powered hub does not remove controller or bandwidth limits. See [Power and USB hubs](power.md).
+
+**Physical acceptance is still pending:** software tests use simulated adapters. Sustained use of six USB ports
+with mixed Wi-Fi, SDR and LoRa devices and uninterrupted GPS has not yet been confirmed on hardware.
 
 ## Automatic connections during a wardrive
 
@@ -141,7 +165,7 @@ controls takes precedence over the temporary block.
 This applies to Wardrive, including its initial GPS wait. Recon uses the same temporary protection for
 USB adapters with an explicit band assignment, then restores it when Recon stops. Auto adapters in Recon
 and the idle app keep their existing behavior. Disabled scan adapters are excluded. USB monitor mode remains a separate setting, and normal
-scanning still uses NetworkManager when needed. The connection worker handles up to six USB adapters;
+scanning still uses NetworkManager when needed. The connection worker handles up to eight USB adapters;
 additional Auto adapters keep scanning and report this control as unavailable. A restricted band selection
 waits if it cannot acquire the required protection.
 

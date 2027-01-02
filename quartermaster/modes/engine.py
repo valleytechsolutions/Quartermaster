@@ -368,7 +368,7 @@ class Wardrive:
     def __init__(self, cfg, gps, root=DEFAULT_ROOT, adapters=None, ble=None, fleet=WifiFleet, clock=time.time,
                  nodes=None, receiver=adsb.Receiver, sdr=None, cap=None, listener=mesh.Listener, alerts=DriveWatch,
                  player=None, deep=deepscan.DeepScan, guard=powerguard.PowerGuard, *, display_profile="cardputer",
-                 lora_only=False, scout=None, wifi_names=None):
+                 lora_only=False, scout=None, wifi_names=None, startup_inventory=None):
         self.cfg = dict(cfg)
         # A LoRa wardrive logs mesh nodes alone: no Wi-Fi, Bluetooth, node or aircraft radio is started for it.
         self.lora_only = bool(lora_only)
@@ -402,6 +402,7 @@ class Wardrive:
         self.error = self.failed = self.write_fault = ""
         self._journal_error = ""
         self.adapters = adapters
+        self._startup_inventory = startup_inventory
         self.ble = ble
         self._own_ble = ble is None
         self.fleet_class = fleet
@@ -552,12 +553,17 @@ class Wardrive:
             if not self._mesh_wanted(checked=False):
                 raise RuntimeError("The %s is not ready" % getattr(self.cap, "label", "LoRa cap"))
             self.adapters = []
-        self._hotplug = self.adapters is None
-        if self.adapters is None:
+        inventory = None
+        self._hotplug = self._hotplug or self.adapters is None
+        if self._hotplug:
             hardware.forget_radios()
-            self.adapters = hardware.wifi_adapters()
+            if self._startup_inventory is not None:
+                inventory = self._startup_inventory()
+                self.adapters = inventory["adapters"]
+            else:
+                self.adapters = hardware.wifi_adapters()
         chosen = self._chosen_adapters()
-        if not chosen and not self.cfg.get("ble", True) and not self._sky_wanted() and \
+        if not chosen and not self.cfg.get("ble", True) and not self._sky_wanted(inventory) and \
                 not self._mesh_wanted(checked=False) and \
                 not (self.nodes is not None and self.nodes.in_use()) and not self._scout.available():
             raise RuntimeError("No Wi-Fi adapter found and Bluetooth is off")
@@ -602,7 +608,7 @@ class Wardrive:
         self._watch_on()
         self.fleet.start()
         self._sky_waiting = False
-        if self._sky_wanted():
+        if self._sky_wanted(inventory):
             self._sky_waiting = bool(plan["sky"])
             self._later(plan["sky"], self._sky_turn)
         if self._mesh_wanted():
@@ -653,19 +659,23 @@ class Wardrive:
 
     def _later(self, delay, start):
         """Start a radio now, or after a delay so that its power spike does not land on top of the others'."""
+        stop = self._stop
+
+        def begin():
+            with self._staged:
+                if not stop.is_set():
+                    start()
+
         if not delay:
-            start()
+            begin()
             return
 
         def wait():
-            if self._stop.wait(delay):
-                return
-            with self._staged:
-                if not self._stop.is_set():
-                    try:
-                        start()
-                    except Exception:
-                        faults.note("Starting a radio")
+            if not stop.wait(delay):
+                try:
+                    begin()
+                except Exception:
+                    faults.note("Starting a radio")
         threading.Thread(target=wait, daemon=True, name="wardrive-stagger").start()
 
     def _guard_on(self, chosen):
@@ -677,6 +687,9 @@ class Wardrive:
         try:
             self.guard = self.guard_class(self.cfg)
             plan.update(self.guard.start(chosen))
+        except powerguard.InventoryChanged:
+            # Let start() release ownership instead of running without a valid power plan.
+            raise
         except Exception:
             faults.note("Starting the power guard")
             if self.guard is not None:
@@ -827,7 +840,7 @@ class Wardrive:
         if replan is not None:
             replan(self._lora_plan())
 
-    def _sky_wanted(self):
+    def _sky_wanted(self, inventory=None):
         """On always; Auto when the selected receiver is plugged in. HackRF is explicitly opt-in."""
         mode = self.cfg.get("adsb", "auto")
         if mode == "auto":
@@ -836,12 +849,12 @@ class Wardrive:
                 return True
             try:
                 if self.cfg.get("adsb_source") == "hackrf":
-                    found = (self.sdr or hackrf.devices)()
+                    found = inventory["hackrfs"] if inventory is not None else (self.sdr or hackrf.devices)()
                     return bool(hackrf.select_device(found, self.cfg.get("adsb_hackrf_serial", "")))
                 if self.cfg.get("adsb_source") == "adsbee":
-                    found = (self.sdr or adsbee.devices)()
+                    found = inventory["adsbees"] if inventory is not None else (self.sdr or adsbee.devices)()
                     return bool(adsbee.select_device(found, self.cfg.get("adsb_adsbee_serial", "")))
-                return bool((self.sdr or hardware.rtl_sdr_dongles)())
+                return bool(inventory["sdr"] if inventory is not None else (self.sdr or hardware.rtl_sdr_dongles)())
             except (OSError, hackrf.Unavailable, adsbee.Unavailable, ValueError):
                 return False
         return mode is True
@@ -862,9 +875,13 @@ class Wardrive:
 
     def _follow_sky(self):
         """With Aircraft on Auto, a stick plugged in during the wardrive starts listening."""
+        stop = self._stop
         if self.aircraft is None and not self._sky_waiting and self.cfg.get("adsb", "auto") == "auto" and \
-                not self._stop.is_set() and self._sky_wanted():
-            self._listen_sky()
+                not stop.is_set() and self._sky_wanted():
+            # Discovery can outlive this drive. Only publication and start share the stop barrier.
+            with self._staged:
+                if not stop.is_set() and self.aircraft is None:
+                    self._listen_sky()
 
     def _mesh_wanted(self, checked=True):
         """On retries eligible LoRa sources; Auto waits until one is found. A saved
@@ -1466,20 +1483,27 @@ class Wardrive:
                 with _ble_stopping_lock:
                     _ble_stopping.discard(self._ble_finished)
 
-    def _stop_sources(self):
+    def _stop_sources(self, began):
         self._stop.set()
+        timings = {}
         if not self._ble_finished.is_set():
             with _ble_stopping_lock:
                 _ble_stopping.add(self._ble_finished)
         self._scout.stop()
+        # Let any start finish clearing its event before asking the receiver to wind down.
         with self._staged:
-            pass
+            request = getattr(self.aircraft, "request_stop", None)
+        if callable(request) and _stop_source("Requesting aircraft stop", request):
+            timings["receiver_requested_at_seconds"] = time.monotonic() - began
         if self.guard is not None:
             _stop_source("Stopping the power guard", self.guard.stop)
         if self.nodes is not None:
             _stop_source("Detaching wardrive nodes", self.nodes.detach, self)
         if self.fleet is not None:
+            started = time.monotonic()
+            timings["fleet_stop_at_seconds"] = started - began
             _stop_source("Stopping Wi-Fi scans", self.fleet.stop)
+            timings["fleet_stop_seconds"] = time.monotonic() - started
         if self.deep is not None:
             _stop_deep(self.deep, "Stopping Deep scan")
         if self._scan_roles is not None:
@@ -1496,7 +1520,10 @@ class Wardrive:
         with self._saving:
             pass
         if self.aircraft is not None:
+            started = time.monotonic()
+            timings["receiver_stop_at_seconds"] = started - began
             _stop_source("Stopping aircraft reception", self.aircraft.stop)
+            timings["receiver_stop_seconds"] = time.monotonic() - started
         if self.mesh is not None:
             _stop_source("Stopping LoRa reception", self.mesh.stop)
         if self._ble_thread is None or self._ble_thread.ident is None:
@@ -1507,6 +1534,7 @@ class Wardrive:
         if self.watch is not None:
             self._unhook(self.watch)
             _stop_source("Stopping drive alerts", self.watch.stop)
+        return timings
 
     def stop(self, save=True):
         """End the wardrive and finish its files. With save off they are removed instead: every part of its log,
@@ -1520,10 +1548,10 @@ class Wardrive:
             monitor_stats = self.deep.status() if self.deep is not None else None
         except Exception:
             faults.note("Reading final monitor measurements")
-        self._stop_sources()
+        source_stop = self._stop_sources(began)
         steps = {"radios_seconds": time.monotonic() - began}
         try:
-            self._save_stop(save, began, monitor_stats, steps)
+            self._save_stop(save, began, monitor_stats, steps, source_stop)
         finally:
             with self._lock:
                 if self.state != "stopped":
@@ -1546,7 +1574,7 @@ class Wardrive:
                 self.wifi_names.close(timeout=0.0)
             _writing.discard(os.path.realpath(str(self.logs)))
 
-    def _save_stop(self, save, began, monitor_stats, steps):
+    def _save_stop(self, save, began, monitor_stats, steps, source_stop):
         def step(name):
             # What this step took is the time no earlier step has claimed.
             steps[name] = max(0.0, time.monotonic() - began - sum(steps.values()))
@@ -1586,7 +1614,7 @@ class Wardrive:
             self._write_mesh()
             self.performance.finish()
             try:
-                self._write_performance(time.monotonic() - began, monitor_stats, steps)
+                self._write_performance(time.monotonic() - began, monitor_stats, steps, source_stop)
             except Exception:
                 faults.note("Finishing drive performance")
         else:
@@ -1598,14 +1626,16 @@ class Wardrive:
                 # is fenced and the discarded contribution has been removed.
                 self._release_radios()
 
-    def _write_performance(self, save_seconds, monitor_stats, steps=None):
+    def _write_performance(self, save_seconds, monitor_stats, steps, source_stop):
         """A report about the whole drive beside each finished Wi-Fi log, never an upload candidate."""
         found = self.performance.snapshot()
         found.update(save_seconds=save_seconds, rows=self.rows, parts=len(self.log_paths),
                      skipped_no_fix=self.skipped_no_fix, monitor_enabled=bool(self.cfg.get("deep_scan")),
                      storage_pressure=self.storage_pressure_status(), alert_detection=self.alert_detection_status())
-        if steps:
-            found["save_steps"] = dict(steps)
+        found["save_steps"] = dict(steps)
+        if source_stop:
+            # These measurements overlap radios_seconds and must stay out of the step sum.
+            found["source_stop"] = source_stop
         monitor = performance.monitor_snapshot(monitor_stats)
         if monitor is not None:
             found["monitor"] = monitor

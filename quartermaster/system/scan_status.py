@@ -5,7 +5,7 @@ SCAN_OUTCOMES = ("completed", "aborted", "deadline", "polled", "unverified", "ca
 SCAN_FAILURE_PHASES = frozenset({"scan", "scan-trigger", "scan-completion", "scan-results"})
 FAILURE_PHASES = SCAN_FAILURE_PHASES | frozenset({"preflight", "ownership", "reserve", "recovery", "restore",
                                                 "transport", "request"})
-FAILURE_CATEGORIES = frozenset({"timeout", "busy", "buffers", "aborted", "identity", "connection", "guard",
+FAILURE_CATEGORIES = frozenset({"timeout", "busy", "capacity", "buffers", "aborted", "identity", "connection", "guard",
                                 "helper", "network-manager", "permission", "io", "invalid", "unknown"})
 
 

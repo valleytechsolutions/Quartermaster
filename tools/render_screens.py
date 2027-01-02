@@ -12,8 +12,9 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 
-from PIL import features
+from PIL import Image, features
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -31,7 +32,7 @@ from quartermaster.online import accounts, homewifi, stats, uploads
 from quartermaster.radio import deepscan
 from quartermaster.system import config, powerguard
 from quartermaster.system.clock_health import ClockStatus
-from quartermaster.ui import gfx, screens, splash
+from quartermaster.ui import compass, gfx, screens, splash
 from quartermaster.ui.app import App, FlashJob
 from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, Ble, Clock, Display, FakeAir, FakeBus, FakeCap, FakeHub, FakeNode,  # noqa: E402
@@ -57,7 +58,8 @@ HAT_TILES = ("menu", "settings", "wardrive", "confirm", "hardware")
 HAT_SLOT, HAT_GAP, HAT_LABEL = 256, 2, 19
 HAT_GROUND = (24, 32, 40)
 DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "stats",
-       "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "home-wifi", "keyboard", "aircraft",
+       "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "phone-setup-wifi", "phone-setup-page",
+       "home-wifi", "keyboard", "aircraft",
        "aircraft-detail", "aircraft-route", "recon", "about", "node-menu", "biscuit", "biscuit-node", "jcmk",
        "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed", "pairing",
        "settings-monitor", "settings-monitor-debug", "settings-no-gps", "settings-no-gps-options",
@@ -105,6 +107,22 @@ class Hat(Display):
     def __init__(self, profile, size):
         super().__init__()
         self.profile, self.width, self.height = profile, size, size
+
+
+def phone_setup_pages(app, shot):
+    """Both new QR steps from a fixed ready fixture: no helper, HTTP or radio."""
+    depth = len(app.stack)
+    page = screens.PhoneSetup(app)
+    page.network = SimpleNamespace(state="ready", error="", server=Site(), close=lambda: None,
+        network=SimpleNamespace(address="10.42.0.1", ssid="Quartermaster-ABCD", password="0123456789ab"))
+    try:
+        app.push(page)
+        shot("phone-setup-wifi")
+        page.join_step = False
+        shot("phone-setup-page")
+    finally:
+        while len(app.stack) > depth:
+            app.pop()
 
 
 class Aircraft:
@@ -1019,6 +1037,7 @@ def diy(root):
         shot("keys")
         press(app, "ENTER")
         shot("phone-setup")
+        phone_setup_pages(app, shot)
         app.push(screens.HomeWifi())
         shot("home-wifi")
         app.pop()
@@ -1453,12 +1472,27 @@ def performance_screens(app, shot):
         diagnostics.collect = collect
 
 
+def compass_gif(path):
+    """One whole turn, which repeats without a jump. North has its own shape, so a quarter turn would not.
+
+    Every frame has the same colors, taken from all around the turn, so the parts that stand still do not flicker."""
+    step = 0.04
+    count = round(360 / compass.DEGREES_PER_SECOND / step)
+    sheet = Image.new("RGB", (gfx.W, gfx.H * 8))
+    for i in range(8):
+        sheet.paste(compass.frame((i + 0.1) * count * step / 8), (0, gfx.H * i))
+    colors = sheet.quantize(128, method=Image.Quantize.MAXCOVERAGE)
+    frames = [compass.frame(i * step).quantize(palette=colors, dither=Image.Dither.NONE) for i in range(count)]
+    frames[0].save(path, save_all=True, append_images=frames[1:], loop=0, optimize=False, duration=round(step * 1000))
+
+
 def main():
     tones.find_player = lambda: None
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(ROOT / "screenshots"))
     parser.add_argument("--scale", type=int, default=1)
-    parser.add_argument("--gif", action="store_true", help="also write the boot animation as boot.gif")
+    parser.add_argument("--gif", action="store_true",
+                        help="also write one turn of the compass boot animation as boot.gif, at its own size")
     parser.add_argument("--hats", action="store_true",
                         help="also write both Waveshare HAT screens as waveshare-preview.png")
     parser.add_argument("--diy", action="store_true",
@@ -1496,13 +1530,11 @@ def main():
     def save(image, name):
         image.resize((image.width * scale, image.height * scale), 0).save(out / (name + ".png"))
 
-    for name, t in (("boot-1", 0.2), ("boot-2", 0.45), ("boot-3", 0.62), ("boot-4", 1.0)):
-        save(splash.frame(t), name)
+    for name, style in (("boot", splash.COMPASS), ("boot-legacy", splash.LEGACY)):
+        for i, t in enumerate((0.2, 0.45, 0.62, 1.0), 1):
+            save(splash.picture(style, t * splash.SECONDS), "%s-%d" % (name, i))
     if args.gif:
-        count = int(splash.SECONDS * 15)
-        frames = [splash.frame(i / count).resize((320 * scale, 170 * scale), 0) for i in range(count + 1)]
-        frames[0].save(out / "boot.gif", save_all=True, append_images=frames[1:], loop=0, optimize=True,
-                       duration=[66] * count + [int(splash.HOLD * 1000) + 1200])
+        compass_gif(out / "boot.gif")
 
     old_logs(root)
     app = build(root, theme=args.theme)
@@ -1580,6 +1612,7 @@ def tour(app, root, shot):
     shot("symbols")
     press(app, "ESC", "ESC", "UP", "UP", "UP", "UP", "ENTER")
     shot("phone-setup")
+    phone_setup_pages(app, shot)
     press(app, "ESC", "ESC", "ESC", "H")
     shot("hardware")
     radio_assignment_screens(app, shot)

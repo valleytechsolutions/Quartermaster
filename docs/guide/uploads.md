@@ -58,13 +58,17 @@ In versions before 1.4.17, Keys is a tile on the menu, with the key **K**. Its p
 
 ## Entering keys from your phone or computer (easiest)
 
+For first-time setup, the [phone setup walkthrough](phone-setup.md) covers the existing-network route and **Setup Wi-Fi**, with separate Wi-Fi and page QR codes, manual address entry and recovery steps. Setup Wi-Fi temporarily uses built-in Wi-Fi and requires hotspot support and permission on the installed OS.
+
+Temporary Setup Wi-Fi is included in the forthcoming CardputerZero 1.5.21 release. The published DIY Pi 1.5.18 package uses the existing-network steps below.
+
 1. Join the Cardputer to Wi-Fi in the CardputerZero settings. Your phone or computer must be on the **same** Wi-Fi.
 2. Open **Settings > Keys**, then press **OK** on the first row, "Set up from a phone or PC".
 3. Scan the QR code with your phone. The link in the code already holds the PIN, so the page fills it in by itself.
 4. Or type the address on the screen into a browser. Then enter the 6-digit PIN shown on the Cardputer.
 5. Paste your keys and press **Save keys**. The Cardputer says "Keys saved from the setup page".
 
-The page only exists while that screen is open. It closes when you leave the screen. A new PIN is made each time. After 5 wrong PINs it locks; close the screen and open it again for a new PIN. The page never shows a saved key in full, only its last four characters.
+The page only exists while that screen is open, for up to 15 minutes. It closes when you leave the screen. A new PIN is made each time. After 5 wrong PINs it locks; close the screen and open it again for a new PIN. The page never shows a saved key in full, only its last four characters. A malformed or overlong key is refused before any field is saved. WiGLE requires a complete pair on first use; blank fields preserve existing keys.
 
 The page also lets you:
 

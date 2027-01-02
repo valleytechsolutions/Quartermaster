@@ -1,4 +1,4 @@
-"""Boot animation: a black and gold ship sails in and drops three sails."""
+"""Boot animation: the compass, or the earlier black and gold ship that sails in and drops three sails."""
 
 from functools import lru_cache
 import math
@@ -7,7 +7,10 @@ import time
 
 from PIL import Image, ImageDraw
 
+from quartermaster.ui import compass
 from quartermaster.ui.gfx import H, W, Canvas, font, image
+
+COMPASS, LEGACY = "compass", "legacy"
 
 SAIL_GOLD = (245, 179, 1)
 SAIL_CREAM = (252, 240, 204)
@@ -113,32 +116,42 @@ def fit_square(picture, size):
     return c.image
 
 
+def picture(style, seconds, size=None):
+    """What a style shows this long after it set off, on the wide screen or on a square one with sides of `size`.
+
+    The ship stops when its name is up. The compass keeps turning for as long as it is on screen."""
+    if style != LEGACY:
+        return compass.frame(seconds, size)
+    ship = frame(min(1.0, seconds / SECONDS))
+    return fit_square(ship, size) if size else ship
+
+
 class Intro:
     """Plays the animation from the moment the screen opens, while the rest of the app is still loading.
 
     The app takes over with stop(), which hands back when the animation began, so it carries on without a jump."""
 
-    def __init__(self, display, size=None):
-        self.display, self.size = display, size
+    def __init__(self, display, size=None, style=COMPASS):
+        self.display, self.size, self.style = display, size, style
         self.started = None
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True, name="intro")
         self._thread.start()
 
-    def _show(self, t):
-        picture = frame(t)
-        self.display.show(fit_square(picture, self.size) if self.size else picture)
+    def _show(self, seconds):
+        self.display.show(picture(self.style, seconds, self.size))
 
     def _run(self):
         try:
             self._show(0.0)
-            warm()
+            if self.style == LEGACY:
+                warm()
             self.started = time.monotonic()
             while not self._stop.is_set():
                 at = time.monotonic()
-                t = (at - self.started) / SECONDS
-                self._show(min(1.0, t))
-                if t >= 1.0:
+                seconds = at - self.started
+                self._show(seconds)
+                if self.style == LEGACY and seconds >= SECONDS:
                     self._stop.wait()
                     break
                 self._stop.wait(max(0.0, FRAME - (time.monotonic() - at)))

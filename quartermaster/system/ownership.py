@@ -26,5 +26,14 @@ def release(mode):
             _owner = None
 
 
+def claim_exclusive(mode):
+    """Acquire a new session; an identical label must not share the old lease."""
+    global _owner
+    with _lock:
+        if _owner is not None:
+            raise Busy("Stop %s first" % NAMES.get(_owner, _owner))
+        _owner = mode
+
+
 def owner():
     return _owner

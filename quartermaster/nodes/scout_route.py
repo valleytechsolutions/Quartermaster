@@ -85,10 +85,10 @@ def gpio_allowed(app):
         if getattr(app, '_top_connector_fault', False) or getattr(app, '_cap_startup_reason', ''):
             return False
         from quartermaster.system import cap_startup
-        if cap_startup.header_reason():
+        header = cap_startup.inspect()
+        if header.reason:
             return False
-        from quartermaster.system import cap_runtime_state
-        runtime = cap_runtime_state.status()
+        runtime = header.runtime
         if runtime is not None and (runtime.get("blocked") or runtime.get("runtime_pending") or
                                     runtime.get("runtime_profile") != "scout"):
             return False
@@ -96,14 +96,15 @@ def gpio_allowed(app):
             not getattr(app, "_top_serial_enabled", False))
 
 
-def reserved(profile, cfg, *, cardputer=False, boot=None):
+def reserved(profile, cfg, *, cardputer=False, boot=None, header=None):
+    """Startup passes the look it already took, so every later choice follows the same answer."""
     if cardputer is not True:
         return False
     from quartermaster.system import cap_startup
-    if cap_startup.header_reason():
+    header = cap_startup.inspect() if header is None else header
+    if header.reason:
         return True
-    from quartermaster.system import cap_runtime_state
-    runtime = cap_runtime_state.status()
+    runtime = header.runtime
     if runtime is not None:
         # Any unverifiable in-flight ownership blocks discovery in both drivers.
         return runtime.get("blocked") or runtime.get("runtime_pending") or runtime.get("runtime_profile") != "lora"
