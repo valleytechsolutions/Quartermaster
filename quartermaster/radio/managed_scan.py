@@ -178,6 +178,7 @@ class Lease:
         phy = self.system.phy(iface)
         if not isinstance(phy, str) or not PHY.fullmatch(phy) or (row.get("phy") is not None and row["phy"] != phy):
             raise Pending("USB scan adapter identity changed")
+        returned = False
         touched = row["scan_sent"] or row.get("start_sent", False)
         if props["Managed"] and not touched:
             # A user or the service has reclaimed it. Do not make it unmanaged again.
@@ -203,6 +204,7 @@ class Lease:
                     # scan is unfinished, so only that receipt ends the record.
                     if not props["Managed"]:
                         raise
+                    returned = True  # Whoever reserves it from now on owns it.
                 else:
                     if result.get("settled") is not True:
                         raise Pending("Waiting for USB scan cleanup")
@@ -219,7 +221,7 @@ class Lease:
         owner, bus_id, path, props = self._live(iface, identity)
         if self.system.phy(iface) != phy:
             raise Pending("USB scan adapter identity changed")
-        if not props["Managed"]:
+        if not props["Managed"] and not returned:
             if recording and props.get("Autoconnect") is not False:
                 raise Pending("Waiting for USB automatic connection protection")
             # Re-resolve on daemon restart. Some NM versions retain Managed=False
@@ -708,6 +710,7 @@ class Recovery:
     """
 
     RETRY = 2.0
+    MAX_RETRY = 15.0
 
     def __init__(self, *, read_rows=None, identity=None, proxy_factory=None, clock=time.monotonic,
                  recording=True, selected=()):
@@ -715,6 +718,7 @@ class Recovery:
         self.recording = False
         self.lock, self.thread = threading.Lock(), None
         self.last, self.closed, self.unknown = None, False, False
+        self.retry = self.RETRY
         self.rows, self.proxy = [], None
         self.status = "clear"
         try:
@@ -737,13 +741,15 @@ class Recovery:
         finally:
             with self.lock:
                 self.status = "restored" if restored else "pending"
+                if self.last is not None:
+                    self.retry = min(self.MAX_RETRY, self.retry * 2)
                 self.last = self.clock()
 
     def _schedule(self):
         with self.lock:
             if (self.closed or self.proxy is None or self.status == "restored" or
                     (self.thread is not None and self.thread.is_alive()) or
-                    (self.last is not None and self.clock() - self.last < self.RETRY)):
+                    (self.last is not None and self.clock() - self.last < self.retry)):
                 return
             self.thread = threading.Thread(target=self._restore, daemon=True, name="managed-scan-recovery")
             self.thread.start()

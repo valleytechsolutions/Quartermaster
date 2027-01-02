@@ -132,6 +132,49 @@ def test_nm_restart_reholds_autoconnect_for_only_our_exact_managed_scan_lease():
     assert item["Autoconnect"] is True and item["Managed"] is False
 
 
+def test_radio_left_unmanaged_by_an_earlier_drive_is_held_once_for_its_recovery():
+    backend, system, journal = setup()
+    item, asked = system.props[system.paths["wlan1"]], []
+    item.update(Managed=False, State=10, Autoconnect=True)
+    system.managed_scan_reserved = lambda *_: False
+    system.managed_scan_leftover = lambda iface, identity: asked.append(iface) or identity == system.ids["wlan1"]
+    assert backend.sync(["wlan1"], now=0)["wlan1"] == "held"
+    assert item["Autoconnect"] is False and item["Managed"] is False and asked == ["wlan1"]
+    assert backend.sync(["wlan1"], now=20)["wlan1"] == "unmanaged" and asked == ["wlan1"]
+    item.update(Managed=True, State=30)
+    assert backend.sync(["wlan1"], now=40)["wlan1"] == "held"
+    backend.restore()
+    assert item["Autoconnect"] is True and not journal.rows
+
+
+def test_radio_leased_in_this_drive_never_consults_leftover_records():
+    backend, system, _ = setup()
+    system.managed_scan_leftover = lambda *_: pytest.fail("a lease of this drive is not a leftover")
+    assert backend.sync(["wlan1"], now=0)["wlan1"] == "held"
+    system.props[system.paths["wlan1"]].update(Managed=False, State=10)
+    assert backend.sync(["wlan1"], now=20)["wlan1"] == "unmanaged"
+
+
+def test_leftover_records_are_found_in_every_radio_journal(tmp_path, monkeypatch):
+    from quartermaster.radio import managed_scan
+    base = tmp_path / "quartermaster-managed-scan-1000"
+    for key in ("a" * 32, "b" * 32, "short"):
+        (tmp_path / (base.name + "-" + key)).mkdir()
+    found = {"wlan1": ["/sys/usb/1-1", 1, 4], "wlan9": ["/sys/usb/1-9", 9, 9]}
+
+    def rows(path):
+        if path.name.endswith("a" * 32):
+            raise managed_scan.Pending("unreadable")
+        return [{"iface": "wlan9" if path.name.endswith("short") else "wlan1",
+                 "identity": found["wlan9" if path.name.endswith("short") else "wlan1"]}]
+    monkeypatch.setattr(managed_scan, "journal_directory", lambda key=None: base)
+    monkeypatch.setattr(managed_scan, "recovery_rows", rows)
+    system = ac.System(net=tmp_path)
+    assert system.managed_scan_leftover("wlan1", found["wlan1"])
+    assert not system.managed_scan_leftover("wlan1", ["/sys/usb/1-1", 2, 4])
+    assert not system.managed_scan_leftover("wlan9", found["wlan9"])
+
+
 @pytest.mark.parametrize("reserved,routed,active", [(False, False, "/"), (True, True, "/"),
                                                    (True, False, "/active/7")])
 def test_unmanaged_without_valid_idle_reservation_is_never_changed(reserved, routed, active):

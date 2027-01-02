@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Bring a stopped Wi-Fi adapter back during the same drive.** When the system took a USB adapter back but its reply came too late, Quartermaster kept refusing that adapter for the rest of the drive, and the next drive too. It now checks that nothing is left to finish, clears its record and lets the adapter rejoin.
+- **Bring a stopped Wi-Fi adapter back during the same drive.** When the system took a USB adapter back but its reply came too late, Quartermaster kept refusing that adapter for the rest of the drive, and the next drive too. It now checks that nothing is left to finish, clears its record and lets the adapter rejoin. In the rare case that a scan never finishes, unplug the adapter and plug it in again.
 - **Keep sharing channels when one adapter is stuck.** The other adapters divide all the channels between them instead of going back to scanning everything separately. Sharing is tried again for as long as the drive lasts, so "Automatic regrouping stopped" no longer follows from one slow adapter.
 - **Forgive scattered failures on a long drive.** An adapter that has shared channels well for 10 minutes starts with a clean count. One that keeps failing scans on its own and is tried again after 5 minutes, then less often.
 - **Wait longer for a busy system.** Replies about USB adapter control may now take 5 seconds instead of 2. A stuck adapter is also checked less often, so it no longer keeps the processor busy.

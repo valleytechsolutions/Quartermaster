@@ -167,3 +167,22 @@ def test_slow_cleanup_is_still_confirmed_promptly(monkeypatch):
     roles.closed = True
     roles._finish(proxy)
     assert now[0] == 20 and roles.reason == "restored"
+
+
+@pytest.mark.parametrize("busy", [90, 150, 1500])
+def test_cleanup_outlives_its_own_deadline(make, monkeypatch, busy):
+    fast, real = [1000.0], scan_roles.time.sleep
+    monkeypatch.setattr(scan_roles, "time", types.SimpleNamespace(
+        monotonic=lambda: fast[0], sleep=lambda wait: (fast.__setitem__(0, fast[0] + wait), real(.0005))))
+    test = make([INTERNAL, radio(1), radio(2), radio(3)])
+    test.settle()
+    item = fail(test, 1, released=False)[0]
+    while fast[0] < 1000 + busy:
+        item.plan.cleanup.join(10)
+        drive(test, 2)
+    item.plan.proxy.recovery_ok = True
+    drive(test, 300)
+    item.plan.cleanup.join(10)
+    drive(test, 300)
+    assert len(test.subject.members) == 3 and not test.subject.retiring
+    assert_partition(test.subject, FREQUENCIES)

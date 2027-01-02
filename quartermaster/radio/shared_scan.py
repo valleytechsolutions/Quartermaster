@@ -326,7 +326,8 @@ class _Share(selected_scan.Selection):
         self.close()
 
     def close(self):
-        if self.closed and self.cleanup is not None:
+        if self.closed and self.cleanup is not None and (self.cleanup.is_alive() or
+                self.proxy is None or self.proxy.state in ("fallback", "restored")):
             return
         super().close()
 

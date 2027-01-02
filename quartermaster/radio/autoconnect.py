@@ -112,18 +112,40 @@ class System:
         except OSError:
             return None
 
+    @staticmethod
+    def _managed_scan():
+        # The worker is also a standalone isolated script.
+        if __name__ == "__main__":
+            package = str(Path(__file__).resolve().parents[2])
+            if package not in sys.path:
+                sys.path.insert(0, package)
+        from quartermaster.radio import managed_scan
+        return managed_scan
+
     def managed_scan_reserved(self, iface, identity):
         """Only our durable, same-boot USB lease permits holding an unmanaged radio."""
         try:
-            # The worker is also a standalone isolated script.
-            if __name__ == "__main__":
-                package = str(Path(__file__).resolve().parents[2])
-                if package not in sys.path:
-                    sys.path.insert(0, package)
-            from quartermaster.radio.managed_scan import recovery_rows
-            return any(row["iface"] == iface and row["identity"] == identity for row in recovery_rows())
+            return any(row["iface"] == iface and row["identity"] == identity
+                       for row in self._managed_scan().recovery_rows())
         except (OSError, ValueError, RuntimeError, ImportError):
             return False
+
+    def managed_scan_leftover(self, iface, identity):
+        """The same proof from the journals channel sharing keeps, one for each radio."""
+        try:
+            managed_scan = self._managed_scan()
+            base = managed_scan.journal_directory()
+            paths = list(base.parent.glob(base.name + "-" + "[0-9a-f]" * 32))
+        except (OSError, ValueError, ImportError):
+            return False
+        for path in paths:
+            try:
+                if any(row["iface"] == iface and row["identity"] == identity
+                       for row in managed_scan.recovery_rows(path)):
+                    return True
+            except (OSError, ValueError, RuntimeError):
+                continue
+        return False
 
     def routed(self, iface):
         """Protect externally configured default routes too, including IPv6."""
@@ -338,8 +360,12 @@ class Backend:
         props = self.system.properties(owner, path)
         if props["Interface"] != iface or props["DeviceType"] != 2 or self.system.identity(iface) != identity:
             return "unavailable"
+        # A leftover lease waits for this guard, so an earlier drive's radio is
+        # held first. A radio leased in this drive already has a row here.
         reserved = (not props["Managed"] and
-                    getattr(self.system, "managed_scan_reserved", lambda *_: False)(iface, identity))
+                    (getattr(self.system, "managed_scan_reserved", lambda *_: False)(iface, identity) or
+                     row is None and props["Autoconnect"] is True and
+                     getattr(self.system, "managed_scan_leftover", lambda *_: False)(iface, identity)))
         if not props["Managed"] and not reserved:
             return "unmanaged"
         idle_state = 10 if reserved else 30

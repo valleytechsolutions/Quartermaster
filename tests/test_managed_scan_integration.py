@@ -202,3 +202,29 @@ def test_managed_radio_with_an_unfinished_scan_keeps_its_record(integrated):
     with pytest.raises(HelperError):
         recovered.close(recording=True)
     assert journal.rows and helper.exclusive
+
+
+def test_returned_radio_reserved_by_someone_else_is_not_taken_back(integrated):
+    lease, system, journal, radios, helper, _, connect = integrated
+    lease.open("wlan1", expected_phy="phy1", expected_ifindex=system.ident[2])
+    lease.scan([5180, 5955])
+    lease.client.close()
+    system.props.update(Managed=True, State=30)
+    radios.unmanaged = False
+
+    def release_then_reserved(*args):
+        client, state, reason = connect(*args)
+        request = client.request
+
+        def observed(command, **fields):
+            result = request(command, **fields)
+            if command == "exclusive_release":
+                system.props.update(Managed=False, State=10)
+            return result
+        client.request = observed
+        return client, state, reason
+
+    changes = len(system.changes)
+    recovered = managed_scan.Lease(system, journal, connect=release_then_reserved, sleep=lambda _: None)
+    assert recovered.recover()
+    assert not journal.rows and system.props["Managed"] is False and len(system.changes) == changes

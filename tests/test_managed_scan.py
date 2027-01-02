@@ -697,6 +697,27 @@ def test_pending_startup_recovery_blocks_only_its_own_physical_adapter_and_retri
         recovery.close()
 
 
+def test_startup_recovery_slows_down_while_a_record_cannot_clear():
+    now, calls = [0.0], []
+
+    class Proxy:
+        def restore(self, recording=False):
+            calls.append(now[0])
+            return False
+    recovery = ms.Recovery(read_rows=lambda: [row()], identity=lambda _: row()["identity"],
+                           proxy_factory=lambda _: Proxy(), clock=lambda: now[0])
+    try:
+        for second in range(601):
+            recovery.thread.join(2)
+            now[0] = float(second)
+            assert recovery.blocked({"interface": "wlan1"})
+        recovery.thread.join(2)
+        assert calls[:5] == [0.0, 2.0, 6.0, 14.0, 29.0]
+        assert len(calls) < 50
+    finally:
+        recovery.close()
+
+
 def test_missing_or_replaced_old_device_is_recovered_without_blocking_new_device():
     gate = threading.Event()
 
