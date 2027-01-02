@@ -74,6 +74,23 @@ def queue(test):
     retry(test)
 
 
+def late_attempt_without_reset(test):
+    """A radio past its quick retries rests, then gets one ordinary full sweep."""
+    resets = len([proxy for proxy in RecoveringProxy.instances if "recover" in proxy.calls])
+    identity = radio(1)["radio_id"]
+    due = test.subject.late_retries[identity]
+    assert due - test.now >= shared_scan.LATE_RETRY_SECONDS - 1
+    test.now = due - .01
+    assert "scan_plan" not in test.sources()[0]
+    for test.now in range(int(due) + 1, int(due) + 400, 5):
+        source = test.sources()[0]
+        if "scan_plan" in source:
+            break
+    prepared = source["scan_plan"].prepare(source, test.halt)
+    assert prepared["scan_freqs"] == FREQUENCIES
+    assert len([proxy for proxy in RecoveringProxy.instances if "recover" in proxy.calls]) == resets
+
+
 def recovered(test):
     source, prepared = request(test)
     record = test.subject.stalls[radio(1)["radio_id"]]
@@ -252,10 +269,8 @@ def test_recovery_cooldown_and_per_recording_budget_preserve_ordinary_fallback(m
     _, _, record = recovered(test)
     assert record.attempts == 2
     fail(test)
-    retry(test, 600)
+    late_attempt_without_reset(test)
     assert record.state == "exhausted" and record.attempts == 2
-    assert "scan_plan" not in test.sources()[0]
-    assert len([proxy for proxy in RecoveringProxy.instances if "recover" in proxy.calls]) == 2
 
 
 def test_unsupported_recovery_keeps_existing_scan_and_fallback_path(make):
@@ -268,9 +283,8 @@ def test_unsupported_recovery_keeps_existing_scan_and_fallback_path(make):
     assert record.state == "unsupported" and record.attempts == 1
     source["scan_observer"](prepared, "aborted", .2)
     finish_cleanup(test)
-    retry(test, 600)
+    late_attempt_without_reset(test)
     assert record.state == "unsupported" and record.attempts == 1
-    assert "scan_plan" not in test.sources()[0]
 
 
 @pytest.mark.parametrize("reply", [None, {}, {"state": "failed"}, RuntimeError("transport lost")])
@@ -294,9 +308,8 @@ def test_failed_or_uncertain_recovery_consumes_attempt_and_never_loops(make, mon
     finish_cleanup(test)
     record = test.subject.stalls[radio(1)["radio_id"]]
     assert record.state == "failed" and record.attempts == 1 and record.failures == 2
-    retry(test, 600)
-    assert "scan_plan" not in test.sources()[0]
-    assert len([proxy for proxy in RecoveringProxy.instances if "recover" in proxy.calls]) == 1
+    late_attempt_without_reset(test)
+    assert record.state == "failed" and record.attempts == 1
 
 
 def test_recovery_waits_for_previous_worker_to_confirm_restoration(make):

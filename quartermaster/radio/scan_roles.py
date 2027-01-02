@@ -5,6 +5,8 @@ import time
 
 from quartermaster.radio import allocation, helper_client, managed_scan
 
+CLEANUP_RETRY_SECONDS = 15.0
+
 
 class Roles:
     DISCOVERY_ATTEMPTS = 3
@@ -27,6 +29,7 @@ class Roles:
         self.reason = "pending"
         self.next_recovery = 0.0
         self.cleanup = None
+        self.cleanup_delay = .25
 
     @staticmethod
     def eligible(adapters):
@@ -188,9 +191,16 @@ class Roles:
     def _finish(self, proxy):
         deadline = time.monotonic() + 120
         while True:
+            worker = getattr(proxy, "process", None)
             if self._restore(proxy) or time.monotonic() >= deadline:
                 return
-            time.sleep(.25)
+            if getattr(proxy, "process", None) is worker:
+                time.sleep(.25)
+                continue
+            # Every new worker is a process. A radio that cannot be released
+            # yet must not keep the processor busy for the rest of a drive.
+            time.sleep(self.cleanup_delay)
+            self.cleanup_delay = min(CLEANUP_RETRY_SECONDS, self.cleanup_delay * 2)
 
     @property
     def status(self):

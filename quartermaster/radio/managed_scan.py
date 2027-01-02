@@ -34,6 +34,7 @@ JOURNAL_KEY = re.compile(r"[0-9a-f]{32}\Z")
 MAX_REPLY = 8 * 1024 * 1024
 MAX_REQUEST = 8192
 RPC_TIMEOUT = 50.0
+NM_TIMEOUT = 5.0   # a busy device can answer late; only a missing reply ends a scan lease
 PHY = re.compile(r"phy[0-9]+\Z")
 
 
@@ -193,10 +194,18 @@ class Lease:
             # With a new helper connection, start first recovers an old closed owner
             # and proves the kernel idle. It refuses another live owner's reservation.
             if new_session:
-                result = client.request("exclusive_start", timeout=RPC_TIMEOUT, iface=iface,
-                                        expected_phy=phy, expected_ifindex=identity[2])
-                if result.get("settled") is not True:
-                    raise Pending("Waiting for USB scan cleanup")
+                try:
+                    result = client.request("exclusive_start", timeout=RPC_TIMEOUT, iface=iface,
+                                            expected_phy=phy, expected_ifindex=identity[2])
+                except helper_client.HelperError:
+                    # The helper never reserves a radio NetworkManager already has.
+                    # Its release below still refuses while any earlier owner or
+                    # scan is unfinished, so only that receipt ends the record.
+                    if not props["Managed"]:
+                        raise
+                else:
+                    if result.get("settled") is not True:
+                        raise Pending("Waiting for USB scan cleanup")
             result = client.request("exclusive_release", timeout=RPC_TIMEOUT, iface=iface)
             if result.get("settled") is not True:
                 raise Pending("Waiting for USB scan cleanup")
@@ -441,7 +450,7 @@ def worker(fd, key=None):
     signal.signal(signal.SIGINT, stopped)
     try:
         directory = journal_directory(key)
-        journal, system = ac.Journal(directory), ac.System()
+        journal, system = ac.Journal(directory), ac.System(timeout=NM_TIMEOUT)
         lease = Lease(system, journal, feature=SELECTED_FEATURE) if key is not None else Lease(system, journal)
         serve(sock, lease)
     except (OSError, ValueError, Pending, ac.Unavailable, ac.BusGone) as exc:

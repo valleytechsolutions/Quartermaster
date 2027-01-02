@@ -279,8 +279,9 @@ The runtime limits repeated failures instead of repeatedly acquiring the same br
   work. A retry is eligible after a five-second delay for the first failure and a ten-second delay for the
   second failure, only after the previous lease has been restored. It must complete qualification again.
 - A genuinely new USB connection instance also enters through restoration and qualification. Reusing an
-  interface name does not reuse its receipts or reset the physical radio's failure history. Three failures
-  for the same physical radio identity stop further shared attempts for that radio until a new activity.
+  interface name does not reuse its receipts or reset the physical radio's failure history. After three
+  failures in a row, that radio scans on its own and is tried again after 5, 10, 20 and then every 30 minutes.
+  Ten minutes of sharing without a failure starts its count again.
 - A native node with stale sharing evidence is excluded until fresh accepted ordinary-plan status permits
   it to qualify again. Repeated ticket-renewal failures are bounded to three for the same native identity
   and settings context; exhausting that bound retires the sharing policy for the activity.
@@ -291,8 +292,8 @@ The runtime limits repeated failures instead of repeatedly acquiring the same br
 Temporary handoff timeouts, expired node evidence and observed capability changes can also retire a whole
 assignment. After restoring the previous ownership, the coordinator can qualify another plan in the same
 activity. It first requires fresh ordinary-plan receipts from present native participants and five seconds
-with an unchanged receiver inventory. Whole-plan retries use 10-, 20- and 40-second backoff, with at most
-three attempts per activity. These attempts do not reset an individual radio's failure history, native
+with an unchanged receiver inventory. Whole-plan retries use 10-, 20- and 40-second backoff, then one
+attempt every five minutes. Ten minutes of settled sharing renews the quick attempts. They do not reset an individual radio's failure history, native
 ticket budget or remembered required-channel coverage. New plans use fresh generations and completion
 receipts; callbacks from the previous assignment cannot qualify them.
 
@@ -300,6 +301,12 @@ Changing the receiver inventory while waiting restarts the stability interval. A
 qualification and plan submission is treated as a topology change only when a fresh inventory confirms
 that change. An unchanged rejected or invalid plan remains a failure. This distinction prevents a normal
 unplug event from being mistaken for a permanently unsupported assignment.
+
+One USB radio that cannot confirm its release does not hold back the others. After 120 seconds the
+remaining participants share every channel they can reach without it. Its cleanup continues, at most
+every 15 seconds, and it qualifies again once that succeeds. NetworkManager can take a radio back and
+answer too late. The next cleanup then asks the helper whether an owner or scan is left, and clears the
+record only after the helper confirms that there is none.
 
 Ownership cleanup is a barrier, not a success assumption. USB ordinary requests cannot resume while a
 helper lease has uncertain ownership, and a replacement interface on that PHY cannot acquire a second
@@ -309,9 +316,10 @@ the separate selected-band owner only after complete restoration; pending or lat
 rather than silently request channels outside their selected bands. A new sharing attempt must also wait
 for any selected-band owner acquired during fallback to release its lease.
 
-Uncertain restoration, invalid confirmations, rejected plans, a changed activity owner and exhausted
-failure budgets remain terminal. Restoring ordinary native operation has a bounded wait; a missing
-confirmation does not grant permission to continue. Stop and start a new activity to try a terminally
+Invalid confirmations, rejected plans, a changed activity owner and exhausted native ticket budgets
+remain terminal. A missing confirmation that ordinary native operation is back does not grant permission
+to continue; the coordinator keeps waiting for it. A released Auto radio resumes ordinary scans even
+after a terminal failure. Stop and start a new activity to try a terminally
 failed sharing policy again. Stop blocks retries immediately, before scanner shutdown completes, and a
 cancelled final scan cannot spend a radio's recovery budget or reopen ownership.
 

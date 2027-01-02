@@ -50,6 +50,7 @@ MIN_DWELL, MAX_DWELL, IW_DWELL = 60, 1000, 250
 IDLE_EXIT = 60.0
 SCAN_TIMEOUT = 20
 SCAN_DRAIN_TIMEOUT = 3.0
+NM_TIMEOUT = 5.0
 RECOVERY_LINK_TIMEOUT, RECOVERY_DOWN_SECONDS = 2, 1.0
 CHUNK = 60 * 1024
 BATCH_BYTES, BATCH_SECONDS = 64 * 1024, 0.02
@@ -592,7 +593,7 @@ class System:
                 message = MethodCallMessage("org.freedesktop.NetworkManager", path, interface, method)
                 message.set_auto_start(False)
                 message.append(argument, signature="s")
-                reply = bus.send_message_with_reply_and_block(message, 2.0)
+                reply = bus.send_message_with_reply_and_block(message, NM_TIMEOUT)
                 if reply.get_type() == MESSAGE_TYPE_ERROR:
                     raise Refused("NetworkManager ownership unavailable")
                 return reply.get_args_list()[0]

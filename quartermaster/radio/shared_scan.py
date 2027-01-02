@@ -30,6 +30,9 @@ RETRY_SECONDS = 5.0
 RECOVERY_LIMIT = 3
 RECOVERY_STABLE_SECONDS = 5.0
 RECOVERY_BACKOFF = (10.0, 20.0, 40.0)
+LATE_RETRY_SECONDS = 300.0      # after the quick attempts: rare enough not to disturb the other radios
+MAX_LATE_RETRY_SECONDS = 1800.0
+HEALTHY_SECONDS = 600.0         # sustained sharing ends an earlier fault's retry count
 STALL_FAILURES = 2
 STALL_RECOVERY_LIMIT = 2
 STALL_RECOVERY_SECONDS = 60.0
@@ -53,7 +56,6 @@ _RETIREMENTS = {
     "Node channel handoff was refused; restoring ordinary scans": ("plan-rejected", False),
     "Node channel plan was rejected; restoring ordinary scans": ("plan-rejected", False),
     "Node channel status was invalid; restoring ordinary scans": ("invalid-receipt", False),
-    "Shared scan ownership restoration timed out": ("ownership-timeout", False),
     "Adapter inventory is unavailable; restoring ordinary scans": ("inventory-unavailable", False),
     "Channel assignments could not be validated; restoring ordinary scans": ("invalid-plan", False),
     "Invalid shared scan receipt; restoring ordinary scans": ("invalid-receipt", False),
@@ -167,6 +169,7 @@ class _Member:
     recovery_required: bool = False
     pending_steady: bool = False
     cost_samples: tuple = ()
+    ready_since: float | None = None
 
 
 @dataclass
@@ -369,7 +372,7 @@ class Shared:
         self.independent_count_known = True
         self.internal_inventory = ()
         self.retiring, self.quarantined, self.physical_failures = {}, {}, {}
-        self.failure_attachments = {}
+        self.failure_attachments, self.late_retries = {}, {}
         self.stalls = {}
         self.inventory, self.fallback_inventory = {}, {}
         self.suspended_nodes = set()
@@ -386,6 +389,7 @@ class Shared:
         self.recovery_due = self.recovery_stable_at = self.recovery_topology = None
         self.recovery_restore_deadline = None
         self.recoverable = False
+        self.shared_since = None
         self.history, self.wall_clock = None, wall_clock
         self.logs, self.history_factory = logs, history_factory
         self.history_active = active or (lambda _: False)
@@ -524,17 +528,16 @@ class Shared:
         self.balance_stable_since = self.balance_candidate = self.balance_plan = None
         for member in self.members.values():
             member.cost_samples, member.pending_steady = (), False
-        self.deadline = None
+        self.deadline = self.shared_since = None
         self.reason_code, self.recoverable = code, recoverable
         self.recovery_topology = self.recovery_stable_at = None
         self.recovery_restore_deadline = self.clock() + TRANSITION_SECONDS
         if not recoverable:
             self.recovery_state, self.recovery_due = "terminal", None
-        elif self.recovery_attempts >= RECOVERY_LIMIT:
-            self.recovery_state, self.recovery_due = "exhausted", None
         else:
             self.recovery_state = "restoring"
-            self.recovery_due = self.clock() + RECOVERY_BACKOFF[self.recovery_attempts]
+            self.recovery_due = self.clock() + (RECOVERY_BACKOFF[self.recovery_attempts]
+                if self.recovery_attempts < RECOVERY_LIMIT else LATE_RETRY_SECONDS)
 
     def _activity_stopped(self):
         return self.stopping()
@@ -543,8 +546,7 @@ class Shared:
         """Requalify only after cleanup, ordinary node receipts and a quiet topology."""
         rows, inventory_valid = self._nodes(validate=True)
         with self.lock:
-            if self.closed or self._activity_stopped() or not self.retired or not self.recoverable or \
-                    self.recovery_attempts >= RECOVERY_LIMIT:
+            if self.closed or self._activity_stopped() or not self.retired or not self.recoverable:
                 return
             if self.node_recording_generation is not None and hasattr(self.nodes, "owner") and \
                     self.nodes.owner is not self.owner:
@@ -560,10 +562,9 @@ class Shared:
                                      for key, row in rows.items())))
             if topology != self.recovery_topology:
                 self.recovery_topology, self.recovery_stable_at = topology, now
-            if not self.ordinary_restored:
+            stuck = [] if self.ordinary_restored else self._unrestored_locked()
+            if not self.ordinary_restored and (self.ticket is not None or now < self.recovery_restore_deadline):
                 self.recovery_state = "restoring"
-                if now >= self.recovery_restore_deadline:
-                    self._retire_locked("Shared scan ownership restoration timed out")
                 return
             if any(row.get("plan_refused") is True for row in rows.values()):
                 self._retire_locked("Node channel plan was rejected; restoring ordinary scans")
@@ -574,12 +575,12 @@ class Shared:
             if any(not self._node_fresh(row) or row.get("share_phase") != "" or
                    row.get("share_generation") is not None for row in rows.values()):
                 self.recovery_state = "restoring"
-                if now >= self.recovery_restore_deadline:
-                    self._retire_locked("Shared scan ownership restoration timed out")
                 return
-            available = bool(rows or self.internal or any(
-                self.physical_failures.get(key, 0) < MAX_PHYSICAL_FAILURES
-                for key in self.inventory))
+            # One radio that cannot confirm its release stays out alone. It
+            # keeps its cleanup, and the others stop scanning every channel.
+            available = bool(rows or self.internal and not stuck or any(
+                not self._resting_locked(key) and not any(self._collides(adapter, member) for member in stuck)
+                for key, (_, adapter) in self.inventory.items()))
             if not available or now - self.recovery_stable_at < RECOVERY_STABLE_SECONDS:
                 self.recovery_state = "stabilizing"
                 return
@@ -589,12 +590,12 @@ class Shared:
             # Every pinned pre-recovery plan stays closed and fails its member
             # identity check. New helpers are reached only through attach and
             # its Selections ownership barriers, never from this timer.
-            self.recovery_attempts += 1
+            self.recovery_attempts = min(RECOVERY_LIMIT, self.recovery_attempts + 1)
             self.recovery_state, self.recovery_due = "retrying", None
             self.retired, self.recoverable, self.ordinary_restored = False, False, False
             self.members.clear()
             self.waiting.clear()
-            self.retiring.clear()
+            self.retiring = {id(member): (member, now) for member in stuck}
             self.node_rows, self.node_signatures = {}, {}
             self.node_targets, self.node_expected = {}, {}
             self.node_prior, self.node_transition, self.usb_transition = {}, {}, {}
@@ -607,9 +608,20 @@ class Shared:
             self.topology_dirty = False
             self._request_topology_locked()
 
+    def _unrestored_locked(self):
+        return [member for member in (*self.members.values(), *self.waiting.values(),
+                                      *(member for member, _ in self.retiring.values()))
+                if member.plan.proxy is not None and member.plan.proxy.state not in ("fallback", "restored")]
+
+    def _resting_locked(self, identity):
+        """A radio that keeps failing scans on its own until its next late attempt."""
+        return self.physical_failures.get(identity, 0) >= MAX_PHYSICAL_FAILURES and \
+            self.clock() < self.late_retries.get(identity, math.inf)
+
     def _request_topology_locked(self):
         if self.closed or self.retired or self._activity_stopped():
             return
+        self.shared_since = None
         self.balance_stable_since = self.balance_candidate = self.balance_plan = None
         if not self.topology_dirty:
             self.generation += 1
@@ -662,9 +674,16 @@ class Shared:
                     member.identity not in self.physical_failures:
                 self._retire_locked("Too many changed radio identities; restoring ordinary scans")
                 return
-            self.physical_failures[member.identity] = self.physical_failures.get(member.identity, 0) + 1
+            # Scattered failures on a long drive are not one failing radio.
+            healthy = member.ready_since is not None and self.clock() - member.ready_since >= HEALTHY_SECONDS
+            failures = 1 if healthy else self.physical_failures.get(member.identity, 0) + 1
+            self.physical_failures[member.identity] = failures
             self.failure_attachments[member.identity] = _attachment(member.fingerprint)
-            self.quarantined[member.identity] = self.clock() + RETRY_SECONDS * self.physical_failures[member.identity]
+            late = failures - MAX_PHYSICAL_FAILURES
+            self.quarantined[member.identity] = self.clock() + RETRY_SECONDS * failures
+            if late >= 0:
+                self.late_retries[member.identity] = self.clock() + min(
+                    MAX_LATE_RETRY_SECONDS, LATE_RETRY_SECONDS * 2 ** min(late, 8))
         self._remove_locked(member)
         self._request_topology_locked()
 
@@ -814,14 +833,12 @@ class Shared:
         with self.lock:
             pending = tuple(self.retiring.items())
         changed = False
-        for key, (member, deadline) in pending:
+        for key, (member, _) in pending:
             member.plan.close()
             with self.lock:
                 if member.plan.proxy is None or member.plan.proxy.state in ("fallback", "restored"):
                     self.retiring.pop(key, None)
                     changed = True
-                elif self.clock() >= deadline:
-                    self._retire_locked("Shared scan ownership restoration timed out")
         if changed:
             with self.lock:
                 self._request_topology_locked()
@@ -852,7 +869,7 @@ class Shared:
             pending_recovery = self._stall_pending_locked(identity, fp)
             if self._member_locked(identity) or self.clock() < self.quarantined.get(identity, 0.) or \
                     pending_recovery and not self._stall_due_locked(identity, fp) or \
-                    self.physical_failures.get(identity, 0) >= MAX_PHYSICAL_FAILURES and not pending_recovery or \
+                    self._resting_locked(identity) and not pending_recovery or \
                     any(self._collides(adapter, m) for m, _ in self.retiring.values()):
                 continue
             if self._seats_full_locked():
@@ -1221,7 +1238,7 @@ class Shared:
                                 self._node_fresh(rows[k], phase="expanded", frequencies=f)
                                 for k, f in self.node_expected.items()):
                             action = "commit"
-                    elif self.phase == "settling":
+                    elif self.phase == "settling" or self.phase == "recovering" and not self.topology_dirty:
                         node_ready = all(
                                 self._node_fresh(rows[k], phase="committed", frequencies=f)
                                 for k, f in self.node_targets.items())
@@ -1240,21 +1257,26 @@ class Shared:
                             self._retire_locked("Node channel plan was rejected; restoring ordinary scans" if refused else
                                                 "Node channel status was invalid; restoring ordinary scans")
                             action = "cleanup"
-                        elif not usb_alive:
+                        elif not usb_alive and self.phase == "settling":
                             self._retire_locked("USB channel receipt expired during handoff; restoring ordinary scans")
                             action = "cleanup"
                         elif not node_ready and not transition_alive:
                             self._retire_locked("Node channel handoff expired; restoring ordinary scans")
                             action = "cleanup"
                         elif all(self._fresh(m) for m in self.members.values()) and node_ready:
-                            if self.retiring:
+                            waiting = [deadline for _, deadline in self.retiring.values() if self.clock() < deadline]
+                            if waiting:
+                                # The exact shares already run. After a bounded
+                                # wait they stand without the unreleased radio.
                                 self.state, self.phase, self.reason = "pending", "recovering", \
                                     "Waiting for previous radio ownership to restore"
+                                self.deadline = max(waiting) + FRESH_SECONDS
                             else:
                                 self.state, self.phase, self.reason, self.deadline = "active", "shared", \
                                     "Some enabled channels have no available radio" if self.uncovered else "", None
                                 self.node_receipts = {key: dict(rows[key]) for key in self.node_targets}
                                 self.recovery_state = ""
+                                self.shared_since = self.clock()
                                 self.balance_stable_since = self.clock()
                                 self.balance_next_check = self.clock() + BALANCE_STABLE_SECONDS
                     elif self.phase == "shared":
@@ -1264,6 +1286,8 @@ class Shared:
                         if any(not self._node_fresh(rows[k], phase="committed", frequencies=f)
                                for k, f in self.node_targets.items()):
                             self._request_topology_locked()
+                        if self.shared_since is not None and self.clock() - self.shared_since >= HEALTHY_SECONDS:
+                            self.recovery_attempts = 0
                         self._maybe_balance_locked(rows)
                 generation = self.generation
             if action == "cleanup":
@@ -1376,7 +1400,7 @@ class Shared:
                         member.cost_samples = (member.cost_samples + ((self.clock(), member.cost_ms),))[-BALANCE_SAMPLES:]
                 if not member.ready and actual == member.fingerprint[5]:
                     self._stall_completed_locked(member)
-                    member.ready = True
+                    member.ready, member.ready_since = True, self.clock()
                     self.deadline = self.clock() + TRANSITION_SECONDS
                     self._stage_usb_locked()
         return completed
@@ -1406,7 +1430,7 @@ class Shared:
         # Keep exhausted attachments in inventory for ordinary fallback and
         # status, but rank only radios that can still take or retain a lease.
         candidates = [identity for identity, (fp, _) in eligible.items()
-                      if self.physical_failures.get(identity, 0) < MAX_PHYSICAL_FAILURES or
+                      if not self._resting_locked(identity) or
                       self._member_locked(identity) is not None or self._stall_pending_locked(identity, fp) or
                       self._replacement_locked(identity, fp)]
         order = sorted(candidates, key=lambda identity: (
@@ -1489,7 +1513,8 @@ class Shared:
                         out.append(_ordinary(adapter))
                     elif (not self.retired and adapter.get("radio_id") in eligible and self._seats_full_locked()) or \
                             any(self._collides(adapter, m) for m, _ in self.retiring.values()) or \
-                            fp is not None and (fp[0] in self.quarantined or
+                            fp is not None and (not self.retired or "scan_selection" in adapter or
+                                self.clock() < self.quarantined.get(fp[0], 0.)) and (fp[0] in self.quarantined or
                                 self.physical_failures.get(adapter.get("radio_id"), 0) >= MAX_PHYSICAL_FAILURES):
                         out.append(dict(adapter, scan_plan=self.paused, shared_scan=True))
                     elif fp in self.internal_tokens:

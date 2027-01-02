@@ -41,8 +41,8 @@ class BusGone(Exception):
 
 
 class System:
-    def __init__(self, bus=None, net=Path("/sys/class/net")):
-        self.bus, self.net = bus, net
+    def __init__(self, bus=None, net=Path("/sys/class/net"), timeout=2.0):
+        self.bus, self.net, self.timeout = bus, net, timeout
 
     def call(self, owner, path, interface, method, signature="", *args):
         try:
@@ -60,7 +60,7 @@ class System:
             if hasattr(message, "set_allow_interactive_authorization"):
                 message.set_allow_interactive_authorization(False)
             message.append(*args, signature=signature)
-            reply = self.bus.send_message_with_reply_and_block(message, 2.0)
+            reply = self.bus.send_message_with_reply_and_block(message, self.timeout)
             if reply.get_type() == dbus.lowlevel.MESSAGE_TYPE_ERROR:
                 raise Unavailable("NetworkManager control unavailable")
             values = reply.get_args_list()

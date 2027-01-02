@@ -135,3 +135,70 @@ def test_user_reclaim_after_matching_completion_does_not_abort_or_retoggle_radio
     assert system.props["Managed"] and not journal.rows and not helper.exclusive
     assert [change[-1] for change in system.changes] == [False]
     assert not any(command[-2:] == ["scan", "abort"] for command in radios.calls[before:])
+
+
+def lost_handback_reply(system, count=1):
+    """NetworkManager takes the radio back, but its reply misses the deadline."""
+    applied, remaining = system.set_managed, [count]
+
+    def set_managed(owner, path, value, bus_id):
+        applied(owner, path, value, bus_id)
+        if value and remaining[0]:
+            remaining[0] -= 1
+            raise autoconnect.Unavailable("NetworkManager control unavailable")
+
+    system.set_managed = set_managed
+
+
+def test_lost_handback_reply_is_confirmed_by_the_next_worker(integrated):
+    lease, system, journal, radios, helper, trace, connect = integrated
+    lease.open("wlan1", expected_phy="phy1", expected_ifindex=system.ident[2])
+    lease.scan([5180, 5955])
+    lost_handback_reply(system)
+    with pytest.raises(autoconnect.Unavailable):
+        lease.close(recording=True)
+    assert system.props["Managed"] and journal.rows and not helper.exclusive
+    before, calls = len(trace), len(radios.calls)
+    recovered = managed_scan.Lease(system, journal, connect=connect, sleep=lambda _: None)
+    assert recovered.close(recording=True)
+    assert not journal.rows and system.props["Managed"]
+    # The helper refuses to reserve a managed radio, then confirms that it holds
+    # no owner and no scan. Nothing changes on a radio that is no longer ours.
+    assert [command for command, _ in trace[before:]] == ["hello", "exclusive_start", "exclusive_release"]
+    assert not any(command[-1] in ("trigger", "abort", "up", "down") for command in radios.calls[calls:])
+    fresh = managed_scan.Lease(system, journal, connect=connect, sleep=lambda _: None)
+    assert fresh.open("wlan1", expected_phy="phy1", expected_ifindex=system.ident[2]) == {"state": "ready"}
+    assert "Harbor" in fresh.scan([5180, 5955])["text"]
+    assert fresh.close(recording=True) and not journal.rows
+
+
+@pytest.mark.parametrize("state", [30, 50, 100])
+def test_record_left_by_an_earlier_version_clears_once_networkmanager_has_the_radio(integrated, state):
+    lease, system, journal, radios, helper, trace, connect = integrated
+    lease.open("wlan1", expected_phy="phy1", expected_ifindex=system.ident[2])
+    lease.scan([5180, 5955])
+    lease.client.close()
+    assert journal.rows[0]["scan_sent"] and not helper.exclusive
+    system.props.update(Managed=True, State=state)
+    radios.unmanaged = False
+    calls = len(radios.calls)
+    recovered = managed_scan.Lease(system, journal, connect=connect, sleep=lambda _: None)
+    assert recovered.close(recording=True)
+    assert not journal.rows and system.props["State"] == state
+    assert not any(command[-1] in ("trigger", "abort", "up", "down") for command in radios.calls[calls:])
+
+
+def test_managed_radio_with_an_unfinished_scan_keeps_its_record(integrated):
+    lease, system, journal, radios, helper, _, connect = integrated
+    lease.open("wlan1", expected_phy="phy1", expected_ifindex=system.ident[2])
+    radios.events.completed = OSError(errno.ETIMEDOUT, "completion lost")
+    with pytest.raises(HelperError):
+        lease.scan([5180, 5955])
+    system.props.update(Managed=True, State=30)
+    radios.unmanaged = False
+    with pytest.raises(HelperError):
+        lease.close(recording=True)
+    recovered = managed_scan.Lease(system, journal, connect=connect, sleep=lambda _: None)
+    with pytest.raises(HelperError):
+        recovered.close(recording=True)
+    assert journal.rows and helper.exclusive

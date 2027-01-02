@@ -75,7 +75,7 @@ def main(fd, trace_fd, signal_target):
         journal.close = lambda: None
         system.close = lambda: None
         ms.ac.Journal = lambda _: journal
-        ms.ac.System = lambda: system
+        ms.ac.System = lambda **_: system
         ms.Lease = lambda *_: lease
         try:
             ms.worker(fd)

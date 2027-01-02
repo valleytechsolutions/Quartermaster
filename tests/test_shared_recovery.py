@@ -64,6 +64,15 @@ def advance(test, seconds):
     test.subject._tick()
 
 
+def drive(test, seconds):
+    """Keep every radio scanning while time passes."""
+    until = test.now + seconds
+    while test.now < until:
+        test.now += 5
+        test.cycle()
+        test.subject._tick()
+
+
 def test_timeout_recovery_requires_new_full_scans_and_internal_receipts(make):
     test = make([INTERNAL, radio(1), radio(2)])
     test.settle()
@@ -144,7 +153,7 @@ def test_no_survivors_do_not_burn_retries_or_forget_missing_coverage(make):
     assert test.subject.recovery_attempts == 1
 
 
-def test_restarts_use_finite_exponential_backoff_and_keep_activity_budgets(make):
+def test_restarts_back_off_then_continue_at_a_late_interval(make):
     test = make([radio(1)])
     test.settle()
     identity = radio(1)["radio_id"]
@@ -163,16 +172,35 @@ def test_restarts_use_finite_exponential_backoff_and_keep_activity_budgets(make)
         assert test.subject.ticket_failures[ticket_context] == 2
         assert test.subject.target_sources == required
         test.settle()
+    for _ in range(3):
+        retire(test)
+        assert test.subject.recovery_due == test.now + shared_scan.LATE_RETRY_SECONDS
+        advance(test, 200)
+        assert test.subject.status["recovery_state"] == "backoff"
+        assert 0 < test.subject.status["recovery_remaining_seconds"] <= 100
+        advance(test, 99.99)
+        assert test.subject.retired
+        advance(test, .02)
+        assert not test.subject.retired and test.subject.recovery_attempts == shared_scan.RECOVERY_LIMIT
+        test.settle()
+        assert_partition(test.subject, FREQUENCIES)
+
+
+def test_sustained_sharing_renews_the_quick_restarts(make):
+    test = make([radio(1), radio(2)])
+    test.settle()
+    for delay in shared_scan.RECOVERY_BACKOFF:
+        retire(test)
+        advance(test, delay)
+        test.settle()
+    assert test.subject.recovery_attempts == shared_scan.RECOVERY_LIMIT
+    drive(test, shared_scan.HEALTHY_SECONDS)
+    assert test.subject.recovery_attempts == 0
     retire(test)
-    assert test.subject.status["recovery_state"] == "exhausted"
-    assert test.subject.status["recovery_remaining_seconds"] is None
-    members = dict(test.subject.members)
-    for _ in range(4):
-        advance(test, 1000)
-    assert test.subject.members == members and test.subject.recovery_attempts == 3
+    assert test.subject.recovery_due == test.now + shared_scan.RECOVERY_BACKOFF[0]
 
 
-def test_uncertain_usb_cleanup_blocks_all_retries_and_has_a_terminal_deadline(make):
+def test_uncertain_usb_cleanup_blocks_retries_until_it_is_confirmed(make):
     test = make([radio(1)])
     test.settle()
     proxy = next(iter(test.subject.members.values())).plan.proxy
@@ -182,13 +210,15 @@ def test_uncertain_usb_cleanup_blocks_all_retries_and_has_a_terminal_deadline(ma
     assert test.subject.retired and not test.subject.ordinary_restored
     assert test.subject.status["recovery_state"] == "restoring"
     assert test.subject.recovery_attempts == 0
-    advance(test, shared_scan.TRANSITION_SECONDS)
-    assert test.subject.status["recovery_state"] == "terminal"
-    assert test.subject.status["reason_code"] == "ownership-timeout"
+    advance(test, shared_scan.TRANSITION_SECONDS * 10)
+    assert test.subject.status["recovery_state"] == "stabilizing"
+    assert test.subject.retired and test.subject.recovery_attempts == 0
     proxy.recovery_ok = True
     cleanup(test)
-    advance(test, 100)
-    assert test.subject.retired and test.subject.recovery_attempts == 0
+    advance(test, shared_scan.RECOVERY_STABLE_SECONDS)
+    assert not test.subject.retired and test.subject.recovery_attempts == 1
+    test.settle()
+    assert_partition(test.subject, FREQUENCIES)
 
 
 def test_usb_settling_expiry_does_not_blame_a_native_node(make):
@@ -397,7 +427,7 @@ def test_native_handoff_timeout_restores_then_requalifies_with_new_ticket(native
     assert native.manager.configured[0]["wifi_band"] == "5"
 
 
-def test_missing_ordinary_native_receipt_cannot_wait_unbounded_or_bypass_cleanup(native):
+def test_missing_ordinary_native_receipt_cannot_bypass_cleanup(native):
     native.settle()
     retire(native.host)
     assert native.host.subject.ticket is None
@@ -405,11 +435,11 @@ def test_missing_ordinary_native_receipt_cannot_wait_unbounded_or_bypass_cleanup
     native.clock.now += shared_scan.TRANSITION_SECONDS + .1
     native.host.now = native.clock()
     native.host.subject._tick()
-    assert native.host.subject.status["reason_code"] == "ownership-timeout"
-    assert native.host.subject.status["recovery_state"] == "terminal"
+    assert native.host.subject.status["recovery_state"] == "restoring"
+    assert native.host.subject.retired and native.host.subject.recovery_attempts == 0
     native.wire.service()
     native.host.subject._tick()
-    assert native.host.subject.retired and native.host.subject.recovery_attempts == 0
+    assert not native.host.subject.retired and native.host.subject.recovery_attempts == 1
 
 
 def test_owner_change_during_backoff_is_terminal(native):
