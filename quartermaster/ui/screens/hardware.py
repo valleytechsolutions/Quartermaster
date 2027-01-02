@@ -311,7 +311,7 @@ class Hardware(Screen):
                           "detail": ui_message("%d of %d USB slots needed. Unplug an adapter.") % (
                               found["used"], found["total"]), "detail_color": AMBER})
         drops = ((status or {}).get("usb_hub") or {}).get("count", 0)
-        if drops:
+        if drops >= usb_bus.DROPS:
             cards.append({"tag": "USB", "color": AMBER, "edge": AMBER,
                           "title": ui_message("USB hub dropped its devices"),
                           "detail": ui_message("Times in this wardrive: %d. Check its power cable.") % drops,

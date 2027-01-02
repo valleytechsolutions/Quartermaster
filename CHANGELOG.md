@@ -8,7 +8,7 @@
 - **Return to shared channels soon after the system pauses.** When NetworkManager stops answering for a moment, all USB adapters wait for it and none is at fault. Those adapters now rejoin after about 30 seconds instead of scanning all channels separately for 5 minutes or longer.
 - **Wait longer for a busy system.** Replies about USB adapter control may now take 5 seconds instead of 2, and 10 seconds between two scans. A stuck adapter is also checked less often, so it no longer keeps the processor busy.
 - **Say when a USB hub keeps dropping its devices.** When two or more devices on one hub disappear together and come back, again and again, the wardrive screen now says so and tells you to check the hub's power cable. Before, each adapter only showed its own error.
-- **Say when the USB port is full.** The USB controller in the CardputerZero and the Raspberry Pi Zero 2 W has 8 channels, and some adapters use two. When the connected adapters need all of them, the wardrive screen and **Hardware** now say so, since all adapters can then stop working together. See [the USB port limit](docs/guide/wifi-adapters.md#the-usb-port-limit).
+- **Say when the USB port is full.** The USB controller in the CardputerZero and the Raspberry Pi Zero 2 W has 8 channels, and some adapters use two. When the connected adapters need all of them, all adapters can stop working together. **Hardware** now shows that, and the wardrive screen names it as the cause when an adapter fails. See [the USB port limit](docs/guide/wifi-adapters.md#the-usb-port-limit).
 - **Correct the Stop box when automatic uploads are off.** It said that the log would be sent to your upload sites. It now says that the log is saved here.
 
 Channels, bands, scan times and saved settings are unchanged.

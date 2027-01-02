@@ -158,11 +158,12 @@ channels. An adapter that waits for data keeps its channel, so when all 8 are ta
 | MT7921AU or MT7925U adapter, with the driver that comes with Linux | 2 |
 | MT7921AU adapter, with the [optional driver](../../packaging/alfa-driver/README.md) | 1 |
 | Other USB Wi-Fi adapter | 1 |
-| RTL-SDR stick | 1 |
+| RTL-SDR stick while it is in use | 1 |
 | USB Bluetooth, also when it is built into a Wi-Fi adapter | 1 |
 
-**Hardware** shows **USB port is full** when the connected devices need 8 or more. Unplug one of them. With the driver
-that comes with Linux, three MT7921AU adapters and an RTL-SDR still fit.
+**Hardware** shows **USB port is full** when the connected devices need 8 or more, and the wardrive screen names it as
+the cause when an adapter then fails. Unplug one of them. With the driver that comes with Linux, three MT7921AU
+adapters and an RTL-SDR still fit.
 
 ### All adapters on a hub stop together
 

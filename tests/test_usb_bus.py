@@ -38,7 +38,7 @@ def kal(root, alfas=4, **options):
     for number in range(alfas):
         plug(root, "1-1.4.%d" % (number + 1), ALFA, ("mt7921u", True))
     plug(root, "1-1.2", TPLINK, ("rtw_8821cu", True))
-    plug(root, "1-1.3", RTL)
+    plug(root, "1-1.3", RTL, ("usbfs", False))
     return usb
 
 
@@ -65,6 +65,14 @@ def test_usb_bluetooth_holds_its_own_slot(tmp_path):
     usb = bus(tmp_path)
     plug(tmp_path, "1-1.1", ALFA, ("btusb", False), ("btusb", False), ("mt7921u", True))
     assert usb_bus.slots(usb, module(tmp_path, "quartermaster-1"))["used"] == 2
+
+
+def test_an_sdr_stick_counts_only_while_a_program_has_it_open(tmp_path):
+    usb = bus(tmp_path, driver="dwc_otg")
+    plug(tmp_path, "1-1.1", RTL)
+    plug(tmp_path, "1-1.2", RTL, ("usbfs", False))
+    plug(tmp_path, "1-1.3", "1546:01a8", ("usbfs", False))
+    assert usb_bus.slots(usb, module(tmp_path)) == {"used": 1, "total": 8}
 
 
 def test_other_usb_controllers_are_not_judged(tmp_path):
@@ -103,6 +111,21 @@ def test_plugging_by_hand_is_not_a_failing_hub(after):
     assert watch.count == 0
 
 
+@pytest.mark.parametrize("kind, counted", (("2109:3431", 0), ("0424:9514", 0), ("0424:2514", 1)))
+def test_a_hub_inside_the_pi_is_not_reported(kind, counted):
+    watch = usb_bus.HubWatch()
+    for step, numbers in enumerate(((4, 5), (0, 0), (7, 8))):
+        watch.look(dict(hub(*numbers), **{"1-1": (kind, "3")}), step * 4.0)
+    assert watch.count == counted
+
+
+def test_the_pi_3b_plus_is_known_by_its_ethernet():
+    watch = usb_bus.HubWatch()
+    for step, numbers in enumerate(((4, 5), (0, 0), (7, 8))):
+        watch.look(dict(hub(*numbers), **{"1-1": ("0424:2514", "3"), "1-1.9": ("0424:7800", "4")}), step * 4.0)
+    assert watch.count == 0
+
+
 def test_devices_that_return_late_are_not_counted():
     watch = usb_bus.HubWatch()
     watch.look(hub(4, 5), 0)
@@ -118,6 +141,7 @@ def test_the_hardware_screen_names_both_problems():
     assert [card["title"] for card in cards] == ["USB port is full", "USB hub dropped its devices"]
     assert "10 of 8" in cards[0]["detail"] and "3" in cards[1]["detail"]
     assert Hardware.bus_cards(SimpleNamespace(hw=SimpleNamespace()), None) == []
+    assert Hardware.bus_cards(SimpleNamespace(hw=SimpleNamespace()), {"usb_hub": {"count": 1, "dropping": False}}) == []
 
 
 def status(**extra):
@@ -132,3 +156,11 @@ def test_the_wardrive_screen_shows_the_cause_before_its_effects():
     assert dropping[0] == "USB hub keeps dropping devices. Check its power cable."
     app.hw.usb_slots = {"used": 8, "total": 8}
     assert Wardrive.warning(app, status())[0] == "Too many USB adapters for this port. See Hardware."
+
+
+def test_a_full_port_that_still_works_hides_nothing():
+    app = SimpleNamespace(hw=SimpleNamespace(usb_slots={"used": 8, "total": 8}, stalled=[]), square=None)
+    weak = Wardrive.warning(app, status(adapters=[], ble_error="Bluetooth is off"))
+    assert weak is None or "Too many USB" not in weak[0]
+    app.hw.stalled = ["1-1.4"]
+    assert "Too many USB" in Wardrive.warning(app, status(adapters=[]))[0]
