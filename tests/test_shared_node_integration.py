@@ -257,3 +257,37 @@ def test_recovered_scout_cannot_inherit_the_old_connection_receipt(system):
     assert current["participant_id"] == new_row["participant_id"]
     assert system.host.subject.ticket is not old_ticket
     assert_partition(system.host.subject, ALL_WIFI)
+
+
+@pytest.mark.parametrize("event", ["idle", "duplicate-plan", "status-gap"])
+def test_node_event_while_a_radio_is_still_being_released_keeps_sharing(system, event):
+    system.settle()
+    subject = system.host.subject
+    stuck = next(iter(subject.members.values()))
+    stuck.plan.proxy.recovery_ok = False
+    with subject.lock:
+        subject._quarantine_locked(stuck)
+
+    def run(seconds, status=True):
+        for _ in range(int(seconds * 2)):
+            system.cycle(node_status=status)
+            system.clock.now += .4
+            assert not subject.retired, subject.status
+
+    run(20)
+    assert subject.phase == "recovering"
+    link = next(iter(system.manager.links.values()))
+    node = system.wire.devices[link]
+    if event == "status-gap":
+        run(11, status=False)
+    else:
+        node["seq"] += 1
+        system.wire.emit(link, ["S", node["seq"], "1000", "2", "500", "10", "0", "0", node["plan"], "100000", "idle"]
+                         if event == "idle" else ["A", node["seq"], "PLAN", "ok", str(node["plan"])])
+        system.cycle(node_status=False)
+    run(15)
+    stuck.plan.proxy.recovery_ok = True
+    stuck.plan.cleanup.join(3)
+    run(60)
+    assert subject.phase == "shared" and len(subject.members) == 2
+    assert_partition(subject, ALL_WIFI)

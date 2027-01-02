@@ -306,7 +306,8 @@ One USB radio that cannot confirm its release does not hold back the others. Aft
 remaining participants share every channel they can reach without it. Its cleanup continues, at most
 every 15 seconds, and it qualifies again once that succeeds. NetworkManager can take a radio back and
 answer too late. The next cleanup then asks the helper whether an owner or scan is left, and clears the
-record only after the helper confirms that there is none.
+record only after the helper confirms that there is none. A radio left behind by an earlier activity goes through
+the same check first and joins sharing afterwards, so the other radios do not wait for it.
 
 Ownership cleanup is a barrier, not a success assumption. USB ordinary requests cannot resume while a
 helper lease has uncertain ownership, and a replacement interface on that PHY cannot acquire a second

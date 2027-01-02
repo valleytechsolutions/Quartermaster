@@ -1154,7 +1154,8 @@ class Shared:
                     self._retire_locked("The recording owner changed; restoring ordinary scans")
                 elif generations:
                     self.node_recording_generation = next(iter(generations))
-                if self.phase == "shared":
+                if self.phase == "shared" or self.phase == "recovering" and \
+                        not self.topology_dirty and not self.retired:
                     rows = self._committed_rows_locked(rows)
                     missing = {key for key, frequencies in self.node_targets.items() if key in rows and
                         not self._node_fresh(rows[key], phase="committed", frequencies=frequencies)}
@@ -1269,6 +1270,8 @@ class Shared:
                             if waiting:
                                 # The exact shares already run. After a bounded
                                 # wait they stand without the unreleased radio.
+                                if self.phase == "settling":
+                                    self.node_receipts = {key: dict(rows[key]) for key in self.node_targets}
                                 self.state, self.phase, self.reason = "pending", "recovering", \
                                     "Waiting for previous radio ownership to restore"
                                 self.deadline = max(waiting) + FRESH_SECONDS
@@ -1508,10 +1511,10 @@ class Shared:
                     elif member is not None:
                         out.append(dict(adapter, scan_plan=member.plan, shared_scan=True,
                                         scan_observer=self._observer(member)))
-                    elif adapter.get("radio_id") in spare and not self.retired:
-                        out.append(dict(adapter, scan_plan=self.paused, shared_scan=True))
                     elif self._ordinary_fallback_locked(adapter):
                         out.append(_ordinary(adapter))
+                    elif adapter.get("radio_id") in spare and not self.retired:
+                        out.append(dict(adapter, scan_plan=self.paused, shared_scan=True))
                     elif (not self.retired and adapter.get("radio_id") in eligible and self._seats_full_locked()) or \
                             any(self._collides(adapter, m) for m, _ in self.retiring.values()) or \
                             fp is not None and (not self.retired or "scan_selection" in adapter or

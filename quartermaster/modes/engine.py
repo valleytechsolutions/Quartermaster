@@ -591,11 +591,13 @@ class Wardrive:
         self.waiting, self._waited_at = True, None
         if self.log_without_fix != "off":
             self.waiting, self._started = False, time.monotonic()
-        chosen = self._priority_roles(chosen)
         self._sync_usb_connections(chosen)
         if not self.lora_only:
             self._scan_recovery = selected_scan.RecoveryGroup(factory=managed_scan.Recovery,selected=[a["interface"] for a in chosen if a.get("external")])
+            # A radio still giving back an earlier lease cannot scan. Sharing
+            # does not wait for it: it joins later like a new adapter.
             chosen = self._recovered_adapters(chosen)
+        chosen = self._priority_roles(chosen)
         plan = self._guard_on(chosen)
         chosen = self._scanning = self._deep_scan(chosen)
         chosen = self._scanning = self._selected_roles(self._automatic_roles(chosen))
@@ -1335,11 +1337,11 @@ class Wardrive:
                 if self._stop.is_set() or self.fleet is not fleet or self._popular_channels is not priority:
                     return
                 self.adapters = adapters
-                chosen = self._priority_roles(self._chosen_adapters())
+                chosen = self._chosen_adapters()
                 self._sync_usb_connections(chosen)
                 if self._scan_recovery is not None:
                     chosen = self._recovered_adapters(chosen)
-                chosen = self._selected_roles(chosen)
+                chosen = self._selected_roles(self._priority_roles(chosen))
                 if self.deep is not None:
                     held = list(self.guard.parked) if self.guard is not None else []
                     ordinary, selected = selected_scan.split(chosen)

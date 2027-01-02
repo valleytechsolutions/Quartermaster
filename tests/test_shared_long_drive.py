@@ -186,3 +186,15 @@ def test_cleanup_outlives_its_own_deadline(make, monkeypatch, busy):
     drive(test, 300)
     assert len(test.subject.members) == 3 and not test.subject.retiring
     assert_partition(test.subject, FREQUENCIES)
+
+
+def test_failing_radio_without_a_seat_keeps_scanning_on_its_own(make):
+    test = make([radio(number) for number in range(1, 8)])
+    test.settle()
+    for _ in range(shared_scan.MAX_PHYSICAL_FAILURES):
+        if radio(1)["radio_id"] in test.subject.members:
+            fail(test, 1)
+        drive(test, 60)
+    for wait in (60, shared_scan.LATE_RETRY_SECONDS, 3600):
+        drive(test, wait)
+        assert len(test.subject.members) == 6 and scans(test)["wlan1"] == ("all",)

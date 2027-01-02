@@ -132,6 +132,40 @@ def test_auto_startup_and_hotplug_share_without_rewriting_capabilities(tmp_path,
     assert coordinator.closed, "the activity's shared owner must also receive cleanup"
 
 
+def test_radio_still_giving_back_an_old_lease_joins_sharing_only_afterwards(tmp_path, monkeypatch):
+    from tests.fakes import QuietFleet
+
+    blocked, guarded = {USB["interface"]}, []
+    monkeypatch.setattr(engine.selected_scan, "RecoveryGroup", lambda **_: SimpleNamespace(
+        status="pending", blocked=lambda adapter: adapter["interface"] in blocked, close=lambda: None))
+    monkeypatch.setattr(engine.hardware, "wifi_adapters", lambda: deepcopy([INTERNAL, USB, OTHER]))
+    monkeypatch.setattr(engine.Wardrive, "_housekeeping", lambda self: None)
+    sync = engine.Wardrive._sync_usb_connections
+    monkeypatch.setattr(engine.Wardrive, "_sync_usb_connections", lambda self, adapters: (
+        guarded.append([adapter["interface"] for adapter in adapters]), sync(self, adapters))[1])
+    drive = engine.Wardrive({"ble": False, "adsb": False, "deep_scan": False, "direct_scan": False,
+                             "radio_tuning": False, "wifi_bands": "all", "gps_source": "auto"},
+                            SimpleNamespace(snapshot=lambda: {}), root=tmp_path, adapters=None, fleet=QuietFleet)
+
+    def check(*external):
+        sharing = drive._popular_channels
+        assert {adapter["interface"] for _, adapter in sharing.inventory.values()} == set(external)
+        assert [adapter["interface"] for adapter in drive.fleet.adapters] == [INTERNAL["interface"], *external]
+        assert guarded[-1] == [adapter["interface"] for adapter in (INTERNAL, USB, OTHER)]
+
+    try:
+        drive.start()
+        check(OTHER["interface"])
+        drive._follow_adapters()
+        check(OTHER["interface"])
+        blocked.clear()
+        drive._follow_adapters()
+        check(USB["interface"], OTHER["interface"])
+    finally:
+        drive.stop()
+        drive.wifi_names.close(timeout=2.0)
+
+
 def test_auto_passthrough_does_not_rewrite_an_independently_selected_plan():
     plan = object()
     selected = dict(USB, scan_selection=["5", "6"], scan_selection_mode="5+6", scan_plan=plan)
