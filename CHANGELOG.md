@@ -2,6 +2,8 @@
 
 ## 1.5.21
 
+- **A new boot animation.** A compass turns behind a large Quartermaster spyglass while the app loads. The earlier ship with its three logos is still there: choose **Settings > Boot style > Legacy ship**. If you switched the boot animation off, it stays off. Square screens get their own layout.
+- **Keep scan results with the correct USB attachment.** When a returning network interface keeps its name but has a new confirmed interface index, cancel the old scan worker and wait for its cleanup before scanning the replacement. In-progress results and performance counters retain the adapter and channel assignment that actually performed the scan when discovery refreshes the radio list.
 - **Choose Rangers as an alert tone.** The optional bundled recording appears in the tone picker and uses the existing preview, Tone volume and system mute controls. Saved tones and defaults are unchanged.
 - **Stop the aircraft receiver sooner.** When you stop a wardrive, Quartermaster asks the aircraft receiver to shut down before waiting for Wi-Fi scans to finish. The receiver reads the remaining messages and writes a final recovery checkpoint so the app can recover the last aircraft sightings if saving is interrupted.
 - **Recognize the radio helper's systemd runtime directory during updates.** The updater accepts the verified private-directory layout left by the radio service when its recovery state is empty. Pending recovery, unexpected paths and unsafe files still block installation. An older installed updater that reports **Radio recovery state is redirected** needs one update through the existing manual package route; see the [installation guide](docs/guide/install.md).

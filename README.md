@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screens/boot.gif" width="320" alt="Boot animation: a black and gold ship drops three sails">
+  <img src="docs/screens/boot.gif" width="320" alt="Boot animation: a compass rose turns behind the Quartermaster spyglass">
   <img src="docs/screens/wardrive-mesh.png" width="320" alt="Live wardrive: 412 Wi-Fi networks, 187 Bluetooth devices, 23 aircraft and 9 mesh nodes">
 </p>
 
@@ -1084,6 +1084,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
 | | Live list shows | Wi-Fi + BLE, Wi-Fi, Bluetooth | Wi-Fi + BLE |
 | | Start wardrive on launch | No, Yes | No |
 | | Boot animation | On, Off | On |
+| | Boot style | Compass, Legacy ship | Compass |
 | Waveshare DIY (development builds) | Display rotation | 0, 90, 180 or 270 degrees clockwise; HAT joystick follows the view | 0 degrees |
 | | Expansion board | None or HG HAT (Zero 2 W); applies next launch. [Setup](docs/hg-hat.md) | None |
 | | HG board status | Battery, USB mode and RTC status; no USB switching or MCU power-cut timer | |
@@ -1115,7 +1116,7 @@ Your nodes, flashing a node and the two node modes are not in Settings. They are
   </tr>
 </table>
 
-A theme changes colors only. Every screen keeps its layout and takes the same time to draw in every theme. The boot animation is the same black and gold ship in each of them. See [Themes](docs/guide/settings.md#themes) in the user guide.
+A theme changes colors only. Every screen keeps its layout and takes the same time to draw in every theme. The boot animation looks the same in each of them. See [Themes](docs/guide/settings.md#themes) in the user guide.
 
 ## Logs
 

@@ -14,7 +14,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-from PIL import features
+from PIL import Image, features
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -32,7 +32,7 @@ from quartermaster.online import accounts, homewifi, stats, uploads
 from quartermaster.radio import deepscan
 from quartermaster.system import config, powerguard
 from quartermaster.system.clock_health import ClockStatus
-from quartermaster.ui import gfx, screens, splash
+from quartermaster.ui import compass, gfx, screens, splash
 from quartermaster.ui.app import App, FlashJob
 from quartermaster.ui.keys import ScriptedInput
 from tests.fakes import (ADAPTERS, FIX, Ble, Clock, Display, FakeAir, FakeBus, FakeCap, FakeHub, FakeNode,  # noqa: E402
@@ -1472,12 +1472,27 @@ def performance_screens(app, shot):
         diagnostics.collect = collect
 
 
+def compass_gif(path):
+    """One whole turn, which repeats without a jump. North has its own shape, so a quarter turn would not.
+
+    Every frame has the same colors, taken from all around the turn, so the parts that stand still do not flicker."""
+    step = 0.04
+    count = round(360 / compass.DEGREES_PER_SECOND / step)
+    sheet = Image.new("RGB", (gfx.W, gfx.H * 8))
+    for i in range(8):
+        sheet.paste(compass.frame((i + 0.1) * count * step / 8), (0, gfx.H * i))
+    colors = sheet.quantize(128, method=Image.Quantize.MAXCOVERAGE)
+    frames = [compass.frame(i * step).quantize(palette=colors, dither=Image.Dither.NONE) for i in range(count)]
+    frames[0].save(path, save_all=True, append_images=frames[1:], loop=0, optimize=False, duration=round(step * 1000))
+
+
 def main():
     tones.find_player = lambda: None
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(ROOT / "screenshots"))
     parser.add_argument("--scale", type=int, default=1)
-    parser.add_argument("--gif", action="store_true", help="also write the boot animation as boot.gif")
+    parser.add_argument("--gif", action="store_true",
+                        help="also write one turn of the compass boot animation as boot.gif, at its own size")
     parser.add_argument("--hats", action="store_true",
                         help="also write both Waveshare HAT screens as waveshare-preview.png")
     parser.add_argument("--diy", action="store_true",
@@ -1515,13 +1530,11 @@ def main():
     def save(image, name):
         image.resize((image.width * scale, image.height * scale), 0).save(out / (name + ".png"))
 
-    for name, t in (("boot-1", 0.2), ("boot-2", 0.45), ("boot-3", 0.62), ("boot-4", 1.0)):
-        save(splash.frame(t), name)
+    for name, style in (("boot", splash.COMPASS), ("boot-legacy", splash.LEGACY)):
+        for i, t in enumerate((0.2, 0.45, 0.62, 1.0), 1):
+            save(splash.picture(style, t * splash.SECONDS), "%s-%d" % (name, i))
     if args.gif:
-        count = int(splash.SECONDS * 15)
-        frames = [splash.frame(i / count).resize((320 * scale, 170 * scale), 0) for i in range(count + 1)]
-        frames[0].save(out / "boot.gif", save_all=True, append_images=frames[1:], loop=0, optimize=True,
-                       duration=[66] * count + [int(splash.HOLD * 1000) + 1200])
+        compass_gif(out / "boot.gif")
 
     old_logs(root)
     app = build(root, theme=args.theme)

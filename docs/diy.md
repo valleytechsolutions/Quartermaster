@@ -353,7 +353,7 @@ These pictures show the main DIY screens on both HATs. The 1.44inch HAT is on th
 
 ### Starting up
 
-A ready image opens Quartermaster by itself each time the Pi starts. So does a manual install with the service switched on in step 5. A short animation of a ship plays first. Any button skips it. If you have not added any upload keys yet, a note says "Add your upload keys under Settings > Keys".
+A ready image opens Quartermaster by itself each time the Pi starts. So does a manual install with the service switched on in step 5. A short animation plays first. Any button skips it. If you have not added any upload keys yet, a note says "Add your upload keys under Settings > Keys".
 
 ### The menu
 

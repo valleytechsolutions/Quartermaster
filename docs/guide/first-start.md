@@ -4,7 +4,7 @@
 
 ## Opening Quartermaster
 
-Open **Quartermaster** from the launcher. A short animation of a ship plays first, while Quartermaster loads. Press any key while the ship sails to skip it. You can turn it off in **Settings > Boot animation**.
+Open **Quartermaster** from the launcher. A compass turns behind the Quartermaster spyglass while Quartermaster loads. Press any key to skip it. You can turn it off in **Settings > Boot animation**, or bring back the earlier ship in **Settings > Boot style**.
 
 Then the menu shows eight tiles. Press the letter to jump straight to one:
 

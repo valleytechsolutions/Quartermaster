@@ -246,7 +246,7 @@ flowchart TD
 | `nodes` | `esp32`, `flasher`, `biscuit`, `jcmk` | ESP32 nodes over USB serial, flashing them, and the two modes in which Quartermaster is itself a 6 GHz node |
 | `online` | `uploads`, `accounts`, `stats`, `sitelogos`, `updates_check`, `setup_server`, `qr` | Uploads, upload keys, your standing on each site, update checks, the phone setup page and its QR code |
 | `modes` | `engine`, `recon_engine` | The two modes that own the radios: the wardrive, which logs, and Recon, which only watches |
-| `ui` | `app`, `screens`, `*_screen(s)`, `square`, `gfx`, `icons`, `splash`, `display`, `hat`, `keys` | Navigation and the main loop, every screen, the square HAT layouts, themes and drawing, the CardputerZero framebuffer, the Waveshare HATs, keyboard input mapped to logical keys |
+| `ui` | `app`, `screens`, `*_screen(s)`, `square`, `gfx`, `icons`, `splash`, `compass`, `display`, `hat`, `keys` | Navigation and the main loop, every screen, the square HAT layouts, themes and drawing, the CardputerZero framebuffer, the Waveshare HATs, keyboard input mapped to logical keys |
 
 `__main__` sits above all of them: it parses the arguments, opens the display and input of the device, starts the
 GPS and runs the app.

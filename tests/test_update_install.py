@@ -109,7 +109,7 @@ def machine(tmp_path, monkeypatch):
     # Model privileged ownership only inside this synthetic machine. Keep real
     # inode/type/mode/time and descriptor behavior so ordinary-user CI exercises
     # the same production checks without chown privileges or weaker guards.
-    actual_stat, actual_fstat, actual_chown = os.stat, os.fstat, os.chown
+    actual_stat, actual_lstat, actual_fstat, actual_chown = os.stat, os.lstat, os.fstat, os.chown
     actual_uid, actual_gid = os.geteuid(), os.getegid()
     owners = {}
 
@@ -135,6 +135,10 @@ def machine(tmp_path, monkeypatch):
         info = actual_fstat(fd)
         return modeled(info) if inside(fd) else info
 
+    def fixture_lstat(name, *, dir_fd=None):
+        info = actual_lstat(name, dir_fd=dir_fd)
+        return modeled(info) if inside(name, dir_fd) else info
+
     def fixture_chown(name, uid, gid, *, dir_fd=None, follow_symlinks=True):
         if not inside(name, dir_fd):
             return actual_chown(name, uid, gid, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
@@ -142,6 +146,7 @@ def machine(tmp_path, monkeypatch):
         owners[info.st_dev, info.st_ino] = (info.st_uid if uid == -1 else uid, info.st_gid if gid == -1 else gid)
 
     monkeypatch.setattr(updater.os, 'stat', fixture_stat)
+    monkeypatch.setattr(updater.os, 'lstat', fixture_lstat)
     monkeypatch.setattr(updater.os, 'fstat', fixture_fstat)
     monkeypatch.setattr(updater.os, 'chown', fixture_chown)
     def put(name, data=b'fixture', mode=0o644):
@@ -227,6 +232,29 @@ def install(machine):
             release.download(offer, output)
         return offer
     return updater.Installer(machine.platform, '1.1.0', machine.release, root=machine.root, run=machine.run, network=network)
+
+
+def test_machine_ownership_agrees_across_path_descriptor_and_symlink_stats(machine):
+    path = machine.put('/fixture-owner')
+    link = path.with_name('fixture-link')
+    link.symlink_to(path.name)
+    os.chown(link, 1234, 1235, follow_symlinks=False)
+    identity = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid, s.st_nlink,
+                          s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    with path.open('rb') as handle:
+        assert identity(path.lstat()) == identity(os.lstat(path)) == identity(os.stat(path)) == identity(os.fstat(handle.fileno()))
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        assert identity(os.lstat(link.name, dir_fd=directory)) == identity(link.lstat()) == identity(os.stat(link, follow_symlinks=False))
+    finally:
+        os.close(directory)
+    assert (link.lstat().st_uid, link.lstat().st_gid) == (1234, 1235)
+    assert (link.stat().st_uid, link.stat().st_gid) == (0, 0)
+    outside = machine.root.parent / 'outside-owner-model'
+    outside.write_bytes(b'outside')
+    with outside.open('rb') as handle:
+        assert identity(outside.lstat()) == identity(os.stat(outside)) == identity(os.fstat(handle.fileno()))
+    assert (outside.lstat().st_uid, outside.lstat().st_gid) == (os.geteuid(), os.getegid())
 
 
 def test_complete_install_is_configured_preserves_files_and_has_completed_journal(machine):

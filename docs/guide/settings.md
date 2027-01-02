@@ -144,7 +144,8 @@ On CardputerZero, the 5% battery alarm and save-and-stop protection remain activ
 | Language | **English** and separate translation preview packs | Changes interface text. Recordings, radio choices, GPS and upload data keep their original values. Press **L** anywhere in Settings to open the language list. See [Languages](languages.md). |
 | Live list shows | **Wi-Fi + BLE**, Wi-Fi, Bluetooth | What scrolls on the wardrive screen. |
 | Start wardrive on launch | **No**, Yes | Skip the menu and start scanning. |
-| Boot animation | **On**, Off | Show the ship at launch. |
+| Boot animation | **On**, Off | Show an animation at launch. |
+| Boot style | **Compass**, Legacy ship | The picture the boot animation shows. The ship carries the three logos on its sails. |
 
 ## Keys and About
 
@@ -187,7 +188,7 @@ On CardputerZero, the 5% battery alarm and save-and-stop protection remain activ
 
 - A theme changes colors only. Every screen keeps its layout, and a screen takes the same time to draw in every theme.
 - Each theme has its own color for good news, for a warning and for each Wi-Fi band, so the marks keep their meaning. In BWM a GPS fix is white, because red is the color of the theme.
-- The boot animation is the same black and gold ship in every theme.
+- The boot animation looks the same in every theme.
 
 ## Where settings are kept
 

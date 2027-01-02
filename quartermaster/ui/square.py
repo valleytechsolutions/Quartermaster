@@ -10,7 +10,7 @@ from quartermaster.system.language import join_messages
 from quartermaster import __version__
 from quartermaster.alerts import recon
 from quartermaster.online import accounts, qr
-from quartermaster.ui import icons, recon_screens, screens, sky_screens, splash
+from quartermaster.ui import icons, recon_screens, screens, sky_screens
 from quartermaster.ui.control_text import control_words, footer_words
 from quartermaster.ui.channel_priority import mode_help
 from quartermaster.ui.recon_text import category_label
@@ -991,9 +991,7 @@ class SquareUI:
         screen = app.screen
         self.sync(screen)
         if isinstance(screen, screens.Splash):
-            source = Canvas(plain=True)
-            screen.render(source, app)
-            return splash.fit_square(source.image, self.size)
+            return screen.picture(self.size) or Canvas((self.size, self.size), plain=True).image
         c = self.canvas()
         self.heading(c, getattr(screen, "short_title", "") or screen.title or "Quartermaster", app.hw.battery)
         foot = "OK select · K3 actions"

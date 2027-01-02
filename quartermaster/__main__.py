@@ -250,7 +250,7 @@ def main(argv=None, *, scout_profile=None):
         # SDL display calls stay on the main thread, including any splash frames.
         if not handheld and not args.no_splash and cfg.get("splash", True):
             from quartermaster.ui.splash import Intro
-            intro = Intro(display, None if cardputer else display.width)
+            intro = Intro(display, None if cardputer else display.width, cfg.get("boot_style"))
             cleanup.callback(intro.stop)
 
         from quartermaster.lora import sx1262

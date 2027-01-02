@@ -6,12 +6,16 @@ import types
 import threading
 import time
 
-from PIL import Image
+from PIL import Image, ImageChops
 import pytest
 
-from quartermaster.ui import display, gfx, screens, splash
+from quartermaster.system import config
+from quartermaster.ui import compass, display, gfx, screens, splash
 from tests.fakes import Display
+from tests.test_cap_startup import preference
 from tests.test_ui import make_app, press
+
+STYLES = pytest.mark.parametrize("style", [splash.COMPASS, splash.LEGACY])
 
 
 class Screen(Display):
@@ -54,7 +58,7 @@ def pictures():
     ramp = Image.new("RGB", (256, 3))
     ramp.putdata([(v, 255 - v, v * 7 % 256) for v in range(256)] + [(v, v, v) for v in range(256)] +
                  [(255 - v, v * 3 % 256, v) for v in range(256)])
-    return [ramp, splash.frame(0.6), splash.frame(1.0).convert("RGBA")]
+    return [ramp, splash.frame(0.6), splash.frame(1.0).convert("RGBA"), compass.frame(1.0)]
 
 
 def test_the_screen_gets_the_same_bytes_as_numpy_would_make(monkeypatch):
@@ -99,24 +103,136 @@ def test_a_missing_logo_leaves_a_plain_sail_and_the_ship_still_sails(monkeypatch
         splash._sail.cache_clear()
 
 
-def test_the_intro_draws_at_once_and_the_app_carries_on_from_where_it_got_to(tmp_path):
+def middle(size=None):
+    """The spyglass, without the see-through edge that the rose turns behind, and the name."""
+    scene = compass._scene(size or gfx.W, size or gfx.H)
+    solid = Image.new("L", scene.page.size)
+    solid.paste(scene.front.getchannel("A").point(lambda v: 255 * (v == 255)), (scene.left, scene.top))
+    solid.paste(255, (0, scene.top + 2 * scene.half, *scene.page.size))
+    return solid
+
+
+@pytest.mark.parametrize("size", [None, 128, 240])
+def test_only_the_rose_turns_behind_the_spyglass_and_the_name(size):
+    solid, black = middle(size), Image.new("RGB", (size or gfx.W, size or gfx.H))
+    frames = [compass.frame(at, size) for at in (0.0, 1.0, 4.0, 11.0)]
+    assert len({f.tobytes() for f in frames}) == 4
+    assert len({Image.composite(f, black, solid).tobytes() for f in frames}) == 1
+
+
+@pytest.mark.parametrize("size", [None, 128, 240])
+def test_the_compass_and_its_name_stay_clear_of_the_edges(size):
+    wide, high = size or gfx.W, size or gfx.H
+    ground = Image.new("RGB", (wide, high), compass.NIGHT)
+    for second in range(24):
+        left, top, right, bottom = ImageChops.difference(compass.frame(second, size), ground).getbbox()
+        assert left >= 2 and right <= wide - 2 and top >= 1 and bottom <= high - 2
+
+
+def test_the_compass_turns_evenly_and_comes_round_to_north():
+    turn = 360 / compass.DEGREES_PER_SECOND
+    assert compass.frame(turn).tobytes() == compass.frame(0.0).tobytes() != compass.frame(turn / 4).tobytes()
+
+
+def test_a_warm_compass_reads_no_file_or_font_and_keeps_few_screens(monkeypatch):
+    compass.frame(0.0)
+
+    def never(*args):
+        raise AssertionError("read while turning")
+    monkeypatch.setattr(compass, "image", never)
+    monkeypatch.setattr(compass, "font", never)
+    for i in range(120):
+        compass.frame(i * splash.FRAME)
+    assert compass._scene.cache_info().maxsize <= 2
+
+
+def test_a_missing_spyglass_leaves_the_compass_turning(monkeypatch):
+    def broken(name, size=None):
+        raise OSError("gone")
+    compass._scene.cache_clear()
+    monkeypatch.setattr(compass, "image", broken)
+    try:
+        assert compass.frame(0.0).tobytes() != compass.frame(1.0).tobytes()
+    finally:
+        compass._scene.cache_clear()
+
+
+def test_the_compass_keeps_turning_while_a_slow_start_goes_on():
     screen = Screen()
     intro = splash.Intro(screen)
+    assert wait_for(lambda: intro.started is not None)
+    intro.started -= splash.SECONDS + splash.HOLD
+    drawn, before = screen.frames, screen.last
+    assert wait_for(lambda: screen.frames >= drawn + 5)
+    assert screen.last.tobytes() != before.tobytes()
+    assert intro.stop() is not None and not intro._thread.is_alive()
+    drawn = screen.frames
+    time.sleep(0.1)
+    assert screen.frames == drawn
+
+
+@pytest.mark.parametrize("style, moves", [(splash.COMPASS, True), (splash.LEGACY, False)])
+def test_only_the_compass_moves_while_the_finished_picture_is_held(monkeypatch, style, moves):
+    now = [100.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    shown = screens.Splash(style=style)
+    shown.picture()
+    now[0] += splash.SECONDS + 0.1
+    first = shown.picture().tobytes()
+    now[0] += 1.0
+    assert (shown.picture().tobytes() != first) is moves and not shown.done()
+    now[0] += splash.HOLD
+    assert shown.done()
+
+
+def test_the_style_is_its_own_setting_and_an_animation_switched_off_stays_off(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"splash": false}')
+    cfg = config.load(path)
+    assert cfg["splash"] is False and cfg["boot_style"] == splash.COMPASS
+    assert isinstance(make_app(tmp_path, splash=True).screen, screens.Home)
+    cfg.update(splash=True, boot_style=splash.LEGACY)
+    config.save(cfg, path)
+    assert config.load(path)["boot_style"] == splash.LEGACY
+    assert make_app(tmp_path, splash=True).screen.style == splash.LEGACY
+    for wrong in ('"ship"', "1", "null", "true"):
+        path.write_text('{"boot_style": %s}' % wrong)
+        assert config.load(path)["boot_style"] == splash.COMPASS
+
+
+@pytest.mark.parametrize("profile, size", [("st7735-128", 128), ("st7789-240", 240)])
+@STYLES
+def test_a_square_screen_shows_the_same_picture_before_and_after_the_app_takes_over(tmp_path, monkeypatch, profile,
+                                                                                     size, style):
+    monkeypatch.setattr(Display, "profile", profile, raising=False)
+    monkeypatch.setattr(Display, "width", size, raising=False)
+    monkeypatch.setattr(Display, "height", size, raising=False)
+    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    app = make_app(tmp_path, splash=True, boot_style=style)
+    app.screen.started = 98.5
+    shown = app.compose()
+    assert shown.size == (size, size) and shown.tobytes() == splash.picture(style, 1.5, size).tobytes()
+
+
+@STYLES
+def test_the_intro_draws_at_once_and_the_app_carries_on_from_where_it_got_to(tmp_path, style):
+    screen = Screen()
+    intro = splash.Intro(screen, style=style)
     assert wait_for(lambda: screen.first is not None and intro.started is not None)
-    assert screen.first.tobytes() == splash.frame(0.0).tobytes()
+    assert screen.first.tobytes() == splash.picture(style, 0.0).tobytes()
     assert wait_for(lambda: screen.frames >= 5)
     began = intro.started
     app = make_app(tmp_path, splash=True)
-    app.stack[-1] = screens.Splash(intro)
+    app.stack[-1] = screens.Splash(intro, style)
     app.compose()
     drawn = screen.frames
     time.sleep(0.15)
     assert screen.frames == drawn and app.screen.started == began and not intro._thread.is_alive()
 
 
-def test_the_intro_holds_the_last_frame_until_the_app_takes_over():
+def test_the_ship_holds_its_last_frame_until_the_app_takes_over():
     screen = Screen()
-    intro = splash.Intro(screen)
+    intro = splash.Intro(screen, style=splash.LEGACY)
     assert wait_for(lambda: intro.started is not None)
     intro.started -= splash.SECONDS + 1
     assert wait_for(lambda: screen.last.tobytes() == splash.frame(1.0).tobytes())
@@ -126,13 +242,14 @@ def test_the_intro_holds_the_last_frame_until_the_app_takes_over():
     assert intro.stop() is not None and not intro._thread.is_alive()
 
 
-def test_on_a_square_screen_the_intro_draws_what_the_square_menus_draw(tmp_path):
+@STYLES
+def test_on_a_square_screen_the_intro_draws_what_the_square_menus_draw(style):
     screen = Screen()
-    intro = splash.Intro(screen, 128)
+    intro = splash.Intro(screen, 128, style)
     assert wait_for(lambda: screen.first is not None)
     intro.stop()
     assert screen.first.size == (128, 128)
-    assert screen.first.tobytes() == splash.fit_square(splash.frame(0.0), 128).tobytes()
+    assert screen.first.tobytes() == splash.picture(style, 0.0, 128).tobytes()
 
 
 @pytest.mark.parametrize("flags", [[], ["--no-splash"]])
@@ -175,11 +292,13 @@ def test_a_screen_that_cannot_be_drawn_on_ends_the_intro_quietly():
     assert intro.stop() is None and not intro._thread.is_alive()
 
 
-def test_an_animation_that_fails_goes_quietly_to_the_menu(tmp_path, monkeypatch):
-    def broken(t):
+@STYLES
+def test_an_animation_that_fails_goes_quietly_to_the_menu(tmp_path, monkeypatch, style):
+    def broken(*args):
         raise MemoryError()
     monkeypatch.setattr(splash, "frame", broken)
-    app = make_app(tmp_path, splash=True)
+    monkeypatch.setattr(compass, "frame", broken)
+    app = make_app(tmp_path, splash=True, boot_style=style)
     app.compose()
     app.step(0)
     assert isinstance(app.screen, screens.Home) and "problem" not in app.toast_text
@@ -197,6 +316,109 @@ def test_keys_pressed_while_the_app_loads_do_not_skip_the_animation(tmp_path):
     app = make_app(tmp_path / "after", splash=True)
     press(app, "ENTER")
     assert isinstance(app.screen, screens.Home)
+
+
+class Painters(Screen):
+    """Remembers which thread drew each frame."""
+    def __init__(self):
+        super().__init__()
+        self.names = []
+
+    def show(self, image):
+        super().show(image)
+        self.names.append(threading.current_thread().name)
+
+
+@pytest.fixture(params=["cap", "update"])
+def notice(request, monkeypatch):
+    """What an interrupted cap change or a failed update leaves for the next start, and the screen that tells of it."""
+    from quartermaster.system import cap_preference_state, cap_profile_client, cap_startup, update_client
+    from quartermaster.ui.cap_switch import CapSwitch
+    monkeypatch.setattr(cap_profile_client, "notice", lambda: None)
+    monkeypatch.setattr(cap_profile_client, "pending_notice", lambda: None)
+    monkeypatch.setattr(cap_startup, "_startup_failure", "")
+    if request.param == "update":
+        monkeypatch.setattr(update_client, "notice", update_client.failure)
+        return screens.Updates, {}
+    monkeypatch.setattr(cap_preference_state, "status", lambda **_: preference(pending=True))
+    reason = cap_startup.begin()
+    assert reason and not cap_startup.expected_pause(reason)
+    return CapSwitch, {"cap_startup_reason": reason}
+
+
+def starting(tmp_path, monkeypatch, style, **extra):
+    """An app as __main__ starts it, with the intro already playing."""
+    from tests import test_ui
+    screen, real = Painters(), test_ui.App
+    intro = splash.Intro(screen, style=style)
+    assert wait_for(lambda: intro.started is not None)
+    monkeypatch.setattr(test_ui, "App", lambda _, *args, **kwargs: real(screen, *args, intro=intro, **extra, **kwargs))
+    app = make_app(tmp_path, splash=True, boot_style=style)
+    if "cap_startup_reason" in extra:
+        app.cap_profile_status = lambda **_: dict(app.screen.result)
+    return app, screen, intro
+
+
+@STYLES
+@pytest.mark.parametrize("late", [False, True])
+def test_a_startup_notice_is_not_drawn_over_and_no_animation_follows_it(tmp_path, monkeypatch, style, late, notice):
+    kind, extra = notice
+    app, screen, intro = starting(tmp_path, monkeypatch, style, **extra)
+    if late:
+        intro.started -= splash.SECONDS + splash.HOLD
+    before = screen.frames
+    if style == splash.COMPASS:
+        assert wait_for(lambda: screen.frames > before + 2)     # It moves until the app is ready.
+    app.keyboard = Typed("ENTER")
+    shown = []
+
+    def poll(timeout):
+        """Called once for each round of the main loop."""
+        shown.append((type(app.screen), screen.frames))
+        if len(shown) == 2:
+            time.sleep(0.2)
+        app.running = len(shown) < 3
+        return []
+    app.keyboard.poll = poll
+    app.run()
+    assert app.keyboard.flushed >= 1 and [name for name, _ in shown] == [kind] * 3
+    first = screen.names.index("MainThread")
+    assert "intro" in screen.names[:first] and "intro" not in screen.names[first:]
+    assert not intro._thread.is_alive()
+
+
+@STYLES
+def test_closing_a_startup_notice_leads_to_the_menu(tmp_path, monkeypatch, style, notice):
+    kind, extra = notice
+    app, screen, intro = starting(tmp_path, monkeypatch, style, **extra)
+    app.step(0)
+    app.display.show(app.compose())
+    assert isinstance(app.screen, kind) and not intro._thread.is_alive()
+    press(app, "ESC")
+    assert [type(s) for s in app.stack] == [screens.Home]
+    app.shutdown()
+
+
+@STYLES
+def test_without_a_notice_the_animation_plays_on_and_auto_start_waits_for_it(tmp_path, monkeypatch, style):
+    app, screen, intro = starting(tmp_path, monkeypatch, style)
+    started = []
+    app.cfg["auto_start"], app._try_auto_start = True, lambda: started.append(type(app.screen))
+    app.step(0)
+    app.compose()
+    assert isinstance(app.screen, screens.Splash) and app.screen.started == intro.started and not started
+    app.screen.started -= splash.SECONDS + splash.HOLD
+    app.step(0)
+    app.step(0)
+    assert started == [screens.Home] and not intro._thread.is_alive()
+    app.shutdown()
+
+
+@STYLES
+def test_closing_the_app_before_it_draws_stops_the_intro(tmp_path, monkeypatch, style, notice):
+    app, screen, intro = starting(tmp_path, monkeypatch, style, **notice[1])
+    app.shutdown()
+    assert not intro._thread.is_alive()
 
 
 def test_skipping_the_animation_stops_the_intro(tmp_path):
@@ -221,7 +443,7 @@ def test_the_animation_off_in_settings_stops_an_intro(tmp_path):
     app.shutdown()
 
 
-def test_the_ship_is_on_screen_before_the_rest_of_the_app_loads(tmp_path, monkeypatch):
+def test_the_animation_is_on_screen_before_the_rest_of_the_app_loads(tmp_path, monkeypatch):
     from quartermaster import __main__ as entry
     from quartermaster.system import config, faults
     from quartermaster.logbook import gnss, wigle

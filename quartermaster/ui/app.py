@@ -604,7 +604,7 @@ class App:
         self.dirty = True
         self.stack = [screens.Home()]
         if splash and cfg.get("splash", True):
-            self.stack.append(screens.Splash(intro))
+            self.stack.append(screens.Splash(intro, cfg.get("boot_style")))
         elif intro is not None:
             intro.stop()
         self._intro = intro
@@ -2733,6 +2733,10 @@ class App:
             self.pop()
         if not self._booted and not isinstance(self.screen, screens.Splash):
             self._booted = True
+            # A cap or update notice opens over the animation, which would draw over it now and play again after it.
+            for hidden in [s for s in self.stack if isinstance(s, screens.Splash)]:
+                self.stack.remove(hidden)
+                hidden.closed(self)
             self.booted()
         if self._booted:
             self.watch_battery()

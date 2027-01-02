@@ -237,10 +237,13 @@ def test_the_square_screens_of_the_hats_follow_the_theme(size, tmp_path, monkeyp
 
 
 def test_the_boot_animation_is_the_same_picture_in_every_theme(tmp_path, monkeypatch):
-    frames = [splash.frame(at).tobytes() for at in (0.2, 0.62, 1.0)]
+    def drawn():
+        return [splash.picture(style, at).tobytes() for style in (splash.COMPASS, splash.LEGACY) for at in (0.6, 1.9, 3.0)]
+    frames = drawn()
     for name in OTHERS:
         gfx.set_theme(name)
-        assert [splash.frame(at).tobytes() for at in (0.2, 0.62, 1.0)] == frames
+        splash.compass._scene.cache_clear()
+        assert drawn() == frames
     monkeypatch.setattr(Display, "profile", "st7789-240", raising=False)
     monkeypatch.setattr(Display, "width", 240, raising=False)
     monkeypatch.setattr(Display, "height", 240, raising=False)

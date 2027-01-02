@@ -14,8 +14,8 @@ class Splash(Screen):
     chrome = False
     refresh = splash.FRAME
 
-    def __init__(self, intro=None):
-        self.started, self.intro, self.failed = None, intro, False
+    def __init__(self, intro=None, style=splash.COMPASS):
+        self.started, self.intro, self.failed, self.style = None, intro, False, style
 
     def hints(self, app):
         return []
@@ -26,17 +26,27 @@ class Splash(Screen):
         if intro is not None:
             self.started = intro.stop()
 
-    def render(self, c, app):
+    def picture(self, size=None):
+        """The animation now, for the wide screen or a square one, or None when it cannot be drawn."""
         if self.started is None:
             self.take_over()
         try:
             if self.started is None:
-                splash.warm()
+                if self.style == splash.LEGACY:
+                    splash.warm()
+                else:
+                    splash.picture(self.style, 0.0, size)
                 self.started = time.monotonic()
-            c.image.paste(splash.frame(min(1.0, (time.monotonic() - self.started) / splash.SECONDS)), (0, 0))
+            return splash.picture(self.style, time.monotonic() - self.started, size)
         except Exception:
             faults.note("Boot animation")
             self.failed = True
+            return None
+
+    def render(self, c, app):
+        picture = self.picture()
+        if picture is not None:
+            c.image.paste(picture, (0, 0))
 
     def done(self):
         return self.failed or self.started is not None and \
