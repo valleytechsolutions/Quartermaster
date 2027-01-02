@@ -37,7 +37,7 @@ Restart the Cardputer once after the first install. The install gives your user 
 
 Then open **Quartermaster** from the launcher.
 
-## What the 1.5.20 update preserves
+## What the 1.5.21 update preserves
 
 Use the package for your platform. An ordinary package upgrade retains saved settings, recordings and upload credentials, including your Channel priority and Monitor selection. It does not flash nodes, migrate Scout firmware or change the host's Wi-Fi country. Scout's experimental Companion migration remains a separate CardputerZero-only procedure.
 
@@ -66,6 +66,7 @@ An active cap runtime owner or remembered startup cap must remain compatible wit
 - **No permission to install updates:** on the Cardputer, the login account uses its existing passwordless administrator permission. The Pi package gives the DIY image account, `_quartermaster`, and members of the `quartermaster-radio` group permission to run the fixed Pi updater command for a numeric release version. The package adds regular login users to that group. It adds no shell or general Python permission. Other restricted accounts use the manual package route or the AppStore. The package retains administrator edits to its narrow policy file.
 - **Required packages missing or too old:** install the named prerequisites through the system package manager, then check again. The updater does not perform an automatic dependency repair or a system upgrade.
 - **Recording, node work, a radio owner or an unfinished cap operation:** finish that operation through its normal screen or owner first. The updater does not stop a recording to make room for an install.
+- **Radio recovery state is redirected:** older updaters can refuse the radio helper's normal systemd private-directory layout even after radio activity has stopped. Finish and save any recording, close radio activity, then use **Quit** to close Quartermaster cleanly. Use the [CardputerZero manual installation route](#with-one-command-newest-version-first), or the [DIY package instructions](../diy.md#assemble-and-install-manually) for a Pi. An ordinary package update preserves recordings and settings. The installed older helper runs before the incoming correction can be downloaded, so repeating its Install action cannot apply that correction. Do not delete the recovery journal, replace its link or loosen permissions to get past the refusal; a nonempty recovery journal still needs its normal owner to finish cleanup.
 - **Download, digest or preflight refusal:** when the existing package is still configured, Quartermaster reopens and shows the reason.
 - **Update outcome unknown or installation incomplete:** do not press Install repeatedly. The updater retains `/var/lib/quartermaster-app-update/journal.json` and the verified archive under `/var/cache/quartermaster-update/`. If safe restart cannot be verified, it returns to the launcher or leaves the DIY service stopped; the error is available in the launching terminal or service log. **On a DIY Pi, restart the Pi.** Before the app opens, it finishes installing the same verified archive, trying at most three starts. If that fails, install the Pi package by hand. **On the Cardputer, reinstall Quartermaster from the AppStore.** The updater does not roll back to the earlier version.
 

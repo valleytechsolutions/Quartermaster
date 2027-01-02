@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.21
+
+- **A new boot animation.** A compass turns behind a large Quartermaster spyglass while the app loads. The earlier ship with its three logos is still there: choose **Settings > Boot style > Legacy ship**. If you switched the boot animation off, it stays off. Square screens get their own layout.
+- **Keep scan results with the correct USB attachment.** When a returning network interface keeps its name but has a new confirmed interface index, cancel the old scan worker and wait for its cleanup before scanning the replacement. In-progress results and performance counters retain the adapter and channel assignment that actually performed the scan when discovery refreshes the radio list.
+- **Choose Rangers as an alert tone.** The optional bundled recording appears in the tone picker and uses the existing preview, Tone volume and system mute controls. Saved tones and defaults are unchanged.
+- **Stop the aircraft receiver sooner.** When you stop a wardrive, Quartermaster asks the aircraft receiver to shut down before waiting for Wi-Fi scans to finish. The receiver reads the remaining messages and writes a final recovery checkpoint so the app can recover the last aircraft sightings if saving is interrupted.
+- **Recognize the radio helper's systemd runtime directory during updates.** The updater accepts the verified private-directory layout left by the radio service when its recovery state is empty. Pending recovery, unexpected paths and unsafe files still block installation. An older installed updater that reports **Radio recovery state is redirected** needs one update through the existing manual package route; see the [installation guide](docs/guide/install.md).
+- **Stop pausing the header by mistake on Gh0st OS.** Since 1.5.17, Quartermaster could open on **Switch cap** and keep the cap's LoRa radio, GPS and 5 V supply off, although no cap choice had ever been saved. By default, Gh0st OS runs each app in a sandbox that hides which files belong to the system, and a missing cap record was read as a damaged one. Quartermaster now confirms that no record exists before it uses the header. If it cannot confirm that, the header stays paused. Not yet tested on a Gh0st OS device.
+- **Give directions that work in the sandbox.** Switching between Scout and LoRa is still unavailable there. **Switch cap** and **Check LoRa cap** now say so and name the next step, instead of sending you to a switch that cannot run.
+
+- **Enter upload keys through temporary Setup Wi-Fi.** Phone setup offers a protected network using built-in Wi-Fi where the operating system permits it. Separate QR codes join the network and open the setup page. Closing setup checks restoration of the previous saved connection while preserving a newer user choice. The existing-network method remains available, and the guide includes first-time steps and manual fallback.
+- **Validate the complete key entry.** Invalid encoded WiGLE values, incomplete first-use WiGLE pairs, oversized keys and unsupported characters reject the form without replacing existing keys. Pasted values are no longer silently shortened. Local-only setup clearly distinguishes saving keys from verifying them online. Expired or closed pages reject late writes.
+
+### Availability and physical limits
+
+This is a CardputerZero update. DIY package and image downloads remain at 1.5.18. The fixes have automated coverage; temporary setup still needs physical phone, DHCP, authorization and Wi-Fi restoration checks on supported images. The Gh0st OS cap correction has not been physically verified on that image. Linux USB drivers and electrical limits are unchanged, and continuous GPS with six USB peripherals remains unverified.
+
 ## 1.5.20
 
 - **Keep the controls responsive during USB discovery.** Quartermaster checks connected devices in the background. The screen can redraw and respond to keys while an adapter is slow to start. Battery checks run separately. Hardware shows **Checking…** while it waits for a current list.

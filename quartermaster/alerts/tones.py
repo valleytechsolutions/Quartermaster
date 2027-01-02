@@ -111,7 +111,9 @@ TONES = {
                               _seg(965, 1510, 92, level=0.85), _rest(29),
                               _seg(1700, 1330, 158, "decay", 0.93)]),
     "yesohmy": ("Yes! Oh my God!", []),
+    "rangers": ("Rangers", []),
 }
+BUNDLED = {"yesohmy": "yes-oh-my-god.wav", "rangers": "rangers.wav"}
 TONES["silent"] = ("Silent", [])
 TONES["beep"] = ("Recon beep", [_seg(1760, 1760, 90, level=0.9), _rest(40), _seg(2349, 2349, 120, level=0.9)])
 # Three falling pairs, distinct from the sounds users can assign to detections.
@@ -123,7 +125,7 @@ TONES["gps_lost"] = ("GPS fix lost", [_seg(1319, 1319, 95), _rest(55), _seg(659,
 TONES["gps_restored"] = ("GPS fix restored", [_seg(659, 659, 95), _rest(55), _seg(1319, 1319, 145)])
 DEVICE_TONES = {"battery", "space", "write_error", "gps_lost", "gps_restored"}
 ORDER = ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "scream", "hilo", "sonar", "laser", "owl",
-         "horn", "whistle", "oolala", "powerup", "arcade", "sprinter", "boost", "beacon", "wrist", "yesohmy", "silent")
+         "horn", "whistle", "oolala", "powerup", "arcade", "sprinter", "boost", "beacon", "wrist", "yesohmy", "rangers", "silent")
 VOWEL = ((820, 120, 1.0), (1220, 140, 0.85), (2650, 200, 0.5), (3500, 260, 0.3))
 # Mouth shapes of a singing voice: (center Hz, width Hz, gain) of its first four formants.
 VOICE = {"oo": ((380, 160, 1.0), (950, 200, 0.7), (2700, 300, 0.4), (3600, 400, 0.2)),
@@ -443,9 +445,9 @@ def render(tone, volume="high", *, cardputer=False, plain=False, **options):
         return encode(read_sound(path, **options))
     noise = np.random.default_rng(7)
     out, phase = [], 0.0
-    if tone == "yesohmy":
-        voice = Path(__file__).resolve().parents[1] / "assets" / "sounds" / "yes-oh-my-god.wav"
-        with wave.open(str(voice), "rb") as source:
+    if tone in BUNDLED:
+        asset = Path(__file__).resolve().parents[1] / "assets" / "sounds" / BUNDLED[tone]
+        with wave.open(str(asset), "rb") as source:
             out.append(np.frombuffer(source.readframes(source.getnframes()), dtype="<i2") / 32768.0)
     segments = TONES[tone][1]
     for index, (f0, f1, ms, kind, level, curve) in enumerate(segments):

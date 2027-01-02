@@ -85,6 +85,7 @@ def test_current_complete_report_round_trips_without_losing_measurements(tmp_pat
     stats.sync(.01)
     stats.finish()
     found = stats.snapshot()
+    found["source_stop"] = {name: .01 for name in performance.SOURCE_STOP}
     found.update(save_seconds=.15, save_steps={name: .03 for name in performance.SAVE_STEPS}, rows=3, parts=1, skipped_no_fix=0, monitor_enabled=True,
                  monitor={"cpu": 4.2, "parse_us": 1.2, "switch_gap_ms": None, "coverage_age": None,
                           "queue_dropped": 0, "coverage": [{"received": 10, "dropped": 0, "lost_batches": 0,
@@ -109,6 +110,11 @@ def test_missing_optional_fields_remain_readable(tmp_path, found):
 @pytest.mark.parametrize("steps", [[], {"summary_seconds": -1}, {"summary_seconds": "2"}])
 def test_damaged_save_steps_make_the_report_unavailable(tmp_path, steps):
     assert_unavailable(save_report(tmp_path, {"schema": 1, "save_steps": steps}))
+
+
+@pytest.mark.parametrize("times", [[], {"fleet_stop_seconds": -1}, {"receiver_requested_at_seconds": "2"}])
+def test_damaged_source_stop_times_make_the_report_unavailable(tmp_path, times):
+    assert_unavailable(save_report(tmp_path, {"schema": 1, "source_stop": times}))
 
 
 def test_unknown_fields_and_monitor_interface_names_are_not_carried_forward(tmp_path):

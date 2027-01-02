@@ -85,6 +85,7 @@ def test_nothing_is_served_without_the_pin(setup):
     status, page, headers = browser.request("GET", "/")
     assert status == 200 and "Enter the PIN" in page and "API token" not in page
     assert headers["Cache-Control"] == "no-store" and "default-src 'none'" in headers["Content-Security-Policy"]
+    assert headers["Referrer-Policy"] == "same-origin"
     assert browser.request("GET", "/log/quartermaster_20261118-110640.wigle.csv")[1].count("Enter the PIN") == 1
     assert browser.request("POST", "/save", {"wdgwars_key": "x" * 64, "csrf": setup.csrf})[0] == 403
     assert accounts.load(setup.dir / "accounts.json")["wdgwars_key"] == ""
@@ -226,3 +227,91 @@ def test_local_addresses_prefers_wifi():
                   "4: docker0    inet 172.17.0.1/16 scope global docker0\n")
 
     assert hardware.local_addresses(lambda *a, **k: Result()) == ["192.168.1.50", "10.0.0.9"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"wigle_encoded": "not-base64"}, {"wardrift_key": "x" * 201},
+    {"wdgwars_key": "synthetic-é-token"}, {"wigle_name": "synthetic-name-only"},
+])
+def test_invalid_form_rejects_every_change_without_echoing_input(setup, bad):
+    browser = unlocked(setup)
+    form = dict(bad, csrf=setup.csrf)
+    if "wardrift_key" not in bad:
+        form["wardrift_key"] = "synthetic-valid-token"
+    status, page, _ = browser.request("POST", "/save", form)
+    assert status == 400 and setup.saves == 0 and not accounts.ready(accounts.load(setup.accounts_path))
+    assert all(secret not in page for secret in bad.values())
+
+
+def test_key_fields_allow_full_paste_then_validate_server_side(setup):
+    page = unlocked(setup).request("GET", "/")[1]
+    assert 'maxlength="200"' not in page
+    assert 'name="viewport"' in page and 'autocapitalize="none"' in page
+
+
+def test_existing_wigle_pair_can_be_updated_one_field_at_a_time(setup):
+    accounts.save(KEYS, setup.accounts_path)
+    browser = unlocked(setup)
+    assert browser.request("POST", "/save", {"csrf": setup.csrf, "wigle_name": "synthetic-new-name"})[0] == 303
+    assert accounts.load(setup.accounts_path)["wigle_token"] == KEYS["wigle_token"]
+
+
+def test_empty_local_test_does_not_claim_saved_or_contact_service(setup):
+    setup.local_only = True
+    setup.tester = lambda *args: pytest.fail("no online test from setup Wi-Fi")
+    browser = unlocked(setup)
+    page = browser.request("GET", "/")[1]
+    assert "Save WiGLE keys" in page and ">Save key<" in page and "Save and test" not in page
+    status, body, _ = browser.request("POST", "/test", {"csrf": setup.csrf, "service": "wardrift"})
+    assert status == 400 and json.loads(body)["ok"] is False and setup.saves == 0
+
+
+def test_setup_expiry_and_close_fence_late_mutations(setup):
+    browser = unlocked(setup)
+    setup.clock = lambda: setup.expires + 1
+    assert browser.request("GET", "/")[0] == 410
+    assert browser.request("POST", "/save", dict(KEYS, csrf=setup.csrf))[0] == 410
+    for action in (lambda: setup.save_keys(KEYS), lambda: setup.remove_key("wardrift"),
+                   lambda: setup.save_ignore("late change")):
+        with pytest.raises(ValueError, match="expired or closed"):
+            action()
+    assert setup.cfg["ignore"] == ["Old"] and setup.saves == 0
+
+
+def test_wrong_host_and_cross_origin_cannot_receive_or_mutate_setup(setup):
+    for method, headers in (("GET", {"Host": "foreign.example"}),
+                            ("POST", {"Origin": "https://foreign.example"}), ("POST", {"Origin": "null"})):
+        conn = http.client.HTTPConnection("127.0.0.1", setup.port)
+        conn.request(method, "/", headers=headers)
+        reply = conn.getresponse()
+        assert reply.status in (400, 403) and b"Enter the PIN" not in reply.read()
+        conn.close()
+
+
+def test_service_error_cannot_echo_saved_credentials(setup):
+    accounts.save(KEYS, setup.accounts_path)
+    setup.tester = lambda service, saved: uploads.Outcome(uploads.AUTH, "Rejected " + saved["wardrift_key"])
+    status, body, _ = unlocked(setup).request("POST", "/test", {"csrf": setup.csrf, "service": "wardrift"})
+    assert status == 200 and KEYS["wardrift_key"] not in body and "[hidden]" in body
+
+
+def test_storage_failure_reports_failure_without_success_or_secret_echo(setup, monkeypatch):
+    def fail(*args):
+        raise OSError("synthetic-secret-in-exception")
+    monkeypatch.setattr(accounts, "update", fail)
+    status, body, _ = unlocked(setup).request("POST", "/save", dict(KEYS, csrf=setup.csrf))
+    assert status == 400 and "Check the device storage" in body and "synthetic-secret" not in body
+    assert setup.saves == 0 and not setup.events
+
+
+def test_failed_server_thread_start_releases_listener_without_waiting_for_a_missing_loop(tmp_path, monkeypatch):
+    def fail(self):
+        raise RuntimeError("synthetic thread startup failure")
+    monkeypatch.setattr(threading.Thread, "start", fail)
+    server = SetupServer(tmp_path / "logs", accounts_path=tmp_path / "accounts.json", host="127.0.0.1", port=0)
+    with pytest.raises(RuntimeError, match="synthetic thread"):
+        server.start()
+    assert server.server is None and server.server_thread is None
+    server.stop()
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", server.port))

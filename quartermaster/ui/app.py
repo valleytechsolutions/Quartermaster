@@ -478,14 +478,13 @@ class App:
         self.companion_top_reserved = False
         if self.cardputer:
             from quartermaster.nodes import scout_route
-            from quartermaster.system import cap_preference_state, cap_runtime_state
             from quartermaster.system import cap_startup
-            preference = cap_preference_state.status()
-            if preference is not None:
-                self._cap_remembered_profile = preference.get('remembered_profile')
-            self._cap_startup_reason = self._cap_startup_reason or cap_startup.configuration_reason(cfg) or cap_startup.header_reason()
+            header = cap_startup.inspect(cfg)
+            if header.preference is not None:
+                self._cap_remembered_profile = header.preference.get('remembered_profile')
+            self._cap_startup_reason = self._cap_startup_reason or header.reason
             self._top_connector_fault = self._top_connector_fault or bool(self._cap_startup_reason)
-            runtime = cap_runtime_state.status()
+            runtime = header.runtime
             if self._cap_startup_reason or runtime is not None and (runtime.get("blocked") or runtime.get("runtime_pending") or
                                         runtime.get("runtime_profile") != "scout"):
                 self._scout_profile = None
@@ -494,7 +493,7 @@ class App:
             if self._top_connector_effective in ("usb", "gpio"):
                 self._scout_profile = None
             self.companion_top_reserved = bool(self._cap_startup_reason) or scout_route.reserved(
-                self._scout_profile, cfg, cardputer=True, boot=self._top_connector_boot)
+                self._scout_profile, cfg, cardputer=True, boot=self._top_connector_boot, header=header)
         self.waveshare = profile in ("st7735-128", "st7789-240")
         self.diy_hat = diy_hat if self.waveshare else None
         self.pi_aio = pi_aio if self.waveshare else None
@@ -589,6 +588,7 @@ class App:
         self._plugs, self._plugs_at = None, None
         self.uploader = uploader or uploads.Uploader(root, cfg, active=self.active_log, accounts_path=accounts_path)
         self._home_wifi = None
+        self._phone_setup = None
         self.uploader.reporter.on_change = lambda: self.call_soon(self.save)
         self.hw.log_folder = self.logs_dir
         self.recording_alerts = RecordingAlerts()
@@ -604,7 +604,7 @@ class App:
         self.dirty = True
         self.stack = [screens.Home()]
         if splash and cfg.get("splash", True):
-            self.stack.append(screens.Splash(intro))
+            self.stack.append(screens.Splash(intro, cfg.get("boot_style")))
         elif intro is not None:
             intro.stop()
         self._intro = intro
@@ -640,8 +640,7 @@ class App:
                 result = None  # A verified restore has no pending fitted-cap choice.
             if result is None and self._cap_startup_reason and not cap_startup.expected_pause(self._cap_startup_reason):
                 result = cap_profile_client.failure(self._cap_startup_reason, 'startup_blocked')
-                from quartermaster.system import cap_preference_state
-                preference = cap_preference_state.status()
+                preference = cap_startup.preference()
                 if preference is not None and preference.get('remembered_profile') in cap_profile_client.TARGETS:
                     result['intended_profile'] = preference['remembered_profile']
             if result is not None:
@@ -767,6 +766,10 @@ class App:
     def cap_profile_status(self, refresh=False):
         from quartermaster.system import cap_profile_client as client
         if not self.cardputer or not client.context_ready(self.config_path):
+            from quartermaster.system import sandbox
+            if self.cardputer and sandbox.hidden_owner():
+                from quartermaster.ui import lora_cap
+                return client.failure(lora_cap.sandbox_reason(self))
             return client.failure(ui_message('Cap switching needs the installed Cardputer app and its standard settings.'))
         if self._cap_profile_watch is None:
             self._cap_profile_watch = client.Watch()
@@ -781,7 +784,7 @@ class App:
             self.toast(reason, AMBER, 6)
             return False
         if target not in client.TARGETS or not client.context_ready(self.config_path):
-            self.toast(client.UNAVAILABLE, AMBER, 6)
+            self.toast(self.cap_profile_status().get('reason') or client.UNAVAILABLE, AMBER, 6)
             return False
         if self.restart_for is not None or self._update_target is not None:
             self.toast(ui_message('Finish the app update before preparing a cap profile.'), AMBER, 6)
@@ -1733,6 +1736,8 @@ class App:
 
     def update_blocked(self):
         """The same refusal is checked before and after the confirmation dialog."""
+        if self._phone_setup is not None and self._phone_setup.state != "closed":
+            return ui_message('Close phone setup and wait for Wi-Fi to be restored first.')
         if self.wardriving or self._drive_waits or getattr(self.drive, 'state', '') == 'stopping':
             return 'Stop the wardrive before installing an update.'
         if self.recon_running or getattr(self.recon, 'state', '') == 'stopping' or self.fox_running:
@@ -1831,6 +1836,32 @@ class App:
                                 marks=self.uploader.marks, diy=bool(self.square), sounds_dir=self.root / tones.SOUNDS,
                                 on_sound=lambda name: self.call_soon(
                                     lambda: self.toast(ui_message("Sound %s saved from the setup page") % name, GREEN)))
+
+    def phone_setup_blocked(self):
+        from quartermaster.system import ownership
+        if self.square and self.square.handheld:
+            return ui_message("Use the same-network setup page on this device.")
+        if ownership.owner() is not None:
+            return ui_message("Stop the active radio session before starting setup Wi-Fi.")
+        if self.update_blocked() or self.sky is not None:
+            return ui_message("Finish recording, radio work and pending operations before starting setup Wi-Fi.")
+        if self._home_wifi is not None and self._home_wifi.busy:
+            return ui_message("Wait for Home Wi-Fi to finish joining.")
+        if self._update_target is not None:
+            return ui_message("Finish the pending update first.")
+        return ""
+
+    def setup_network(self):
+        from quartermaster.online.setup_network import Session
+        reason = self.phone_setup_blocked()
+        if reason:
+            raise RuntimeError(reason)
+
+        def done(error):
+            text = error or ui_message("Setup Wi-Fi closed. Check Home Wi-Fi for internet access.")
+            self.call_soon(lambda: self.toast(text, AMBER if error else GREEN, 6))
+        self._phone_setup = Session(self.setup_server, on_done=done).start()
+        return self._phone_setup
 
     def stick_tool(self):
         """What starts the tools that open the RTL-SDR stick outside a wardrive, one at a time."""
@@ -2702,6 +2733,10 @@ class App:
             self.pop()
         if not self._booted and not isinstance(self.screen, screens.Splash):
             self._booted = True
+            # A cap or update notice opens over the animation, which would draw over it now and play again after it.
+            for hidden in [s for s in self.stack if isinstance(s, screens.Splash)]:
+                self.stack.remove(hidden)
+                hidden.closed(self)
             self.booted()
         if self._booted:
             self.watch_battery()
@@ -2801,7 +2836,8 @@ class App:
         if version is None or self.restart_for is not None or self._battery_notice:
             return
         if self.wardriving or self.recon_running or self.fox_running or self.flashing() or self.biscuit.running or \
-                self.jcmk.running or getattr(self.sticks, "holder", ""):
+                self.jcmk.running or getattr(self.sticks, "holder", "") or \
+                (self._phone_setup is not None and self._phone_setup.state != "closed"):
             if not self._restart_told:
                 self._restart_told = True
                 self.toast(ui_message("Quartermaster %s is installed. It starts when you stop.") % version, GOLD, 8)
@@ -2871,6 +2907,10 @@ class App:
         self.end_fox()
         while self.stack:
             self.stack.pop().closed(self)
+        if self._phone_setup is not None:
+            self._phone_setup.close()
+            if not self._phone_setup.wait():
+                self._update_target = self._cap_profile_target = self.restart_for = None
         if self.flashing():
             self.flash_job.wait(FLASH_WAIT)
         if self._finisher is not None:

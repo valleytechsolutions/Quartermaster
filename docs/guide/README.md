@@ -1,6 +1,10 @@
 # Quartermaster user guide
 
-This guide covers Quartermaster 1.5.20 on the M5Stack CardputerZero and the shared application features. USB discovery runs in the background. If Wardrive or Recon has to wait, see [Waiting for stable radios](wifi-adapters.md#waiting-for-stable-radios).
+This guide covers Quartermaster 1.5.21 on the M5Stack CardputerZero and the shared application features. [Stopping a wardrive](new-features.md#stop-a-wardrive-with-aircraft-reception) now tells the aircraft receiver to shut down before the app waits for Wi-Fi scans to finish. A final checkpoint helps recover the last aircraft sightings if saving is interrupted.
+
+USB discovery runs in the background. If Wardrive or Recon has to wait, see [Waiting for stable radios](wifi-adapters.md#waiting-for-stable-radios).
+
+The updater recognizes the radio helper's verified systemd private runtime directory. An older installed version showing **Radio recovery state is redirected** needs one [manual package update](install.md) to receive this correction.
 
 Version 1.5.19 introduced [six shared USB Wi-Fi seats and waiting spares](wifi-adapters.md#three-or-more-adapters). Quartermaster keeps capacity waits separate from radio failures and confirms [top-connector USB switching](top-connector.md#choices-and-status) before remembering success. Auto adapters can continue ordinary scanning while waiting when safe fallback is available; selected-band adapters retain their restrictions. It retains remembered [Scout/LoRa switching](switch-cap.md), confirmed [in-app updates](install.md), [FM/AM receiver selection](listen-receivers.md), [ADSBee USB reception](adsbee.md), the [upload destination picker](uploads.md), GPS and automatic recovery. [Controlled channel assignments](channel-priority.md) respect capability and selected-band limits; internal Wi-Fi continues scanning independently. Saved settings and Monitor selection are preserved. See the [changelog](../../CHANGELOG.md) for behavior and physical acceptance limits.
 
@@ -29,6 +33,7 @@ A few words used everywhere in this guide:
 2. [First start and the GPS](first-start.md)
 3. [The wardrive screen and keys](wardrive.md)
 4. [New features, step by step](new-features.md)
+5. [Enter upload keys from a phone](phone-setup.md): existing Wi-Fi or a temporary setup network, the two QR steps and recovery.
 
 ## Everything else
 

@@ -343,17 +343,17 @@ These pictures show the main DIY screens on both HATs. The 1.44inch HAT is on th
 | --- | --- |
 | <img src="screens/diy/128/recon.png" width="256" alt="Recon on the 1.44inch HAT in the CardputerZero layout: four flagged devices, a Flock camera, an Axon body camera, a Ring camera and an AirTag"> | <img src="screens/diy/240/recon.png" width="240" alt="Recon on the 1.3inch HAT in the CardputerZero layout: four flagged devices, a Flock camera, an Axon body camera, a Ring camera and an AirTag"> |
 
-**About.** The preview below is rendered from the 1.5.20 source and shows **Raspberry Pi DIY**, which tells you that this is the DIY version. On a CardputerZero, this screen says "for the CardputerZero" instead. These are source previews, not a new DIY download: the published Pi package and image links in this guide remain at 1.5.18. Physical display and long-drive hardware acceptance remain separate from the package and image checks. **K3** offers **Tips**, with a few tips on the controls, wardrives, uploads, Stats and Recon. About is the last setting: open **Settings**, move the joystick up once to go round to it, and press **OK**.
+**About.** The preview below is rendered from the 1.5.21 source and shows **Raspberry Pi DIY**, which tells you that this is the DIY version. On a CardputerZero, this screen says "for the CardputerZero" instead. These are source previews, not a new DIY download: the published Pi package and image links in this guide remain at 1.5.18. Physical display and long-drive hardware acceptance remain separate from the package and image checks. **K3** offers **Tips**, with a few tips on the controls, wardrives, uploads, Stats and Recon. About is the last setting: open **Settings**, move the joystick up once to go round to it, and press **OK**.
 
 | Waveshare 1.44inch LCD HAT | Waveshare 1.3inch LCD HAT |
 | --- | --- |
-| <img src="screens/diy/128/about.png" width="256" alt="The About screen on the 1.44inch HAT: Quartermaster 1.5.20, Raspberry Pi DIY, Valleytech Solutions and GPL-3.0"> | <img src="screens/diy/240/about.png" width="240" alt="The About screen on the 1.3inch HAT: Quartermaster 1.5.20, Raspberry Pi DIY, Valleytech Solutions and GPL-3.0"> |
+| <img src="screens/diy/128/about.png" width="256" alt="The About screen on the 1.44inch HAT: Quartermaster 1.5.21, Raspberry Pi DIY, Valleytech Solutions and GPL-3.0"> | <img src="screens/diy/240/about.png" width="240" alt="The About screen on the 1.3inch HAT: Quartermaster 1.5.21, Raspberry Pi DIY, Valleytech Solutions and GPL-3.0"> |
 
 ## Using Quartermaster on the HAT
 
 ### Starting up
 
-A ready image opens Quartermaster by itself each time the Pi starts. So does a manual install with the service switched on in step 5. A short animation of a ship plays first. Any button skips it. If you have not added any upload keys yet, a note says "Add your upload keys under Settings > Keys".
+A ready image opens Quartermaster by itself each time the Pi starts. So does a manual install with the service switched on in step 5. A short animation plays first. Any button skips it. If you have not added any upload keys yet, a note says "Add your upload keys under Settings > Keys".
 
 ### The menu
 
@@ -410,6 +410,8 @@ On the wardrive screen, **Alerts** in the **K3** list shows every alert of this 
 **OK** opens a log, with its file name, its size, its number of rows and what each upload site did with it. There, **K3** offers **Upload again** and **Delete**. To copy logs to your computer, use the phone setup page, which lists your 60 newest logs to download, or copy them over SSH as [Log in](#log-in) shows.
 
 ### Keys and the phone setup
+
+For a complete first-time walkthrough, see [Enter upload keys from a phone](guide/phone-setup.md). The published DIY Pi 1.5.18 package uses the existing-network route below. Temporary **Setup Wi-Fi** is a newer CardputerZero feature; its DIY controls require a later Pi package that includes it.
 
 Quartermaster sends finished logs to WiGLE, WDGWars and Wardrift once it has your key for a site. **Keys** is in **Settings**, the setting before **About**: open **Settings**, move the joystick up twice and press **OK**. Before 1.4.17, Keys was an item of the menu.
 

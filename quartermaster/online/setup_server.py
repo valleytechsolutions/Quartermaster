@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import secrets
 import threading
+import time
 import urllib.parse
 
 from quartermaster import __version__
@@ -25,6 +26,7 @@ MAX_BODY = 32 * 1024
 MAX_SOUND_BODY = 2 * 1024 * 1024     # the phone sends 6 seconds at 22050 Hz, about 260 KB
 MAX_WRONG_PINS = 5
 MAX_CONNECTIONS = 16
+SESSION_SECONDS = 15 * 60
 LOG_NAME = re.compile(r"quartermaster_[0-9]{8}-[0-9]{6}(-[0-9]+)?\.(wigle|summary|nofix(?:-[1-9][0-9]*)?)\.csv")
 PERFORMANCE_NAME = re.compile(r"quartermaster_[0-9]{8}-[0-9]{6}(-[0-9]+)?\.performance\.json")
 HINTS = {
@@ -47,7 +49,7 @@ SECURITY_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer",
+    "Referrer-Policy": "same-origin",
     "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
                                "connect-src 'self'; form-action 'self'; base-uri 'none'",
 }
@@ -90,7 +92,7 @@ document.querySelectorAll("[data-test]").forEach(function (button) {
     button.closest("section").querySelectorAll("input").forEach(function (field) {
       if (field.value.trim()) { data[field.name] = field.value.trim(); }
     });
-    note.textContent = "Checking...";
+    note.textContent = button.dataset.local ? "Saving..." : "Checking...";
     note.className = "note";
     try {
       const result = await send("/test", data);
@@ -196,10 +198,13 @@ def _page(title, body, script=""):
 class SetupServer:
     def __init__(self, logs_dir, cfg=None, accounts_path=None, port=PORT, on_keys=None, on_ignore=None,
                  on_upload=None, tester=uploads.test, marks=None, host="0.0.0.0", diy=False, sounds_dir=None,
-                 on_sound=None):
+                 on_sound=None, clock=time.monotonic, local_only=False):
         self.logs_dir = Path(logs_dir)
         self.sounds_dir = Path(sounds_dir) if sounds_dir else None
         self.on_sound = on_sound
+        self.clock, self.local_only = clock, local_only
+        self.expires = clock() + SESSION_SECONDS
+        self.closed = False
         self.words = PI_WORDS if diy else WORDS
         self.cfg = cfg if cfg is not None else {}
         self.accounts_path = accounts_path
@@ -213,7 +218,13 @@ class SetupServer:
         self.visits = 0
         self.saves = 0
         self.server = None
+        self.server_thread = None
         self.lock = threading.Lock()
+        self.stop_lock = threading.Lock()
+
+    @property
+    def expired(self):
+        return self.closed or self.clock() >= self.expires
 
     @property
     def locked(self):
@@ -250,14 +261,29 @@ class SetupServer:
                     raise
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True, name="setup-page").start()
+        self.server_thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True,
+                                              name="setup-page")
+        try:
+            self.server_thread.start()
+        except BaseException:
+            # shutdown waits for serve_forever: a thread that never started can
+            # never satisfy that wait. Close the bound socket directly instead.
+            if self.server_thread.ident is not None:
+                self.server.shutdown()
+            self.server.server_close()
+            self.server = self.server_thread = None
+            raise
         return self
 
     def stop(self):
-        if self.server is not None:
-            self.server.shutdown()
-            self.server.server_close()
-            self.server = None
+        with self.lock:
+            self.closed = True
+        with self.stop_lock:
+            if self.server is not None:
+                if self.server_thread is not None and self.server_thread.ident is not None:
+                    self.server.shutdown()
+                self.server.server_close()
+                self.server = self.server_thread = None
 
     def unlock_page(self, wrong=False):
         if self.locked:
@@ -278,18 +304,23 @@ class SetupServer:
         def field(name, label, secret=True):
             saved = keys.masked(accounts.get(name, ""))
             return ("<label>%s<input name=\"%s\" type=\"%s\" placeholder=\"%s\" autocomplete=\"off\" "
-                    "autocapitalize=\"none\" spellcheck=\"false\" maxlength=\"%d\"></label>"
+                    "autocapitalize=\"none\" spellcheck=\"false\"></label>"
                     % (_escape(label), name, "password" if secret else "text",
-                       _escape("Saved: " + saved if saved else "Not set"), keys.MAX_LENGTH))
+                       _escape("Saved: " + saved if saved else "Not set")))
 
         def site(service, fields):
             state = "Key saved" if keys.configured(accounts, service) else "No key yet"
+            label = ("Save WiGLE keys" if service == "wigle" else "Save key") if self.local_only else "Save and test"
             return ("<section><h2>%s</h2><p class=\"hint\">%s</p>%s<div class=\"row\">"
-                    "<button type=\"button\" data-test=\"%s\">Save and test</button>"
+                    "<button type=\"button\" data-test=\"%s\"%s>%s</button>"
                     "<span class=\"note\" id=\"result-%s\">%s</span></div></section>"
-                    % (keys.SERVICE_NAMES[service], _escape(HINTS[service]), fields, service, service, state))
+                    % (keys.SERVICE_NAMES[service], _escape(HINTS[service]), fields, service,
+                       ' data-local="1"' if self.local_only else "", label, service, state))
 
         parts = []
+        if self.local_only:
+            parts.append('<p class="banner">Save your keys here, then close setup on the device to restore '
+                         'Home Wi-Fi. Internet access is not required to save. Test keys after reconnecting.</p>')
         if notice:
             parts.append("<div class=\"banner\">%s</div>" % _escape(notice))
         parts.append("<form method=\"post\" action=\"/save\">%s%s%s%s"
@@ -371,6 +402,7 @@ class SetupServer:
             return False, "Sounds cannot be kept here."
         target = self.sounds_dir / (name + ".wav")
         with self.lock:
+            self.require_live()
             if name not in self.sounds() and len(self.sounds()) >= tones.MY_LIMIT:
                 return False, "There are %d sounds already. Delete one first." % tones.MY_LIMIT
             try:
@@ -396,19 +428,41 @@ class SetupServer:
     def remove_sound(self, name):
         if self.sounds_dir is None or not tones.MY_NAME.fullmatch(name or ""):
             return
-        path = tones.my_files(self.sounds_dir).get(name)
-        try:
+        with self.lock:
+            self.require_live()
+            path = tones.my_files(self.sounds_dir).get(name)
             if path is not None:
                 tones.delete_sound(path)
-        except OSError:
-            pass
+
+    def require_live(self):
+        if self.expired:
+            raise ValueError("Setup expired or closed. Reopen it on the device.")
 
     def save_keys(self, form):
+        # Validate the complete submission before the atomic merge. Do not silently
+        # truncate a pasted key or claim success for an invalid encoded WiGLE pair.
+        for name in ("wigle_name", "wigle_token", "wigle_encoded", "wdgwars_key", "wardrift_key"):
+            value = str(form.get(name, ""))
+            compact = "".join(value.split())
+            if len(compact) > keys.MAX_LENGTH:
+                raise ValueError("A key is too long. Paste the API key only.")
+            if any(not "!" <= ch <= "~" for ch in compact):
+                raise ValueError("A key contains unsupported characters. Copy it again from the service.")
+        if keys.clean(form.get("wigle_encoded")) and not keys.split_encoded(form["wigle_encoded"]):
+            raise ValueError("The WiGLE Encoded for use value is invalid. Copy it again, or use API name and token.")
         changes = {name: form[name] for name in ("wigle_name", "wigle_token", "wigle_encoded", "wdgwars_key",
                                                  "wardrift_key") if keys.clean(form.get(name))}
         if not changes:
             return False
         with self.lock:
+            self.require_live()
+            effective = dict(keys.load(self.accounts_path), **changes)
+            pair = keys.split_encoded(changes.get("wigle_encoded", ""))
+            if not pair and not effective.get("wigle_token"):
+                pair = keys.split_encoded(effective.get("wigle_name", ""))
+            if any(field.startswith("wigle_") for field in changes) and not pair and not all(
+                    effective.get(field) for field in keys.SERVICES["wigle"]):
+                raise ValueError("WiGLE needs both API name and API token, or a valid Encoded for use value.")
             keys.update(changes, self.accounts_path)
             self.saves += 1
         if self.on_keys:
@@ -419,6 +473,7 @@ class SetupServer:
         if service not in keys.SERVICES:
             return
         with self.lock:
+            self.require_live()
             keys.update({field: "" for field in keys.SERVICES[service]}, self.accounts_path)
             self.saves += 1
         if self.on_keys:
@@ -431,7 +486,9 @@ class SetupServer:
             line = line.strip()[:64]
             if line and line not in items:
                 items.append(line)
-        self.cfg["ignore"] = items[:MAX_IGNORED]
+        with self.lock:
+            self.require_live()
+            self.cfg["ignore"] = items[:MAX_IGNORED]
         if self.on_ignore:
             self.on_ignore(self.cfg["ignore"])
 
@@ -449,12 +506,24 @@ def _handler(setup):
             pass
 
         def authorised(self):
+            if setup.expired or setup.locked:
+                return False
             jar = cookies.SimpleCookie()
             try:
                 jar.load(self.headers.get("Cookie", ""))
             except cookies.CookieError:
                 return False
             return "qm" in jar and _same(jar["qm"].value, setup.token)
+
+        def expected_origin(self):
+            address, port = self.connection.getsockname()[:2]
+            return "http://%s:%d" % (address, port)
+
+        def local_request(self):
+            expected = self.expected_origin()
+            host = self.headers.get("Host", "")
+            origin = self.headers.get("Origin")
+            return "http://" + host == expected and (origin is None or origin == expected)
 
         def reply(self, status, body, content_type="text/html; charset=utf-8", extra=None, length=None):
             self.send_response(status)
@@ -486,6 +555,10 @@ def _handler(setup):
             return {name: values[0] for name, values in urllib.parse.parse_qs(raw, keep_blank_values=True).items()}
 
         def do_GET(self):
+            if not self.local_request():
+                return self.reply(400, b"Open the numeric address shown on the device.")
+            if setup.expired:
+                return self.reply(410, _page("Setup expired", '<p>Setup expired. Reopen it on the device.</p>'))
             setup.visits += 1
             path = urllib.parse.urlsplit(self.path)
             if not self.authorised():
@@ -527,19 +600,34 @@ def _handler(setup):
             return self.reply(200, json.dumps({"ok": saved, "detail": detail}).encode("utf-8"), "application/json")
 
         def do_POST(self):
+            try:
+                return self.post()
+            except (ValueError, OSError) as exc:
+                detail = str(exc) if isinstance(exc, ValueError) else "Could not save. Check the device storage."
+                if self.path == "/test":
+                    return self.reply(400, json.dumps({"ok": False, "detail": detail}).encode(), "application/json")
+                return self.reply(400, _page("Keys not saved", '<p class="banner bad">%s</p>'
+                                           '<a href="/">Return to setup</a>' % _escape(detail)))
+
+        def post(self):
+            if not self.local_request():
+                return self.reply(403, b"Open the numeric address shown on the device.")
+            if setup.expired:
+                return self.reply(410, _page("Setup expired", '<p>Setup expired. Reopen it on the device.</p>'))
             if urllib.parse.urlsplit(self.path).path == "/sound":
                 return self.sound()
             form = self.form()
             if form is None:
                 return self.reply(413, b"")
             if self.path == "/unlock":
-                if setup.locked:
-                    return self.reply(429, setup.unlock_page())
-                if _same(form.get("pin", "").strip(), setup.pin):
-                    setup.wrong_pins = 0
-                    cookie = "qm=%s; HttpOnly; SameSite=Strict; Path=/" % setup.token
-                    return self.redirect("/", {"Set-Cookie": cookie})
-                setup.wrong_pins += 1
+                with setup.lock:
+                    if setup.locked:
+                        return self.reply(429, setup.unlock_page())
+                    if _same(form.get("pin", "").strip(), setup.pin):
+                        setup.wrong_pins = 0
+                        cookie = "qm=%s; HttpOnly; SameSite=Strict; Path=/" % setup.token
+                        return self.redirect("/", {"Set-Cookie": cookie})
+                    setup.wrong_pins += 1
                 return self.reply(403, setup.unlock_page(wrong=True))
             if not self.authorised() or not _same(form.get("csrf", ""), setup.csrf):
                 return self.reply(403, setup.unlock_page())
@@ -555,16 +643,32 @@ def _handler(setup):
                 setup.remove_sound(form.get("name", ""))
                 return self.redirect("/?sound-removed")
             if self.path == "/upload":
+                if setup.local_only:
+                    return self.reply(409, _page("Reconnect first", '<p>Close setup and reconnect to Home Wi-Fi '
+                                                 'before uploading.</p><a href="/">Return to setup</a>'))
                 if setup.on_upload:
-                    setup.on_upload()
+                    with setup.lock:
+                        setup.require_live()
+                        setup.on_upload()
                 return self.redirect("/?upload")
             if self.path == "/test":
                 service = form.get("service", "")
                 if service not in keys.SERVICES:
                     return self.reply(400, b"{}", "application/json")
                 setup.save_keys(form)
-                outcome = setup.tester(service, keys.load(setup.accounts_path))
-                body = json.dumps({"ok": outcome.state == uploads.DONE, "detail": outcome.detail})
+                saved = keys.load(setup.accounts_path)
+                if not keys.configured(saved, service):
+                    body = {"ok": False, "detail": "Save the required API key fields first."}
+                    return self.reply(400, json.dumps(body).encode(), "application/json")
+                if setup.local_only:
+                    body = {"ok": True, "detail": "Saved. Close setup and reconnect to Home Wi-Fi to test this key."}
+                    return self.reply(200, json.dumps(body).encode(), "application/json")
+                outcome = setup.tester(service, saved)
+                detail = outcome.detail
+                secrets_to_hide = list(saved.values()) + [keys.wigle_basic(saved)]
+                for secret in sorted(filter(None, secrets_to_hide), key=len, reverse=True):
+                    detail = detail.replace(secret, "[hidden]")
+                body = json.dumps({"ok": outcome.state == uploads.DONE, "detail": detail})
                 return self.reply(200, body.encode("utf-8"), "application/json")
             self.reply(404, b"")
 

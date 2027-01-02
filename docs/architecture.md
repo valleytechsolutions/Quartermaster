@@ -161,6 +161,27 @@ Two rules keep this safe:
 - A module is always brought in with `import`, never looked up in `sys.modules` from another thread, because a
   module another thread is still importing is only half there. The import lock makes `import` wait for it.
 
+### Wardrive shutdown timing
+
+On Stop, the wardrive asks the aircraft receiver to wind down before waiting for Wi-Fi workers. The receiver
+can finish its last read while the fleet stops. The wardrive still joins the receiver and drains its output
+before finalizing the recording.
+
+The private performance report can include a `source_stop` object. Times use a monotonic clock. The three
+offsets start at entry to the engine's Stop operation. A field is absent when its call was skipped.
+
+| Field | Meaning |
+|---|---|
+| `receiver_requested_at_seconds` | Offset when the nonblocking request returned successfully |
+| `fleet_stop_at_seconds` | Offset when the Wi-Fi fleet stop call began |
+| `fleet_stop_seconds` | Time spent in that call, including worker joins |
+| `receiver_stop_at_seconds` | Offset when the final receiver stop call began |
+| `receiver_stop_seconds` | Time spent in that final call, including any remaining join and cleanup |
+
+These measurements fall inside `save_steps.radios_seconds`. Adding them to the save steps would double-count
+time. The request timestamp does not measure signal delivery. Call durations alone cannot establish successful
+process exit or driver restoration.
+
 ## From a sighting to a log row
 
 ```mermaid
@@ -225,7 +246,7 @@ flowchart TD
 | `nodes` | `esp32`, `flasher`, `biscuit`, `jcmk` | ESP32 nodes over USB serial, flashing them, and the two modes in which Quartermaster is itself a 6 GHz node |
 | `online` | `uploads`, `accounts`, `stats`, `sitelogos`, `updates_check`, `setup_server`, `qr` | Uploads, upload keys, your standing on each site, update checks, the phone setup page and its QR code |
 | `modes` | `engine`, `recon_engine` | The two modes that own the radios: the wardrive, which logs, and Recon, which only watches |
-| `ui` | `app`, `screens`, `*_screen(s)`, `square`, `gfx`, `icons`, `splash`, `display`, `hat`, `keys` | Navigation and the main loop, every screen, the square HAT layouts, themes and drawing, the CardputerZero framebuffer, the Waveshare HATs, keyboard input mapped to logical keys |
+| `ui` | `app`, `screens`, `*_screen(s)`, `square`, `gfx`, `icons`, `splash`, `compass`, `display`, `hat`, `keys` | Navigation and the main loop, every screen, the square HAT layouts, themes and drawing, the CardputerZero framebuffer, the Waveshare HATs, keyboard input mapped to logical keys |
 
 `__main__` sits above all of them: it parses the arguments, opens the display and input of the device, starts the
 GPS and runs the app.

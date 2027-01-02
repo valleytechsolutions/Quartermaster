@@ -67,7 +67,7 @@ Starting immediately after a cold launch can still outrun that background prepar
 
 Fresh settings use **Crow caw** for Flock cameras, **Siren** for Axon body cams, **Ping** for Meta glasses, **Oo la la** for adult devices and **Blip** for the other kinds. An upgrade keeps every saved tone, including Chirp. The one exception: if adult devices still have **Wolf whistle**, their old tone, 1.4.19 gives them **Oo la la**. To change just the Flock tone, highlight **Flock cameras** in **Alert me about** and select **Crow caw**.
 
-There are 22 tones to choose from, and **Silent**:
+There are 23 tones to choose from, and **Silent**:
 
 | Tone | What you hear |
 | --- | --- |
@@ -93,9 +93,10 @@ There are 22 tones to choose from, and **Silent**:
 | Beacon fanfare | A five-note brass call with a sustained final note |
 | Wrist call | Two pairs of short electronic chirps that answer each other |
 | Yes! Oh my God! | A synthesized voice speaking the phrase |
+| Rangers | The bundled Rangers recording |
 | Silent | Nothing. The alert still shows. |
 
-**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game. They and the Siren are the loudest tones. Quartermaster synthesizes the musical tones. The spoken alert uses an offline render of the standard American English voice in eSpeak NG 1.52.0, at 162 words per minute, pitch 64 and pitch range 69. The app plays the bundled voice without a speech engine. [eSpeak NG](https://github.com/espeak-ng/espeak-ng/tree/1.52.0)
+**Scream**, **Hi-lo**, **Sonar**, **Laser**, **Owl hoot**, **Ship horn** and **Wolf whistle** are new in 1.4.0. **Oo la la**, **Power up** and **Arcade alarm** are new in 1.4.19. Power up and Arcade alarm sound like an 80s video game. They and the Siren are the loudest tones. Rangers plays a bundled recording; the other musical tones are synthesized. The spoken alert uses an offline render of the standard American English voice in eSpeak NG 1.52.0, at 162 words per minute, pitch 64 and pitch range 69. The app plays the bundled voice without a speech engine. [eSpeak NG](https://github.com/espeak-ng/espeak-ng/tree/1.52.0)
 
 #### Your own sounds
 

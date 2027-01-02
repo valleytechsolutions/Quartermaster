@@ -10,7 +10,7 @@ from quartermaster.system.language import join_messages
 from quartermaster import __version__
 from quartermaster.alerts import recon
 from quartermaster.online import accounts, qr
-from quartermaster.ui import icons, recon_screens, screens, sky_screens, splash
+from quartermaster.ui import icons, recon_screens, screens, sky_screens
 from quartermaster.ui.control_text import control_words, footer_words
 from quartermaster.ui.channel_priority import mode_help
 from quartermaster.ui.recon_text import category_label
@@ -203,7 +203,7 @@ class SquareUI:
             if "drive" in app.banners() and not any(key == "Q" for _, key in actions):
                 actions.append((ui_message("Quiet 10 min"), "quiet"))
         if isinstance(screen, screens.PhoneSetup):
-            actions.append((ui_message("Address and PIN"), "address"))
+            actions.insert(0, (ui_message("Address and PIN"), "address"))
         if not isinstance(screen, (screens.Home, screens.Splash, screens.TextInput)) and not (
                 self.handheld and isinstance(screen, HANDHELD_RECON)):
             actions.append((ui_message("Pan details"), "pan"))
@@ -658,15 +658,23 @@ class SquareUI:
         c.paste(source.image.crop((self.x, self.y, self.x + self.size, self.y + height)), (0, y))
 
     def phone(self, c, screen, app):
-        if time.monotonic() - screen.checked > 3:
+        if screen.network is not None or getattr(screen.server, "expired", False) or time.monotonic() - screen.checked > 3:
             screen.check(app)
         if screen.error or not screen.server or not screen.addresses:
-            instruction = (ui_message("Connect the R36MAX and phone to the same network.") if self.handheld else
-                           ui_message("Connect the Pi and phone to the same network."))
+            self.phone_qr = (None, None)
+            if self.handheld:
+                instruction = ui_message("Connect the R36MAX and phone to the same network.")
+            elif screen.network is not None:
+                instruction = (ui_message("Starting setup Wi-Fi…") if screen.network.state == "starting" else
+                               ui_message("Setup Wi-Fi closed.") if screen.network.state == "closed" else
+                               ui_message("Restoring Home Wi-Fi…"))
+            else:
+                instruction = (ui_message("Connect the Pi and phone to the same network.") + " " +
+                               ui_message("Or choose Setup Wi-Fi in the actions menu."))
             self.paragraph(c, screen.error or instruction, self.top + 6)
             return
         url = "http://%s:%d" % (screen.addresses[0], screen.server.port)
-        link = "%s/#%s" % (url, screen.server.pin)
+        link = screen.link()
         if self.phone_qr[0] != link:
             try:
                 tile = qr.image(link, scale=1, border=4)
@@ -677,6 +685,8 @@ class SquareUI:
             self.phone_qr = link, tile
         tile = self.phone_qr[1]
         status = ui_message("PIN %s") % screen.server.pin
+        if screen.network is not None and screen.join_step:
+            status = ui_message("1. Wi-Fi · OK: page")
         if screen.server.locked:
             status = ui_message("Locked. Reopen setup.")
         elif screen.server.saves:
@@ -686,6 +696,11 @@ class SquareUI:
             c.text_center(self.size // 2, self.top + tile.height + 2, status, self.small, GOLD)
             return
         y = self.top + 5
+        if screen.network is not None and screen.join_step:
+            y = self.paragraph(c, screen.network.network.ssid, y, face=self.small)
+            y = self.paragraph(c, ui_message("Password: %s") % screen.network.network.password, y, GOLD, face=self.small)
+            self.paragraph(c, ui_message("Stay connected without internet. OK: page QR"), y, face=self.small)
+            return
         y = self.paragraph(c, url, y, face=self.small)
         self.paragraph(c, status, y, GOLD, face=self.small)
 
@@ -976,9 +991,7 @@ class SquareUI:
         screen = app.screen
         self.sync(screen)
         if isinstance(screen, screens.Splash):
-            source = Canvas(plain=True)
-            screen.render(source, app)
-            return splash.fit_square(source.image, self.size)
+            return screen.picture(self.size) or Canvas((self.size, self.size), plain=True).image
         c = self.canvas()
         self.heading(c, getattr(screen, "short_title", "") or screen.title or "Quartermaster", app.hw.battery)
         foot = "OK select · K3 actions"

@@ -196,7 +196,7 @@ def test_drive_alert_settings_are_saved_and_bad_values_dropped(tmp_path):
     assert loaded["drive_alert_sounds"]["glasses"] == "ping" and "nope" not in loaded["drive_alert_sounds"]
 
 
-@pytest.mark.parametrize("saved", ["chirp", "silent", "caw"])
+@pytest.mark.parametrize("saved", ["chirp", "silent", "caw", "rangers"])
 def test_saved_flock_tone_and_mute_survive_an_upgrade(tmp_path, saved):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({"drive_alert_sounds": {"flock": saved}, "drive_alert_mute": ["flock"]}))
@@ -599,10 +599,10 @@ def test_alerts_turn_on_and_off_during_a_wardrive(tmp_path):
     drive.stop()
 
 
-def test_the_tone_picker_has_only_our_own_tones():
+def test_the_tone_picker_has_the_supported_alert_tones():
     assert tones.ORDER == ("siren", "yelp", "chirp", "caw", "shutter", "ping", "blip", "scream", "hilo", "sonar",
                            "laser", "owl", "horn", "whistle", "oolala", "powerup", "arcade",
-                           "sprinter", "boost", "beacon", "wrist", "yesohmy", "silent")
+                           "sprinter", "boost", "beacon", "wrist", "yesohmy", "rangers", "silent")
     assert not [key for key in tones.TONES if key.startswith("dd_") or "Dragon" in tones.name(key)]
     assert set(tones.TONES) == set(tones.ORDER) | {"beep", "battery", "space", "write_error", "gps_lost", "gps_restored"}
 
@@ -612,13 +612,15 @@ def dominant(samples):
     return int(np.argmax(spectrum) * tones.RATE / len(samples))
 
 
-def test_bundled_spoken_alert_uses_the_native_mono_format():
-    path = Path(tones.__file__).resolve().parents[1] / "assets/sounds/yes-oh-my-god.wav"
+@pytest.mark.parametrize("tone,filename,seconds", [("yesohmy", "yes-oh-my-god.wav", 1),
+                                                  ("rangers", "rangers.wav", 3)])
+def test_bundled_alert_uses_the_native_mono_format(tone, filename, seconds):
+    path = Path(tones.__file__).resolve().parents[1] / "assets/sounds" / filename
     with wave.open(str(path), "rb") as voice:
         assert (voice.getnchannels(), voice.getsampwidth(), voice.getframerate()) == (1, 2, tones.RATE)
         frames = voice.getnframes()
-        assert tones.RATE < frames < 2 * tones.RATE
-        assert len(tones.render("yesohmy")) == frames
+        assert seconds * tones.RATE < frames < (seconds + 1) * tones.RATE
+        assert len(tones.render(tone)) == frames
 
 
 def test_every_tone_is_a_valid_wav_and_the_siren_rises_and_falls():
@@ -804,7 +806,8 @@ def test_new_devices_queue_bounded_repeats_and_other_kinds_get_a_turn(tmp_path):
     assert queue.pending["flock"][3] == 1 and queue.pending["flock"][4]
 
 
-def test_the_tone_queue_plays_one_at_a_time_by_priority(tmp_path, monkeypatch):
+@pytest.mark.parametrize("preview_tone", ["blip", "rangers"])
+def test_the_tone_queue_plays_one_at_a_time_by_priority(tmp_path, monkeypatch, preview_tone):
     queue = tones.ToneQueue()
     assert queue.request("flock", "a", 90, 0) and queue.request("axon", "b", 99, 0)
     assert queue.take(0)[0] == "axon" and queue.take(0)[0] == "flock"
@@ -829,9 +832,10 @@ def test_the_tone_queue_plays_one_at_a_time_by_priority(tmp_path, monkeypatch):
     started[1].code = 0
     clock.advance(1)
     assert player.step() == "glasses"
-    assert not player.play("silent") and player.play("blip", preview=True)
+    assert not player.play("silent") and player.play(preview_tone, preview=True)
     started[2].code = 0
     assert player.step() == "preview"
+    assert started[-1].argv[-1].endswith(preview_tone + "-high.wav")
     monkeypatch.setattr(tones, "find_player", lambda: None)
     assert not tones.Player(tmp_path).play("siren")
 

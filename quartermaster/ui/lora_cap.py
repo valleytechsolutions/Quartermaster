@@ -12,11 +12,11 @@ def blocked(app):
     if not getattr(app, "cardputer", False):
         return "platform", ui_message("CardputerZero only")
     from quartermaster.system import cap_startup
-    startup = getattr(app, '_cap_startup_reason', '') or cap_startup.header_reason()
+    header = cap_startup.inspect()
+    startup = getattr(app, '_cap_startup_reason', '') or header.reason
     if startup:
         return "startup", startup
-    from quartermaster.system import cap_runtime_state
-    runtime = cap_runtime_state.status()
+    runtime = header.runtime
     if runtime is not None and (runtime.get("blocked") or runtime.get("runtime_pending")):
         return "runtime", runtime.get("reason") or ui_message("Cap runtime ownership is not verified. Open Switch cap.")
     if getattr(app, "_top_connector_fault", False):
@@ -41,7 +41,21 @@ def blocked(app):
     return "", ""
 
 
-def help_text(code):
+def sandbox_reason(app):
+    """What Switch cap says in an app sandbox, where it can never run. The next step is on this page or the host."""
+    code, reason = blocked(app)
+    if not code:
+        return ui_message("This app session cannot switch caps. A fitted LoRa/GPS cap needs no switch here; use Check LoRa cap.")
+    return help_text(code, sandboxed=True) if code == "spi" else reason
+
+
+def help_text(code, *, sandboxed=False):
+    if sandboxed and code == "spi":
+        return ui_message("LoRa SPI is missing and this app session cannot enable it. Enable SPI on the host, restart it, then use Check LoRa cap.")
+    if sandboxed and code == "startup":
+        return ui_message("Cap ownership cannot be checked here. Keep the header paused, use USB radios or USB GPS, and check the host's cap configuration before reopening this app.")
+    if sandboxed and code == "scout":
+        code = "route"
     if code == "scout":
         return ui_message("Open Switch cap to activate the fitted LoRa cap. The app restarts without a system reboot.")
     if code == "spi":
@@ -88,7 +102,8 @@ class LoraCapCheck(Details):
         from quartermaster.nodes import scout_route
         if scout_route.requested(app.cfg) != getattr(app, "_top_connector_effective", "auto"):
             rows.append(("", ui_message("Saved for a later power cycle. Current routing stays unchanged."), AMBER))
-        rows.append(("", help_text(code), MUTED))
+        from quartermaster.system import sandbox
+        rows.append(("", help_text(code, sandboxed=bool(sandbox.hidden_owner())), MUTED))
         return rows
 
     def hints(self, app):

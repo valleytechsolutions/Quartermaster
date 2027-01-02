@@ -338,6 +338,7 @@ TONE_NAMES = {
     'beacon': ui_message("Beacon fanfare"),
     'wrist': ui_message("Wrist call"),
     'yesohmy': ui_message("Yes! Oh my God!"),
+    'rangers': ui_message("Rangers"),
 }
 
 

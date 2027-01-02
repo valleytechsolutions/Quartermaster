@@ -102,8 +102,9 @@ def save_serial_request(app, enabled, *, boot=None):
         app.toast(reason, AMBER, 6)
         return False
     from quartermaster.system import cap_startup
-    if cap_startup.owns_header():
-        app.toast(cap_startup.OWNED, AMBER, 7)
+    reason = cap_startup.owner_reason()
+    if reason:
+        app.toast(reason, AMBER, 7)
         return False
     if scout_route.legacy_present():
         app.toast(ui_message("Legacy FLOW2 needs its separate host migration first."), AMBER, 6)
@@ -182,8 +183,9 @@ class TopConnector(Screen, ListMixin):
                 return True
             mode = self.CHOICES[self.index][0]
             from quartermaster.system import cap_startup
-            if cap_startup.owns_header():
-                app.toast(cap_startup.OWNED, AMBER, 7)
+            reason = cap_startup.owner_reason()
+            if reason:
+                app.toast(reason, AMBER, 7)
                 return True
             if mode == "serial":
                 enabled = app.cfg.get("top_port") != "node"

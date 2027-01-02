@@ -8,10 +8,12 @@ from contextlib import contextmanager, ExitStack
 import argparse
 import ast
 import fcntl
+import grp
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import pwd
 import re
 import resource
 import selectors
@@ -590,6 +592,126 @@ def preference_compatibility(root, platform, payload):
         '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', value['selected_boot']), reason)
 
 
+def radio_journal(root=Path('/')):
+    """Inspect only the fixed radio runtime layout, without following links.
+
+    DynamicUser with RuntimeDirectoryPreserve places a private directory behind
+    a root-owned /run symlink. Its host owner can be nobody (id-mapped mounts) or
+    a preserved dynamic ID after the service stops and its NSS identity expires.
+    Those owners are accepted only behind systemd's root-only private directory.
+    """
+    reason = 'Radio recovery state cannot be verified.'
+    root = Path(root)
+    require(root.is_absolute() and '..' not in root.parts, reason)
+    directory_identity = lambda s: (s.st_dev, s.st_ino, s.st_mode, s.st_uid, s.st_gid)
+    file_identity = lambda s: (*directory_identity(s), s.st_nlink, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+    def service_owner(info, private):
+        pair = (info.st_uid, info.st_gid)
+        if pair == (0, 0) and not private:
+            return True
+        if private and (pair == (65534, 65534) or all(61184 <= n <= 65519 for n in pair)):
+            return True
+        try:
+            return pair == (pwd.getpwnam('quartermaster-radio-helper').pw_uid,
+                            grp.getgrnam('quartermaster-radio-helper').gr_gid)
+        except KeyError:
+            return False
+
+    try:
+        with ExitStack() as stack:
+            directories = []
+            link = None
+
+            def open_directory(name, parent=None):
+                fd = os.open(name, directory_flags, dir_fd=parent)
+                stack.callback(os.close, fd)
+                info = os.fstat(fd)
+                require(stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o7022, reason)
+                directories.append((fd, parent, name, directory_identity(info)))
+                return fd, info
+
+            def unchanged():
+                for fd, parent, name, before in directories:
+                    require(before == directory_identity(os.fstat(fd)) == directory_identity(
+                        os.stat(name, dir_fd=parent, follow_symlinks=False)),
+                        'Radio recovery layout changed during inspection.')
+                if link is not None:
+                    parent, before = link
+                    require(before == file_identity(os.stat('quartermaster-radiod', dir_fd=parent,
+                        follow_symlinks=False)) and os.readlink('quartermaster-radiod', dir_fd=parent)
+                        == 'private/quartermaster-radiod', 'Radio recovery layout changed during inspection.')
+
+            def missing(name, parent):
+                try:
+                    os.stat(name, dir_fd=parent, follow_symlinks=False)
+                except FileNotFoundError:
+                    unchanged()
+                    try:
+                        os.stat(name, dir_fd=parent, follow_symlinks=False)
+                    except FileNotFoundError:
+                        return True
+                return False
+
+            base, info = open_directory(root)
+            require(info.st_uid == info.st_gid == 0, reason)
+            if missing('run', base):
+                return None
+            runtime, info = open_directory('run', base)
+            require(info.st_uid == info.st_gid == 0, reason)
+
+            def no_private_radio():
+                if not missing('private', runtime):
+                    fd, info = open_directory('private', runtime)
+                    require(info.st_uid == info.st_gid == 0 and stat.S_IMODE(info.st_mode) == 0o700, reason)
+                    require(missing('quartermaster-radiod', fd), 'Radio recovery layout is incomplete.')
+
+            if missing('quartermaster-radiod', runtime):
+                no_private_radio()
+                require(missing('quartermaster-radiod', runtime), 'Radio recovery layout changed during inspection.')
+                return None
+            public = os.stat('quartermaster-radiod', dir_fd=runtime, follow_symlinks=False)
+            private = stat.S_ISLNK(public.st_mode)
+            parent = runtime
+            if private:
+                require(public.st_uid == public.st_gid == 0 and public.st_nlink == 1 and
+                        os.readlink('quartermaster-radiod', dir_fd=runtime) == 'private/quartermaster-radiod',
+                        'Radio recovery state is redirected.')
+                link = (runtime, file_identity(public))
+                parent, info = open_directory('private', runtime)
+                require(info.st_uid == info.st_gid == 0 and stat.S_IMODE(info.st_mode) == 0o700, reason)
+            service, info = open_directory('quartermaster-radiod', parent)
+            require(service_owner(info, private), reason)
+            if not private:
+                require(directory_identity(public) == directory_identity(info),
+                        'Radio recovery layout changed during inspection.')
+                no_private_radio()
+            owner = (info.st_uid, info.st_gid)
+            if missing('state.json', service):
+                return None
+            before = os.stat('state.json', dir_fd=service, follow_symlinks=False)
+            require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and not before.st_mode & 0o7022
+                    and (before.st_uid, before.st_gid) == owner and before.st_size <= 1 << 20, reason)
+            fd = os.open('state.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=service)
+            stack.callback(os.close, fd)
+            require(file_identity(before) == file_identity(os.fstat(fd)),
+                    'Radio recovery state changed during inspection.')
+            data = bytearray()
+            while len(data) <= 1 << 20:
+                chunk = os.read(fd, (1 << 20) + 1 - len(data))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            require(len(data) <= 1 << 20 and file_identity(before) == file_identity(os.fstat(fd))
+                    == file_identity(os.stat('state.json', dir_fd=service, follow_symlinks=False)),
+                    'Radio recovery state changed during inspection.')
+            unchanged()
+            return bytes(data)
+    except OSError:
+        raise Refused(reason) from None
+
+
 def journals(root=Path('/')):
     records = {
         '/run/quartermaster/cap-runtime/receipt.json': ('phase', {'active'}),
@@ -615,18 +737,9 @@ def journals(root=Path('/')):
                 and current.get('boot_id') == owner.get('boot_id') ==
                     (root / 'proc/sys/kernel/random/boot_id').read_text().strip(),
                 'Runtime cap publication is unfinished or belongs to another boot.')
-    radio = root / 'run/quartermaster-radiod/state.json'
-    if os.path.lexists(radio):
-        # The service identity owns this journal; all ancestors must be real,
-        # and the journal must remain a single regular nonwritable file.
-        info = radio.lstat()
-        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and not info.st_mode & 0o022,
-                'Radio recovery state cannot be verified.')
-        for item in radio.parents:
-            require(not item.is_symlink(), 'Radio recovery state is redirected.')
-            if item == root:
-                break
-        require(json.loads(read_stable(radio)) == [], 'The radio helper still owns recovery work; close radio activity first.')
+    radio = radio_journal(root)
+    if radio is not None:
+        require(json.loads(radio) == [], 'The radio helper still owns recovery work; close radio activity first.')
 
 
 def active_users(root=Path('/')):

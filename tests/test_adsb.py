@@ -1033,7 +1033,14 @@ def test_stop_saves_the_final_rtl_batch_before_the_next_tick(rtl):
     rx._tick()
     hear(rx, plane("a1b2c3", *NEAR))
     assert rx.count == 0
+    proc, listener = rx.proc, rx._listener
+    rx.request_stop()
+    rx.request_stop()
+    assert proc in adsb._children and listener.is_alive() and not proc.signals
     rx.stop()
+    rx.stop()
+    assert len(rx.rtl.started) == 1 and proc.signals == [signal.SIGTERM]
+    assert proc not in adsb._children and proc.stdout.closed and not listener.is_alive()
     assert rx.decoder is None and rx.count == 1
     assert adsb.load(rx.finish())["aircraft"][0]["hex"] == "a1b2c3"
 

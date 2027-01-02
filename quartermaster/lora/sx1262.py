@@ -298,10 +298,10 @@ class CapRadio:
         if self._resources is not None:
             return self
         from quartermaster.system import cap_startup
-        if cap_startup.header_reason():
+        header = cap_startup.inspect()
+        if header.reason:
             raise RadioError(BUSY_ELSEWHERE)
-        from quartermaster.system import cap_runtime_state
-        runtime = cap_runtime_state.status()
+        runtime = header.runtime
         if runtime is not None and (runtime.get("blocked") or runtime.get("runtime_pending") or
                                     runtime.get("runtime_profile") != "lora"):
             raise RadioError(BUSY_ELSEWHERE)
