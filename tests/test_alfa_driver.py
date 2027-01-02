@@ -92,11 +92,49 @@ def test_a_driver_somebody_else_installed_stays(system, name):
     assert run("remove", OURS) == "nothing to remove" and other.is_file() and not calls
 
 
-def test_a_failed_module_list_goes_back_to_the_kernels_driver(system, monkeypatch):
+def test_a_failed_module_list_changes_nothing(system, monkeypatch):
     kernel, run, _ = system
     folder = kernel(OURS)
     monkeypatch.setattr(driver, "_depmod", lambda release: False)
-    assert "own driver" in run("install", OURS) and not placed(folder)
+    assert run("install", OURS) == driver.FAILED and not placed(folder)
+    place = folder / "updates/mt7921u.ko"
+    place.write_text("quartermaster-0\n")
+    assert run("install", OURS) == driver.FAILED and place.read_text() == "quartermaster-0\n"
+    assert run("remove", OURS) == driver.FAILED and place.read_text() == "quartermaster-0\n"
+    assert [path.name for path in place.parent.iterdir()] == ["mt7921u.ko"]
+
+
+def test_a_failed_removal_is_reported_to_the_package_manager(monkeypatch, capsys):
+    monkeypatch.setattr(driver, "releases", lambda action: [OURS])
+    monkeypatch.setattr(driver, "remove", lambda release: driver.FAILED)
+    monkeypatch.setattr(driver, "install", lambda release: driver.FAILED)
+    assert driver.main(["remove"]) == 1 and driver.main(["install"]) == 0
+    assert driver.FAILED in capsys.readouterr().out
+
+
+def test_the_exact_build_must_match_the_headers_too(system):
+    kernel, run, calls = system
+    folder = kernel(OURS, {"mt76_free_device": 7, "usb_put_dev": 2})
+    assert "own driver" in run("install", OURS) and not placed(folder) and not calls
+
+
+def test_a_driver_installed_later_takes_over(system):
+    kernel, run, calls = system
+    folder = kernel(OURS)
+    run("install", OURS)
+    other = folder / "updates/dkms/mt7921u.ko"
+    other.parent.mkdir()
+    other.write_text("1.0\n")
+    assert "left alone" in run("install", OURS) and not placed(folder) and other.is_file() and calls == [OURS, OURS]
+
+
+def test_removal_reaches_a_kernel_that_is_gone(system):
+    kernel, run, calls = system
+    folder = kernel(OURS)
+    run("install", OURS)
+    (folder / "kernel").rmdir()
+    assert driver.releases("install", folder.parent) == [] and driver.releases("remove", folder.parent) == [OURS]
+    assert run("remove", OURS) == "removed" and not placed(folder) and calls == [OURS]
 
 
 def test_names_that_are_not_kernels_are_refused(system):

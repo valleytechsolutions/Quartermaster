@@ -1,6 +1,6 @@
 --- a/drivers/net/wireless/mediatek/mt76/mt7921/usb.c
 +++ b/drivers/net/wireless/mediatek/mt76/mt7921/usb.c
-@@ -141,6 +141,32 @@
+@@ -141,6 +141,33 @@
  	return err;
  }
  
@@ -23,6 +23,7 @@
 +	skb_queue_purge(&dev->mt76.mcu.res_q);
 +	mt76u_queues_deinit(&dev->mt76);
 +	__skb_queue_purge(&dev->phy.scan_event_list);
++	skb_queue_purge(&dev->coredump.msg_list);
 +
 +	usb_set_intfdata(usb_intf, NULL);
 +	usb_put_dev(interface_to_usbdev(usb_intf));
@@ -33,7 +34,7 @@
  static int mt7921u_probe(struct usb_interface *usb_intf,
  			 const struct usb_device_id *id)
  {
-@@ -220,10 +246,6 @@
+@@ -220,10 +247,6 @@
  	if (ret)
  		goto error;
  
@@ -44,7 +45,7 @@
  	ret = mt76u_alloc_queues(&dev->mt76);
  	if (ret)
  		goto error;
-@@ -332,7 +354,7 @@
+@@ -332,7 +355,7 @@
  	.name		= KBUILD_MODNAME,
  	.id_table	= mt7921u_device_table,
  	.probe		= mt7921u_probe,
@@ -53,7 +54,7 @@
  #ifdef CONFIG_PM
  	.suspend	= mt7921u_suspend,
  	.resume		= mt7921u_resume,
-@@ -346,3 +368,4 @@
+@@ -346,3 +369,4 @@
  MODULE_DESCRIPTION("MediaTek MT7921U (USB) wireless driver");
  MODULE_AUTHOR("Lorenzo Bianconi <lorenzo@kernel.org>");
  MODULE_LICENSE("Dual BSD/GPL");

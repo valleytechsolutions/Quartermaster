@@ -18,6 +18,7 @@ BUILD = "quartermaster"
 STORE = Path("/usr/lib/quartermaster-alfa-driver/modules")
 MODULES = Path("/lib/modules")
 RELEASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+~_-]*\Z")
+FAILED = "the module list could not be updated, nothing was changed"
 SYMBOL = re.compile(r"0x([0-9a-f]+)\s+(\S+)")
 
 
@@ -53,13 +54,10 @@ def offered(folder):
 
 def choose(release, folder, store=STORE):
     """The build for exactly this kernel, or one whose every symbol version matches it."""
-    exact = store / release / (NAME + ".ko")
-    if exact.is_file():
-        return exact
-    symbols = offered(folder)
+    exact, symbols = store / release / (NAME + ".ko"), offered(folder)
     if not symbols:
-        return None
-    for path in sorted(store.glob("*/%s.ko" % NAME), reverse=True):
+        return exact if exact.is_file() else None
+    for path in [exact] + sorted(store.glob("*/%s.ko" % NAME), reverse=True):
         wanted = needed(path)
         if wanted and all(symbols.get(name) == crc for name, crc in wanted.items()):
             return path
@@ -83,35 +81,54 @@ def install(release, modules=MODULES, store=STORE):
     folder = modules / release
     if not RELEASE.match(release) or not (folder / "kernel").is_dir():
         return "no such kernel"
+    place = target(folder)
     if others(folder):
+        if place.is_file() and ours(place) and not _put(None, place, release):
+            return FAILED
         return "another mt7921u driver is installed, left alone"
-    source, place = choose(release, folder, store), target(folder)
+    source = choose(release, folder, store)
     if source is None:
-        if place.is_file():
-            place.unlink()
-            _depmod(release)
+        if place.is_file() and not _put(None, place, release):
+            return FAILED
         return "no matching build, using the kernel's own driver"
-    place.parent.mkdir(exist_ok=True)
-    waiting = place.with_name("." + place.name + ".new")
-    shutil.copyfile(source, waiting)
-    waiting.chmod(0o644)
-    with open(waiting, "rb") as written:
-        os.fsync(written.fileno())
-    os.replace(waiting, place)
-    if not _depmod(release):
-        place.unlink()
-        _depmod(release)
-        return "the module list could not be updated, using the kernel's own driver"
-    return "installed"
+    return "installed" if _put(source, place, release) else FAILED
 
 
 def remove(release, modules=MODULES):
     place = target(modules / release)
     if not RELEASE.match(release) or not place.is_file() or not ours(place):
         return "nothing to remove"
+    if (modules / release / "kernel").is_dir():
+        return "removed" if _put(None, place, release) else FAILED
     place.unlink()
-    _depmod(release)
     return "removed"
+
+
+def _put(source, place, release):
+    """Put source (or nothing) in place and index it. On failure the file before it comes back with its index."""
+    place.parent.mkdir(exist_ok=True)
+    waiting, before = (place.with_name("." + place.name + end) for end in (".new", ".old"))
+    before.unlink(missing_ok=True)
+    if source is not None:
+        shutil.copyfile(source, waiting)
+        waiting.chmod(0o644)
+        with open(waiting, "rb") as written:
+            os.fsync(written.fileno())
+    if place.is_file():
+        os.link(place, before)
+    if source is not None:
+        os.replace(waiting, place)
+    else:
+        place.unlink()
+    done = _depmod(release)
+    if not done:
+        if before.is_file():
+            os.replace(before, place)
+        else:
+            place.unlink()
+        _depmod(release)
+    before.unlink(missing_ok=True)
+    return done
 
 
 def _depmod(release):
@@ -121,9 +138,11 @@ def _depmod(release):
         return False
 
 
-def releases(modules=MODULES):
+def releases(action, modules=MODULES):
+    """Every installed kernel, and for a removal also what is left of a kernel that is gone."""
     try:
-        return sorted(path.name for path in modules.iterdir() if (path / "kernel").is_dir())
+        return sorted(path.name for path in modules.iterdir()
+                      if (path / "kernel").is_dir() or action == "remove" and target(path).is_file())
     except OSError:
         return []
 
@@ -133,9 +152,12 @@ def main(argv=None):
     parser.add_argument("action", choices=("install", "remove"))
     parser.add_argument("release", nargs="?", help="one kernel release; every installed kernel without it")
     args = parser.parse_args(argv)
-    for release in [args.release] if args.release else releases():
-        print("mt7921u for %s: %s" % (release, (install if args.action == "install" else remove)(release)))
-    return 0
+    act, failed = install if args.action == "install" else remove, False
+    for release in [args.release] if args.release else releases(args.action):
+        result = act(release)
+        failed = failed or result == FAILED
+        print("mt7921u for %s: %s" % (release, result))
+    return int(failed and args.action == "remove")
 
 
 if __name__ == "__main__":
