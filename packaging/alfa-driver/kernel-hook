@@ -1,0 +1,5 @@
+#!/bin/sh
+# A kernel or its headers were installed: $1 is the release. Never stop that installation.
+[ -n "$1" ] && [ -x /usr/lib/quartermaster-alfa-driver/driver.py ] || exit 0
+/usr/lib/quartermaster-alfa-driver/driver.py install "$1" || true
+exit 0

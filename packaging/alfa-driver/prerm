@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+if [ "$1" = remove ]; then
+    /usr/lib/quartermaster-alfa-driver/driver.py remove
+    echo "Restart to go back to the driver that came with Linux."
+fi
+exit 0

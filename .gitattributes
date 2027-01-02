@@ -16,3 +16,4 @@ quartermaster/assets/sdr/rtl-runtime/*/lib/* binary
 quartermaster/assets/sdr/rtl-runtime/*.tar.xz binary
 quartermaster/assets/sdr/rtl-runtime/COPYING text eol=lf
 quartermaster/assets/sdr/rtl-runtime/*/runtime.json text eol=lf
+*.patch -text whitespace=-trailing-space,-space-before-tab
