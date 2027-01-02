@@ -29,7 +29,7 @@ from quartermaster.online import accounts, updates_check, uploads
 from quartermaster.online.setup_server import SetupServer
 from quartermaster.online.stats import Stats, path_for
 from quartermaster.sdr import runner as stick_runner
-from quartermaster.system import config, faults, hardware, launcher, power, powerguard, selfupdate
+from quartermaster.system import config, faults, hardware, launcher, power, powerguard, selfupdate, usb_bus
 from quartermaster.system.clock_health import ClockHealth, gps_discrepancy
 from quartermaster.ui import fox_screen, icons, lora_screens, recon_screens, screens
 from quartermaster.ui.gfx import (ALARM_FILL, AMBER, FOOTER_H, GOLD, GREEN, H, LINE, MUTED, RED, STATUS_H, SURFACE,
@@ -92,7 +92,7 @@ class HardwareWatch:
         self.sdr, self.decoder, self.sky_use = [], "", ""
         self.hackrfs, self.hackrf_tools = [], None
         self.adsbees = []
-        self.power = None
+        self.power = self.usb_slots = None
         self.hub_power = lambda: False
         self.battery, self._battery_read = None, 0.0
         self.log_folder = self.storage = None
@@ -136,6 +136,7 @@ class HardwareWatch:
             return None
         powered = self.hub_power()
         load = powerguard.usb_load(hubs_powered=powered)
+        slots = usb_bus.slots()
         if self._stop.is_set():
             return None
         # A driver disc that turns into an adapter is a new device even on the same port.
@@ -158,7 +159,7 @@ class HardwareWatch:
         completed = time.monotonic()
         return dict(adapters=adapters, bluetooth=bluetooth, gh0st_bt_blocks=blocks, gps_ports=gps_ports,
                     serial_ports=ports, sdr=sdr, decoder=decoder, sky_use=sky_use, hackrfs=hackrfs,
-                    hackrf_tools=hackrf_tools, adsbees=adsbees, power=load, _powered=powered,
+                    hackrf_tools=hackrf_tools, adsbees=adsbees, power=load, usb_slots=slots, _powered=powered,
                     stalled=list(reasons.values()), _since=since, _why=reasons, _module_index=index,
                     _updated=completed, _ports=topology)
 
@@ -2133,7 +2134,9 @@ class App:
 
     def ask_stop_wardrive(self):
         self.push(screens.Confirm(ui_message("Stop the wardrive?"),
-                                  self.ending(ui_message("The log is saved and sent to your upload sites."),
+                                  self.ending(ui_message("The log is saved and sent to your upload sites.") if
+                                              self.cfg.get("auto_upload", True) else
+                                              ui_message("The log is saved here. Automatic uploads are off."),
                                               ui_message("The wardrive stops.")),
                                   ui_message("Stop") if self.drive.waiting else ui_message("Stop + save"), self.stop_wardrive, default=1,
                                   extra=(ui_message("Stop, don't save"), self.ask_discard_wardrive,

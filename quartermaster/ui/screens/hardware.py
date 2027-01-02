@@ -8,7 +8,7 @@ from quartermaster.system.language import count_message, join_messages
 from quartermaster.aircraft import adsb, adsbee, hackrf
 from quartermaster.lora import mesh, sx1262
 from quartermaster.nodes.esp32 import NOT_PLUGGED
-from quartermaster.system import hardware, powerguard, radio_choices, wifi_health
+from quartermaster.system import hardware, powerguard, radio_choices, usb_bus, wifi_health
 from quartermaster.ui.gfx import (AMBER, BAND_COLOR, BG, CONTENT_BOTTOM, CYAN, FAINT, GOLD, GREEN, LINE,
                                   MUTED, SURFACE, TEXT, W, font)
 from quartermaster.ui.screens.base import TOP, Screen, plural
@@ -169,6 +169,7 @@ class Hardware(Screen):
         if card is not None:
             cards.append(card)
         cards.extend(self.power_cards(app, guard))
+        cards.extend(self.bus_cards(app, status))
         remembered = getattr(app, '_cap_remembered_profile', None)
         if getattr(app, '_cap_startup_reason', '') and remembered in ('scout', 'lora'):
             from quartermaster.ui.cap_switch import NAMES
@@ -299,6 +300,22 @@ class Hardware(Screen):
                 cards.append({"tag": "!", "color": AMBER, "title": state["label"],
                               "detail": ui_message("Dropped out. USB reset %d of %d.") % (state["tries"], powerguard.RESET_TRIES),
                               "detail_color": AMBER})
+        return cards
+
+    @staticmethod
+    def bus_cards(app, status):
+        """A full USB port, and a hub that lost its devices in this wardrive."""
+        cards, found = [], getattr(app.hw, "usb_slots", None)
+        if usb_bus.full(found):
+            cards.append({"tag": "USB", "color": AMBER, "edge": AMBER, "title": ui_message("USB port is full"),
+                          "detail": ui_message("%d of %d USB slots needed. Unplug an adapter.") % (
+                              found["used"], found["total"]), "detail_color": AMBER})
+        drops = ((status or {}).get("usb_hub") or {}).get("count", 0)
+        if drops:
+            cards.append({"tag": "USB", "color": AMBER, "edge": AMBER,
+                          "title": ui_message("USB hub dropped its devices"),
+                          "detail": ui_message("Times in this wardrive: %d. Check its power cable.") % drops,
+                          "detail_color": AMBER})
         return cards
 
     @staticmethod

@@ -29,7 +29,7 @@ from quartermaster.radio import autoconnect, deepscan, managed_scan, selected_sc
 from quartermaster.radio.ble import BleScanner, SnapshotObservations, fresh_observation, poll_delay
 from quartermaster.system.bluetooth_health import snapshot as bluetooth_snapshot
 from quartermaster.radio.wifi import ScanUnavailable, WifiFleet
-from quartermaster.system import faults, hardware, ownership, performance, powerguard, radio_choices
+from quartermaster.system import faults, hardware, ownership, performance, powerguard, radio_choices, usb_bus
 from quartermaster.system.config import ignoring, is_mac
 
 MIN_FREE_BYTES = 32 * 1024 * 1024
@@ -376,6 +376,7 @@ class Wardrive:
             self.cfg.update(LORA_ONLY)
         self.display_profile = display_profile
         self.guard_class, self.guard = guard, None
+        self.hub_watch = usb_bus.HubWatch()
         self._scanning = []
         self._staged = threading.Lock()
         self._sky_waiting = False
@@ -951,6 +952,8 @@ class Wardrive:
                 self._sync()
                 self._follow_adapters()
                 self._guard_power()
+                if not self.lora_only:
+                    self.hub_watch.look(powerguard.usb_snapshot(), time.monotonic())
                 self._follow_sky()
                 self._follow_mesh()
                 if ticks % 15 == 0:
@@ -2301,6 +2304,7 @@ class Wardrive:
                        wifi_allocation=self._scan_ownership_status(),
                        wifi_recovery_blocked=sorted(self._scan_recovery_blocked),
                        power=self._power_status(),
+                       usb_hub=self.hub_watch.status(time.monotonic()),
                        active_nodes=self.active_nodes(),
                        adapters=self.radio_status(), ble_error=self.ble_error, ble_nodes=self._nodes_hear_ble(),
                        error=self.error, failed=self.failed, write_fault=self.write_fault, gps=fix,

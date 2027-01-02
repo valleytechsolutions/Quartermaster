@@ -148,6 +148,33 @@ load; a powered hub does not remove controller or bandwidth limits. See [Power a
 **Physical acceptance is still pending:** software tests use simulated adapters. Sustained use of six USB ports
 with mixed Wi-Fi, SDR and LoRa devices and uninterrupted GPS has not yet been confirmed on hardware.
 
+### The USB port limit
+
+The CardputerZero and the Raspberry Pi Zero 2 W have one USB controller with 8 channels. A hub adds ports, but no
+channels. An adapter that waits for data keeps its channel, so when all 8 are taken, every USB adapter can stop.
+
+| Connected device | Channels |
+| --- | --- |
+| MT7921AU or MT7925U adapter, with the driver that comes with Linux | 2 |
+| MT7921AU adapter, with the [optional driver](../../packaging/alfa-driver/README.md) | 1 |
+| Other USB Wi-Fi adapter | 1 |
+| RTL-SDR stick | 1 |
+| USB Bluetooth, also when it is built into a Wi-Fi adapter | 1 |
+
+**Hardware** shows **USB port is full** when the connected devices need 8 or more. Unplug one of them. With the driver
+that comes with Linux, three MT7921AU adapters and an RTL-SDR still fit.
+
+### All adapters on a hub stop together
+
+**USB hub keeps dropping devices** means that two or more devices on one hub disappeared at the same moment and came
+back, more than once within 5 minutes. The most common reason is the hub's power. Several adapters scan at the same
+time and then draw much more current than one.
+
+1. Save the wardrive.
+2. Use a short power cable made for 5 A, and a supply that gives enough current at 5 V. The number of watts on a
+   supply often counts for higher voltages only.
+3. If it goes on, take one adapter off the hub and try again.
+
 ## Automatic connections during a wardrive
 
 When Wardrive starts, Quartermaster asks NetworkManager to pause automatic connections on disconnected

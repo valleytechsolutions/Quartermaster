@@ -2,7 +2,7 @@
 
 import time
 
-from quartermaster.system import performance
+from quartermaster.system import performance, usb_bus
 from quartermaster.system.language import message as ui_message
 from quartermaster.system.language import join_messages
 from quartermaster.aircraft import adsb
@@ -160,6 +160,10 @@ class Wardrive(Screen):
                 return ui_message("Waiting for the %s. Nothing is logged yet.") % radio_name(app), AMBER
             if s["lora"].get("state") == mesh.REMOVED:
                 return ui_message("%s removed. Logging pauses until it is back.") % radio_name(app), AMBER
+        if (s.get("usb_hub") or {}).get("dropping"):
+            return ui_message("USB hub keeps dropping devices. Check its power cable."), AMBER
+        if not s.get("lora_only") and usb_bus.full(getattr(app.hw, "usb_slots", None)):
+            return ui_message("Too many USB adapters for this port. See Hardware."), AMBER
         errors = ["%s: %s" % (a["interface"], a["error"]) for a in s["adapters"] if a.get("error")]
         if errors:
             return errors[0], AMBER

@@ -38,6 +38,13 @@ An adapter that is plugged in but has not started after 10 seconds gets a line w
 
 The wardrive screen also says "X is not starting. See Hardware."
 
+Two more messages are about the USB port and the hub, not about one adapter:
+
+| Message | What to do |
+| --- | --- |
+| USB port is full. | Unplug an adapter. See [the USB port limit](wifi-adapters.md#the-usb-port-limit). |
+| USB hub keeps dropping devices. Check its power cable. | Use a better power cable and supply for the hub. See [All adapters on a hub stop together](wifi-adapters.md#all-adapters-on-a-hub-stop-together). |
+
 ### Wi-Fi adapters that work
 
 For a tri-band adapter missing 6 GHz, check **Settings > Diagnostics > Wi-Fi availability** and follow the [6 GHz diagnostic guide](six-ghz.md). An OS-disabled channel, an unreported capability and an empty successful scan are different conditions. Quartermaster's Country setting does not change the Pi's own Wi-Fi country.
