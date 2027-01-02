@@ -34,8 +34,8 @@ JOURNAL_KEY = re.compile(r"[0-9a-f]{32}\Z")
 MAX_REPLY = 8 * 1024 * 1024
 MAX_REQUEST = 8192
 RPC_TIMEOUT = 50.0
-NM_TIMEOUT = 10.0  # a busy device can answer late; only a missing reply ends a scan lease
-NM_CLOSE_TIMEOUT = 5.0  # stopping a drive waits for this
+NM_TIMEOUT = 5.0   # a busy device can answer late; only a missing reply ends a scan lease
+NM_SCAN_TIMEOUT = 10.0  # a lease that already holds the radio outlasts a short pause
 PHY = re.compile(r"phy[0-9]+\Z")
 
 
@@ -298,7 +298,11 @@ class Lease:
         if self.row is None:
             raise Declined("USB scan lease ended")
         row, iface = self.row, self.row["iface"]
-        _, _, _, props = self._live(iface, row["identity"])
+        self.system.timeout = NM_SCAN_TIMEOUT
+        try:
+            _, _, _, props = self._live(iface, row["identity"])
+        finally:
+            self.system.timeout = NM_TIMEOUT
         if props["Managed"] or props["ActiveConnection"] != "/" or self.system.routed(iface):
             raise Declined("Adapter ownership changed; scanning all bands")
         # Persist before the first send or any changed recovery state. Later
@@ -357,7 +361,6 @@ class Lease:
         return {"state": "recovered", "settled": True}
 
     def close(self, recording=False):
-        self.system.timeout = NM_CLOSE_TIMEOUT
         try:
             return self.recover(recording=recording)
         finally:

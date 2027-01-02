@@ -826,3 +826,15 @@ def test_recovery_reader_refuses_symlink_or_public_permissions(tmp_path):
     record.chmod(0o644)
     with pytest.raises(ms.Pending):
         RECOVERY_READER(directory, boot="old")
+
+
+def test_only_a_held_lease_waits_longer_for_network_manager():
+    lease, system, _, _, _ = setup()
+    waits, live = [], lease._live
+    lease._live = lambda *args: waits.append((lease.phase, system.timeout)) or live(*args)
+    system.timeout = ms.NM_TIMEOUT
+    lease.open("wlan1", expected_phy="phy1", expected_ifindex=7)
+    lease.scan([5180])
+    lease.close()
+    assert {wait for phase, wait in waits if phase != "scan"} == {ms.NM_TIMEOUT}
+    assert [wait for phase, wait in waits if phase == "scan"] == [ms.NM_SCAN_TIMEOUT]

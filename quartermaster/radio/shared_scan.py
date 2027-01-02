@@ -34,7 +34,8 @@ LATE_RETRY_SECONDS = 300.0      # after the quick attempts: rare enough not to d
 MAX_LATE_RETRY_SECONDS = 1800.0
 HEALTHY_SECONDS = 600.0         # sustained sharing ends an earlier fault's retry count
 SERVICE_RETRY_SECONDS = 30.0    # NetworkManager did not answer: every radio waits for it, none is at fault
-SERVICE_HEALTHY_SECONDS = 60.0
+SERVICE_HEALTHY_SECONDS = 60.0  # clears a failure that other radios had within SERVICE_TOGETHER_SECONDS
+SERVICE_TOGETHER_SECONDS = 30.0
 STALL_FAILURES = 2
 STALL_RECOVERY_LIMIT = 2
 STALL_RECOVERY_SECONDS = 60.0
@@ -376,7 +377,7 @@ class Shared:
         self.internal_inventory = ()
         self.retiring, self.quarantined, self.physical_failures = {}, {}, {}
         self.failure_attachments, self.late_retries = {}, {}
-        self.service_failures = {}
+        self.service_failures, self.service_events = {}, {}
         self.stalls = {}
         self.inventory, self.fallback_inventory = {}, {}
         self.suspended_nodes = set()
@@ -680,12 +681,20 @@ class Shared:
                 return
             # Scattered failures on a long drive are not one failing radio.
             shared = 0. if member.ready_since is None else self.clock() - member.ready_since
-            outages = 0 if shared >= SERVICE_HEALTHY_SECONDS else self.service_failures.get(member.identity, 0)
+            common = self.service_events.get(member.identity, (0., False))[1]
+            outages = 0 if shared >= (SERVICE_HEALTHY_SECONDS if common else HEALTHY_SECONDS) else \
+                self.service_failures.get(member.identity, 0)
             faults = 0 if shared >= HEALTHY_SECONDS else \
                 self.physical_failures.get(member.identity, 0) - self.service_failures.get(member.identity, 0)
             outages, faults = outages + bool(service), faults + (not service)
             failures = outages + faults
             self.service_failures[member.identity] = outages
+            if service:
+                now = self.clock()
+                together = [key for key, (at, _) in self.service_events.items()
+                            if key != member.identity and now - at <= SERVICE_TOGETHER_SECONDS]
+                self.service_events[member.identity] = now, bool(together)
+                self.service_events.update((key, (self.service_events[key][0], True)) for key in together)
             self.physical_failures[member.identity] = failures
             self.failure_attachments[member.identity] = _attachment(member.fingerprint)
             self.quarantined[member.identity] = self.clock() + RETRY_SECONDS * failures
@@ -796,6 +805,7 @@ class Shared:
             record.state = "verified"
             self.physical_failures.pop(member.identity, None)
             self.service_failures.pop(member.identity, None)
+            self.service_events.pop(member.identity, None)
             self.failure_attachments.pop(member.identity, None)
         elif record.state not in ("unsupported", "failed", "exhausted"):
             record.state = "verified" if record.attempts else "clear"
@@ -877,6 +887,7 @@ class Shared:
                 # full-sweep receipt still gate the replacement's ownership.
                 self.physical_failures.pop(identity, None)
                 self.service_failures.pop(identity, None)
+                self.service_events.pop(identity, None)
                 self.failure_attachments.pop(identity, None)
                 self.quarantined.pop(identity, None)
             pending_recovery = self._stall_pending_locked(identity, fp)
@@ -1644,7 +1655,7 @@ class Shared:
                         for identity, record in self.stalls.items() if identity in self.fallback_inventory],
                     "topology_epoch": self.topology_epoch,
                     "quarantined_participant_count": min(MAX_PARTICIPANTS, len(self.suspended_nodes) + sum(
-                        k not in ordinary and (k in self.quarantined or
+                        k not in ordinary and self._member_locked(k) is None and (k in self.quarantined or
                             self.physical_failures.get(k, 0) >= MAX_PHYSICAL_FAILURES)
                         for k in self.inventory)),
                     "recovering_participant_count": len(self.retiring),

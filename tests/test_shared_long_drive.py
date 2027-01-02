@@ -274,6 +274,31 @@ def test_radio_the_service_never_answers_for_is_tried_ever_less_often(make):
     assert_partition(test.subject, FREQUENCIES)
 
 
+def test_one_radio_failing_alone_after_each_rejoin_is_rested(make):
+    test = make([INTERNAL, radio(1), radio(2), radio(3)])
+    test.settle()
+    identity, tries, until = radio(1)["radio_id"], 0, test.now + 3600
+    while test.now < until:
+        member_ = test.subject.members.get(identity)
+        if member_ is not None and member_.ready_since is not None and test.now - member_.ready_since >= 65:
+            stall(test, 1)
+            tries += 1
+        drive(test, 5)
+    assert tries <= 15
+
+
+def test_radios_that_share_again_are_not_reported_as_paused(make):
+    test = make([INTERNAL, radio(1), radio(2)])
+    test.settle()
+    for _ in range(shared_scan.MAX_PHYSICAL_FAILURES):
+        stall(test, 1, category="helper")
+        drive(test, 120)
+    assert test.subject.status["quarantined_participant_count"] == 0  # scans on its own
+    drive(test, shared_scan.LATE_RETRY_SECONDS)
+    assert len(test.subject.members) == 2
+    assert test.subject.status["quarantined_participant_count"] == 0
+
+
 def test_a_radio_fault_still_rests_for_the_full_time(make):
     test = make([INTERNAL, radio(1), radio(2)])
     test.settle()
@@ -305,6 +330,7 @@ def test_one_radio_fault_after_an_outage_is_retried_at_once(make):
     test.settle()
     identity = radio(1)["radio_id"]
     test.subject.physical_failures[identity] = test.subject.service_failures[identity] = 6
+    test.subject.service_events[identity] = test.now, True
     drive(test, 120)
     stall(test, 1, category="busy")
     assert test.subject.physical_failures[identity] == 1
