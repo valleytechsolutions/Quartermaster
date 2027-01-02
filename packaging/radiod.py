@@ -605,7 +605,7 @@ class System:
                     state.get("Managed") == 0 and state.get("State") == 10 and
                     state.get("ActiveConnection") == "/")
         except Exception:
-            return False
+            raise Refused("NetworkManager ownership unavailable") from None
         finally:
             if bus is not None:
                 try:
@@ -1155,7 +1155,11 @@ class Session:
         current = self.system.scan_identity(iface)
         if any(current[k] != identity[k] for k in ("phy", "mac", "ifindex")):
             raise Refused("exclusive scan ownership changed")
-        if not self.system.nm_unmanaged(iface):
+        try:
+            unmanaged = self.system.nm_unmanaged(iface)
+        except Refused:
+            unmanaged = False
+        if not unmanaged:
             if not entry["settled"] or "link_recovery" in entry:
                 raise Refused("exclusive scan release pending")
             # The user's ownership override wins. No abort or link change is

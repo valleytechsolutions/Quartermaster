@@ -4,7 +4,7 @@ import types
 
 import pytest
 
-from quartermaster.radio import scan_roles, shared_scan
+from quartermaster.radio import managed_scan, scan_roles, selected_scan, shared_scan
 from tests.test_shared_recovery import advance, cleanup, drive, make, retire  # noqa: F401
 from tests.test_shared_scan import FREQUENCIES, INTERNAL, assert_partition, radio
 
@@ -198,3 +198,115 @@ def test_failing_radio_without_a_seat_keeps_scanning_on_its_own(make):
     for wait in (60, shared_scan.LATE_RETRY_SECONDS, 3600):
         drive(test, wait)
         assert len(test.subject.members) == 6 and scans(test)["wlan1"] == ("all",)
+
+
+def stall(test, *numbers, category="network-manager"):
+    """NetworkManager stops answering, so each radio's next scan fails."""
+    for number in numbers:
+        item = test.subject.members.get(radio(number)["radio_id"])
+        source = next(s for s in test.sources() if s["interface"] == "wlan%d" % number)
+        if item is None or item.plan.proxy is None:
+            continue
+        item.plan.proxy.last_failure = {"phase": "scan", "category": category}
+        item.plan.failed(source, RuntimeError("scan failed"))
+        item.plan.cleanup.join(2)
+
+
+def failures(test):
+    return set(test.subject.physical_failures.values())
+
+
+def test_repeated_service_pauses_never_rest_a_sharing_radio(make):
+    test = make([INTERNAL, radio(1), radio(2), radio(3)])
+    test.settle()
+    for _ in range(8):
+        stall(test, 1, 2, 3)
+        assert failures(test) == {1}
+        drive(test, 60)
+        assert_partition(test.subject, FREQUENCIES)
+        drive(test, 120)
+
+
+def test_long_service_outage_ends_with_sharing_within_two_minutes(make):
+    test = make([INTERNAL, radio(1), radio(2), radio(3)])
+    test.settle()
+    stall(test, 1, 2, 3)
+    answers = test.subject.proxy_class
+
+    class Silent(answers):
+        def open(self, *, cancelled):
+            self.last_failure = {"phase": "preflight", "category": "network-manager"}
+            raise managed_scan.Declined("unavailable")
+
+    test.subject.proxy_class = Silent
+    until, refused = test.now + 60, 0
+    while test.now < until:
+        for source in test.sources():
+            try:
+                if "scan_plan" in source:
+                    source["scan_plan"].prepare(source, test.halt)
+            except shared_scan._Transition:
+                continue
+            except selected_scan.ScanUnavailable as exc:
+                refused += 1
+                source["scan_plan"].failed(source, exc)
+        cleanup(test)
+        advance(test, 5)
+    assert refused and min(failures(test)) >= shared_scan.MAX_PHYSICAL_FAILURES
+    test.subject.proxy_class = answers
+    drive(test, 120)
+    assert len(test.subject.members) == 3
+    assert_partition(test.subject, FREQUENCIES)
+
+
+def test_radio_the_service_never_answers_for_is_tried_ever_less_often(make):
+    test = make([INTERNAL, radio(1), radio(2), radio(3)])
+    test.settle()
+    tries, until = [], test.now + 3600
+    while test.now < until:
+        if radio(1)["radio_id"] in test.subject.members:
+            stall(test, 1)
+            tries.append(test.now)
+        drive(test, 5)
+    assert all(later - earlier >= shared_scan.LATE_RETRY_SECONDS for earlier, later in zip(tries[8:], tries[9:]))
+    assert len(tries) <= 20
+    drive(test, 120)
+    assert_partition(test.subject, FREQUENCIES)
+
+
+def test_a_radio_fault_still_rests_for_the_full_time(make):
+    test = make([INTERNAL, radio(1), radio(2)])
+    test.settle()
+    for _ in range(shared_scan.MAX_PHYSICAL_FAILURES):
+        stall(test, 1, category="helper")
+        drive(test, 120)
+    drive(test, shared_scan.LATE_RETRY_SECONDS - 180)
+    assert radio(1)["radio_id"] not in test.subject.members
+    drive(test, 180)
+    assert len(test.subject.members) == 2
+
+
+def test_service_failures_neither_hide_nor_add_to_a_radio_fault(make):
+    test = make([INTERNAL, radio(1), radio(2), radio(3)])
+    test.settle()
+    faults, until = 0, test.now + 3600
+    while test.now < until:
+        if radio(1)["radio_id"] in test.subject.members:
+            stall(test, 1, category="helper")
+            faults += 1
+        drive(test, 90)
+        stall(test, 1)
+        drive(test, 90)
+    assert faults <= 6
+
+
+def test_one_radio_fault_after_an_outage_is_retried_at_once(make):
+    test = make([INTERNAL, radio(1), radio(2), radio(3)])
+    test.settle()
+    identity = radio(1)["radio_id"]
+    test.subject.physical_failures[identity] = test.subject.service_failures[identity] = 6
+    drive(test, 120)
+    stall(test, 1, category="busy")
+    assert test.subject.physical_failures[identity] == 1
+    drive(test, 60)
+    assert_partition(test.subject, FREQUENCIES)

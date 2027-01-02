@@ -34,7 +34,8 @@ JOURNAL_KEY = re.compile(r"[0-9a-f]{32}\Z")
 MAX_REPLY = 8 * 1024 * 1024
 MAX_REQUEST = 8192
 RPC_TIMEOUT = 50.0
-NM_TIMEOUT = 5.0   # a busy device can answer late; only a missing reply ends a scan lease
+NM_TIMEOUT = 10.0  # a busy device can answer late; only a missing reply ends a scan lease
+NM_CLOSE_TIMEOUT = 5.0  # stopping a drive waits for this
 PHY = re.compile(r"phy[0-9]+\Z")
 
 
@@ -59,7 +60,8 @@ def failure_record(exc, phase):
         category = "guard"
     elif "in use" in message or "ownership changed" in message:
         category = "connection"
-    elif isinstance(exc, (ac.Unavailable, ac.BusGone)):
+    elif isinstance(exc, (ac.Unavailable, ac.BusGone)) or message in (
+            "networkmanager ownership unavailable", "usb automatic scanning restoration pending"):
         category = "network-manager"
     elif isinstance(exc, helper_client.HelperError) or "helper" in message:
         category = "helper"
@@ -355,6 +357,7 @@ class Lease:
         return {"state": "recovered", "settled": True}
 
     def close(self, recording=False):
+        self.system.timeout = NM_CLOSE_TIMEOUT
         try:
             return self.recover(recording=recording)
         finally:

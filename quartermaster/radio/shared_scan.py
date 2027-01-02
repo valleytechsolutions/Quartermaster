@@ -33,6 +33,8 @@ RECOVERY_BACKOFF = (10.0, 20.0, 40.0)
 LATE_RETRY_SECONDS = 300.0      # after the quick attempts: rare enough not to disturb the other radios
 MAX_LATE_RETRY_SECONDS = 1800.0
 HEALTHY_SECONDS = 600.0         # sustained sharing ends an earlier fault's retry count
+SERVICE_RETRY_SECONDS = 30.0    # NetworkManager did not answer: every radio waits for it, none is at fault
+SERVICE_HEALTHY_SECONDS = 60.0
 STALL_FAILURES = 2
 STALL_RECOVERY_LIMIT = 2
 STALL_RECOVERY_SECONDS = 60.0
@@ -315,7 +317,7 @@ class _Share(selected_scan.Selection):
             failure = managed_scan.checked_failure(getattr(self.proxy, "last_failure", None))
             if failure.get("phase") in SCAN_FAILURE_PHASES and failure.get("category") in ("timeout", "busy", "buffers", "aborted"):
                 self.controller._stall_failure_locked(self.member, adapter, failure["category"], failure["phase"])
-            self.controller._quarantine_locked(self.member)
+            self.controller._quarantine_locked(self.member, service=failure.get("category") in ("network-manager", "guard"))
         self.close()
 
     def release(self, interface):
@@ -374,6 +376,7 @@ class Shared:
         self.internal_inventory = ()
         self.retiring, self.quarantined, self.physical_failures = {}, {}, {}
         self.failure_attachments, self.late_retries = {}, {}
+        self.service_failures = {}
         self.stalls = {}
         self.inventory, self.fallback_inventory = {}, {}
         self.suspended_nodes = set()
@@ -664,7 +667,7 @@ class Shared:
         else:
             self._retire_locked("Channel sharing did not complete; restoring ordinary scans")
 
-    def _quarantine_locked(self, member):
+    def _quarantine_locked(self, member, service=False):
         if self.closed or self.retired or self._activity_stopped() or \
                 self._member_locked(member.identity) is not member:
             return
@@ -676,15 +679,22 @@ class Shared:
                 self._retire_locked("Too many changed radio identities; restoring ordinary scans")
                 return
             # Scattered failures on a long drive are not one failing radio.
-            healthy = member.ready_since is not None and self.clock() - member.ready_since >= HEALTHY_SECONDS
-            failures = 1 if healthy else self.physical_failures.get(member.identity, 0) + 1
+            shared = 0. if member.ready_since is None else self.clock() - member.ready_since
+            outages = 0 if shared >= SERVICE_HEALTHY_SECONDS else self.service_failures.get(member.identity, 0)
+            faults = 0 if shared >= HEALTHY_SECONDS else \
+                self.physical_failures.get(member.identity, 0) - self.service_failures.get(member.identity, 0)
+            outages, faults = outages + bool(service), faults + (not service)
+            failures = outages + faults
+            self.service_failures[member.identity] = outages
             self.physical_failures[member.identity] = failures
             self.failure_attachments[member.identity] = _attachment(member.fingerprint)
-            late = failures - MAX_PHYSICAL_FAILURES
             self.quarantined[member.identity] = self.clock() + RETRY_SECONDS * failures
-            if late >= 0:
-                self.late_retries[member.identity] = self.clock() + min(
-                    MAX_LATE_RETRY_SECONDS, LATE_RETRY_SECONDS * 2 ** min(late, 8))
+            if failures >= MAX_PHYSICAL_FAILURES:
+                own = not service and faults >= MAX_PHYSICAL_FAILURES
+                first, longest = (LATE_RETRY_SECONDS, MAX_LATE_RETRY_SECONDS) if own else \
+                    (SERVICE_RETRY_SECONDS, LATE_RETRY_SECONDS)
+                late = (faults if own else failures) - MAX_PHYSICAL_FAILURES
+                self.late_retries[member.identity] = self.clock() + min(longest, first * 2 ** min(late, 8))
         self._remove_locked(member)
         self._request_topology_locked()
 
@@ -785,6 +795,7 @@ class Shared:
         if record.state == "verifying":
             record.state = "verified"
             self.physical_failures.pop(member.identity, None)
+            self.service_failures.pop(member.identity, None)
             self.failure_attachments.pop(member.identity, None)
         elif record.state not in ("unsupported", "failed", "exhausted"):
             record.state = "verified" if record.attempts else "clear"
@@ -865,6 +876,7 @@ class Shared:
                 # budgets stay in self.stalls, and the cleanup barrier and new
                 # full-sweep receipt still gate the replacement's ownership.
                 self.physical_failures.pop(identity, None)
+                self.service_failures.pop(identity, None)
                 self.failure_attachments.pop(identity, None)
                 self.quarantined.pop(identity, None)
             pending_recovery = self._stall_pending_locked(identity, fp)

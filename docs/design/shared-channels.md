@@ -281,6 +281,8 @@ The runtime limits repeated failures instead of repeatedly acquiring the same br
 - A genuinely new USB connection instance also enters through restoration and qualification. Reusing an
   interface name does not reuse its receipts or reset the physical radio's failure history. After three
   failures in a row, that radio scans on its own and is tried again after 5, 10, 20 and then every 30 minutes.
+- When NetworkManager itself does not answer, every radio waits for it. One minute of sharing afterwards
+  clears such a failure, and three in a row rest the radio for 30 seconds, doubling to 5 minutes at most.
   Ten minutes of sharing without a failure starts its count again.
 - A native node with stale sharing evidence is excluded until fresh accepted ordinary-plan status permits
   it to qualify again. Repeated ticket-renewal failures are bounded to three for the same native identity

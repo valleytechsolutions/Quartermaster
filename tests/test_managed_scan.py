@@ -136,6 +136,7 @@ def test_open_scan_close_serializes_journal_scan_drain_and_ownership_restore():
     (ms.Pending("Waiting for USB automatic connection protection"), "guard"),
     (ms.Declined("Adapter is in use; scanning all bands"), "connection"),
     (ac.BusGone("private bus address"), "network-manager"),
+    (HelperError("NetworkManager ownership unavailable"), "network-manager"),
     (HelperError("private network name"), "helper"),
     (ValueError("private malformed message"), "invalid"),
     (OSError("private filename"), "io"),

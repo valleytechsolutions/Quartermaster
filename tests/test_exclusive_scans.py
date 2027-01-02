@@ -5,7 +5,9 @@ import errno
 import json
 from pathlib import Path
 import subprocess
+import sys
 import threading
+import types
 
 import pytest
 
@@ -400,3 +402,42 @@ def test_real_worker_honors_nm_override_after_matching_completion_without_link_c
     assert lease.close()
     assert not journal.rows and system.changes[-1][-1] is False
     assert radios.calls == before
+
+
+def test_silent_network_manager_is_reported_apart_from_lost_ownership(monkeypatch):
+    class Bus:
+        def __init__(self, **kwargs):
+            pass
+
+        def set_exit_on_disconnect(self, value):
+            pass
+
+        def send_message_with_reply_and_block(self, message, timeout):
+            raise RuntimeError("no reply")
+
+        def close(self):
+            pass
+
+    lowlevel = types.ModuleType("dbus.lowlevel")
+    lowlevel.MethodCallMessage = lambda *args: types.SimpleNamespace(
+        set_auto_start=lambda value: None, append=lambda *args, **kwargs: None)
+    lowlevel.MESSAGE_TYPE_ERROR = 3
+    dbus = types.ModuleType("dbus")
+    dbus.SystemBus, dbus.lowlevel = Bus, lowlevel
+    monkeypatch.setitem(sys.modules, "dbus", dbus)
+    monkeypatch.setitem(sys.modules, "dbus.lowlevel", lowlevel)
+    with pytest.raises(radiod.Refused, match="^NetworkManager ownership unavailable$"):
+        radiod.System().nm_unmanaged("wlan1")
+
+
+def test_finished_scan_is_released_while_network_manager_is_silent(owned):
+    radios, helper, sess = owned
+    start(owned)
+    assert ask(sess, cmd="exclusive_scan", iface="wlan1", freqs=[5180])["ok"]
+
+    def silent(iface):
+        raise radiod.Refused("NetworkManager ownership unavailable")
+
+    helper.system.nm_unmanaged = silent
+    assert ask(sess, cmd="exclusive_release", iface="wlan1")["settled"]
+    assert not helper.exclusive and json.loads(Path(helper.state_path).read_text()) == []
