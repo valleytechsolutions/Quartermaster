@@ -2,11 +2,12 @@
 
 [Back to the guide](README.md)
 
-This page has short directions for what was added to Quartermaster from December 2026 through January 2027, versions 1.5.0 to 1.5.21. Each part says which device it is for and links to the page with the details. Your version is in **Settings > About**, the last line of **Settings**.
+This page has short directions for what was added to Quartermaster from December 2026 through January 2027, versions 1.5.0 to 1.5.22. Each part says which device it is for and links to the page with the details. Your version is in **Settings > About**, the last line of **Settings**.
 
 **On a DIY Pi**, the joystick moves and selects, **K2** goes back, and holding **K3** opens the actions that have a letter key on the CardputerZero. See [DIY controls](../diy.md#controls).
 
-- [Get 1.5.21 on CardputerZero](#get-1521-on-cardputerzero)
+- [Get 1.5.22 on CardputerZero](#get-1522-on-cardputerzero)
+- [Keep several USB Wi-Fi adapters scanning](#keep-several-usb-wi-fi-adapters-scanning)
 - [Set up upload keys from a phone](#set-up-upload-keys-from-a-phone)
 - [Use a fitted LoRa cap on Gh0st OS](#use-a-fitted-lora-cap-on-gh0st-os)
 - [Stop a wardrive with aircraft reception](#stop-a-wardrive-with-aircraft-reception)
@@ -29,7 +30,7 @@ This page has short directions for what was added to Quartermaster from December
 - [Change the language or turn the screen](#change-the-language-or-turn-the-screen)
 - [Get help from Diagnostics](#get-help-from-diagnostics)
 
-## Get 1.5.21 on CardputerZero
+## Get 1.5.22 on CardputerZero
 
 From 1.5.17, use [Check for updates](#update-from-inside-the-app). Older versions can check for updates but cannot install them, so update once as shown below. An app update keeps your settings and logs. A DIY Pi is offered a new version in the app only once its release is no longer marked **Pre-release** on GitHub.
 
@@ -41,11 +42,22 @@ Version 1.5.21 corrects an update refusal after the radio service has left its n
 | DIY Pi | Install the 1.5.18 Pi package over the old one, or write the new SD image. Writing an image erases the card, so copy your logs first. [DIY guide](../diy.md) |
 | RaspyJack | Update RaspyJack, then open Quartermaster from its menu and accept the update. [RaspyJack steps](raspyjack.md) |
 
-**DIY downloads remain at 1.5.18.** The 1.5.21 CardputerZero update does not publish a new Pi package or image. Use the separate DIY download links above. Never install the DIY package on a CardputerZero, or the CardputerZero package on a Pi.
+**DIY downloads remain at 1.5.18.** The 1.5.22 CardputerZero update does not publish a new Pi package or image. Use the separate DIY download links above. Never install the DIY package on a CardputerZero, or the CardputerZero package on a Pi.
+
+## Keep several USB Wi-Fi adapters scanning
+
+**CardputerZero, from 1.5.22**
+
+An adapter that stops during a drive comes back by itself and shares the channels again. Until then, the other adapters divide all the channels between them. You can unplug an adapter or plug one in while the wardrive runs; the channels are divided again within about a minute.
+
+Two messages on the wardrive screen help when several adapters stop at once:
+
+- **USB hub keeps dropping devices. Check its power cable.** See [All adapters on a hub stop together](wifi-adapters.md#all-adapters-on-a-hub-stop-together).
+- **Too many USB adapters for this port. See Hardware.** See [the USB port limit](wifi-adapters.md#the-usb-port-limit).
 
 ## Set up upload keys from a phone
 
-**CardputerZero 1.5.21:** open **Settings > Keys > Set up from a phone or PC**. Use the existing network, or choose **Setup Wi-Fi** and confirm the temporary switch. Scan the first QR to join the displayed network, then the second QR to open the page. Save the keys, close setup on the device, and test the services after Internet access returns. See the [complete first-time phone instructions](phone-setup.md), including manual entry and a phone's **No internet** message. Current DIY 1.5.18 downloads use the existing-network method.
+**CardputerZero, from 1.5.21:** open **Settings > Keys > Set up from a phone or PC**. Use the existing network, or choose **Setup Wi-Fi** and confirm the temporary switch. Scan the first QR to join the displayed network, then the second QR to open the page. Save the keys, close setup on the device, and test the services after Internet access returns. See the [complete first-time phone instructions](phone-setup.md), including manual entry and a phone's **No internet** message. Current DIY 1.5.18 downloads use the existing-network method.
 
 ## Use a fitted LoRa cap on Gh0st OS
 

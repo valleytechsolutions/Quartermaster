@@ -2,7 +2,7 @@
 
 [Back to Uploads](uploads.md)
 
-**Availability:** temporary **Setup Wi-Fi** is part of the CardputerZero 1.5.21 release. The currently published DIY Pi 1.5.18 package uses the **existing Wi-Fi** method below. Temporary-network controls described for a DIY Pi apply only to a later package that includes this feature.
+**Availability:** temporary **Setup Wi-Fi** is part of CardputerZero releases from 1.5.21. The currently published DIY Pi 1.5.18 package uses the **existing Wi-Fi** method below. Temporary-network controls described for a DIY Pi apply only to a later package that includes this feature.
 
 Open **Settings > Keys > Set up from a phone or PC**. On a DIY Pi, the last row name is **Phone / PC setup**. With a version that includes temporary setup, you can use your existing home network or a temporary **Setup Wi-Fi** network. The temporary network requires built-in Wi-Fi with access-point support and operating-system permission to create a protected hotspot. USB scanning adapters are not used for it.
 

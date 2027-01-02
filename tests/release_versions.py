@@ -5,5 +5,5 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = json.loads((ROOT / "app-builder.json").read_text(encoding="utf-8"))["version"]
-STABLE_VERSION = "1.5.21"  # CardputerZero release documented by this source.
+STABLE_VERSION = "1.5.22"  # CardputerZero release documented by this source.
 PI_VERSION = "1.5.18"  # Corresponding DIY release; physical image acceptance remains separate.

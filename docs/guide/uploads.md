@@ -60,7 +60,7 @@ In versions before 1.4.17, Keys is a tile on the menu, with the key **K**. Its p
 
 For first-time setup, the [phone setup walkthrough](phone-setup.md) covers the existing-network route and **Setup Wi-Fi**, with separate Wi-Fi and page QR codes, manual address entry and recovery steps. Setup Wi-Fi temporarily uses built-in Wi-Fi and requires hotspot support and permission on the installed OS.
 
-Temporary Setup Wi-Fi is included in the forthcoming CardputerZero 1.5.21 release. The published DIY Pi 1.5.18 package uses the existing-network steps below.
+Temporary Setup Wi-Fi is included in CardputerZero releases from 1.5.21. The published DIY Pi 1.5.18 package uses the existing-network steps below.
 
 1. Join the Cardputer to Wi-Fi in the CardputerZero settings. Your phone or computer must be on the **same** Wi-Fi.
 2. Open **Settings > Keys**, then press **OK** on the first row, "Set up from a phone or PC".

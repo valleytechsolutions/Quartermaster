@@ -1,6 +1,6 @@
 # Quartermaster user guide
 
-This guide covers Quartermaster 1.5.21 on the M5Stack CardputerZero and the shared application features. [Stopping a wardrive](new-features.md#stop-a-wardrive-with-aircraft-reception) now tells the aircraft receiver to shut down before the app waits for Wi-Fi scans to finish. A final checkpoint helps recover the last aircraft sightings if saving is interrupted.
+This guide covers Quartermaster 1.5.22 on the M5Stack CardputerZero and the shared application features. [Stopping a wardrive](new-features.md#stop-a-wardrive-with-aircraft-reception) now tells the aircraft receiver to shut down before the app waits for Wi-Fi scans to finish. A final checkpoint helps recover the last aircraft sightings if saving is interrupted.
 
 USB discovery runs in the background. If Wardrive or Recon has to wait, see [Waiting for stable radios](wifi-adapters.md#waiting-for-stable-radios).
 

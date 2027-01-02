@@ -45,9 +45,11 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds sup
 
 ## Which Quartermaster do I need?
 
-This page is for Quartermaster 1.5.21.
+This page is for Quartermaster 1.5.22.
 
-When you [stop a wardrive](docs/guide/new-features.md#stop-a-wardrive-with-aircraft-reception), Quartermaster 1.5.21 asks the aircraft receiver to shut down while Wi-Fi scans finish. After reading the remaining messages, the receiver writes a final checkpoint to help recover the last sightings if saving is interrupted.
+During a drive, a USB Wi-Fi adapter that stopped now [joins channel sharing again](docs/guide/wifi-adapters.md#three-or-more-adapters), and the others keep dividing the channels meanwhile. Quartermaster also says when a [USB hub drops its devices or the USB port is full](docs/guide/wifi-adapters.md#the-usb-port-limit).
+
+When you [stop a wardrive](docs/guide/new-features.md#stop-a-wardrive-with-aircraft-reception), Quartermaster asks the aircraft receiver to shut down while Wi-Fi scans finish. After reading the remaining messages, the receiver writes a final checkpoint to help recover the last sightings if saving is interrupted.
 
 The updater also recognizes the radio service's verified private runtime directory. If an older installed version reports **Radio recovery state is redirected**, follow the [manual update guidance](docs/guide/install.md) once to install the correction.
 
@@ -65,11 +67,11 @@ Per-adapter band choices remain available under Hardware and constrain the share
 USB monitor mode remains separately selectable, and upgrades preserve saved settings.
 See the [changelog](CHANGELOG.md) for the changes and validation limits.
 
-The screenshots use rendered sample data. See [what changed in 1.5.21](CHANGELOG.md#1521).
+The screenshots use rendered sample data. See [what changed in 1.5.22](CHANGELOG.md#1522).
 
 Quartermaster runs on the M5Stack CardputerZero and on a Raspberry Pi with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix) for ROCKNIX.
 
-Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.21 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.21) is the stable application release and keeps the **Latest** badge. The [1.5.18 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) is marked **Pre-release** until it has been tried on a real Pi. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
+Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.22 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.22) is the stable application release and keeps the **Latest** badge. The [1.5.18 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) is marked **Pre-release** until it has been tried on a real Pi. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
 
 The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
@@ -168,7 +170,7 @@ New to Quartermaster? The [user guide](docs/guide/README.md) explains everything
 - [Optional RTL-SDR V4/V4L host tools](docs/guide/rtl-host-tools.md): matched tools and library, explicit selection and rollback without replacing system drivers.
 - [FM and AM receiver selection](docs/guide/listen-receivers.md): RTL-SDR and HackRF listening, receiver limits and validation status.
 
-- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.21.
+- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.22.
 - [Quartermaster in RaspyJack](docs/guide/raspyjack.md): install, update and open it from the RaspyJack menu.
 - [Install and update](docs/guide/install.md) · [First start and the GPS](docs/guide/first-start.md) · [The wardrive screen and keys](docs/guide/wardrive.md) · [Settings](docs/guide/settings.md)
 - [Enter upload keys from a phone](docs/guide/phone-setup.md): existing Wi-Fi, temporary setup Wi-Fi, both QR steps and recovery.
@@ -228,7 +230,7 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. An installed app offers **Install** after verifying a matching stable GitHub package and its SHA256 digest. Installation asks for confirmation, requires recording and node work to stop, and preserves settings and logs. Older releases only check. See [the update flow and refusal messages](docs/guide/install.md#install-after-confirmation).
 
-The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.21, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.21 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.21) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
+The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.22, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.22 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.22) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
 
 ### On a DIY Raspberry Pi
 
@@ -555,7 +557,7 @@ Each site gives you a key on its own website. Uploads never need your password. 
 
 **From your phone or PC (easiest).** Open **Settings > Keys** and press **OK** on the first row. On a DIY Pi, that row is **Phone / PC setup**. Use the same Wi-Fi as your phone and scan the page QR, or choose **Setup Wi-Fi** to create a temporary protected network on supported systems. That route has **two QR steps**: join Wi-Fi first, then open the page. Paste your keys and press **Save keys**. The [first-time phone setup walkthrough](docs/guide/phone-setup.md) includes the exact controls, password and manual-address fallback, No internet messages, session expiry and how to restore Home Wi-Fi. The page closes when you leave setup or after 15 minutes, and shows saved keys only in masked form.
 
-Temporary Setup Wi-Fi is included in the CardputerZero 1.5.21 release. The published DIY Pi 1.5.18 package uses the existing-network route.
+Temporary Setup Wi-Fi is included in CardputerZero releases from 1.5.21. The published DIY Pi 1.5.18 package uses the existing-network route.
 
 On a DIY Pi, hold **K3** and choose **Address and PIN** for the full address to type into your phone's browser. **K2** returns to the QR, and another **K2** closes setup.
 
@@ -1141,7 +1143,7 @@ On a long drive, memory pressure is checked against the combined detailed Wi-Fi 
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.5.21,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.5.22,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
