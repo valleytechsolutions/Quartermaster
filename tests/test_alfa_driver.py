@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
+import shutil
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,11 +35,14 @@ def system(tmp_path, monkeypatch):
         return head + "\n" if tool == "modinfo" else rest
 
     monkeypatch.setattr(driver, "_output", output)
-    monkeypatch.setattr(driver, "_depmod", lambda release: calls.append(release) or True)
+    monkeypatch.setattr(driver, "_depmod", lambda release, *options: calls.append(release) or True)
 
-    def kernel(release, symbols=None):
+    def kernel(release, symbols=None, own_crc=1):
         folder = modules / release
-        (folder / "kernel").mkdir(parents=True)
+        own = folder / driver.MT76 / "mt7921/mt7921u.ko.xz"
+        own.parent.mkdir(parents=True)
+        own.write_text("\n0x%08x\tmt76_free_device\n" % own_crc)
+        (folder / "modules.dep").write_text("the list from before\n")
         if symbols is not None:
             (folder / "build").mkdir()
             (folder / "build/Module.symvers").write_text("".join(
@@ -78,29 +83,93 @@ def test_a_build_that_stopped_matching_is_taken_away(system):
     folder = kernel(NEXT, {"mt76_free_device": 1, "usb_put_dev": 2})
     run("install", NEXT)
     (folder / "build/Module.symvers").write_text("0x00000005\tusb_put_dev\tvmlinux\tEXPORT_SYMBOL\t\n")
-    assert "own driver" in run("install", NEXT) and not placed(folder) and calls == [NEXT, NEXT]
+    assert "own driver" in run("install", NEXT) and not placed(folder) and calls == [NEXT] * 3
 
 
-@pytest.mark.parametrize("name", ("mt7921u.ko", "dkms/mt7921u.ko.xz"))
+@pytest.mark.parametrize("name", ("updates/mt7921u.ko", "updates/dkms/mt7921u.ko.xz", "extra/mt7921u.ko"))
 def test_a_driver_somebody_else_installed_stays(system, name):
     kernel, run, calls = system
-    other = kernel(OURS) / "updates" / name
+    other = kernel(OURS) / name
     other.parent.mkdir(parents=True)
     other.write_text("1.0\n")
     assert "left alone" in run("install", OURS) and other.read_text() == "1.0\n"
     assert run("remove", OURS) == "nothing to remove" and other.is_file() and not calls
 
 
-def test_a_failed_module_list_changes_nothing(system, monkeypatch):
+def broken_depmod(works=0):
+    """A full disk: depmod leaves a cut off list and then says that it failed."""
+    runs = []
+
+    def depmod(release, *options):
+        runs.append(release)
+        if len(runs) <= works:
+            return True
+        (depmod.folder / "modules.dep").write_text("")
+        return False
+
+    return depmod
+
+
+@pytest.mark.parametrize("works", (0, 1))
+def test_a_failed_module_list_changes_nothing(system, monkeypatch, works):
     kernel, run, _ = system
     folder = kernel(OURS)
-    monkeypatch.setattr(driver, "_depmod", lambda release: False)
-    assert run("install", OURS) == driver.FAILED and not placed(folder)
     place = folder / "updates/mt7921u.ko"
+
+    def fail(works=0):
+        depmod = broken_depmod(works)
+        depmod.folder = folder
+        monkeypatch.setattr(driver, "_depmod", depmod)
+
+    fail()
+    assert run("install", OURS) == driver.FAILED and not placed(folder)
     place.write_text("quartermaster-0\n")
+    fail()
     assert run("install", OURS) == driver.FAILED and place.read_text() == "quartermaster-0\n"
+    fail(works)
     assert run("remove", OURS) == driver.FAILED and place.read_text() == "quartermaster-0\n"
-    assert [path.name for path in place.parent.iterdir()] == ["mt7921u.ko"]
+    assert (folder / "modules.dep").read_text() == "the list from before\n"
+    assert sorted(path.name for path in folder.iterdir()) == ["kernel", "modules.dep", "updates"]
+
+
+def test_nothing_starts_on_a_nearly_full_disk(system, monkeypatch):
+    kernel, run, calls = system
+    folder = kernel(OURS)
+    monkeypatch.setattr(driver.shutil, "disk_usage", lambda path: SimpleNamespace(free=driver.ROOM - 1))
+    assert run("install", OURS) == driver.FAILED and not placed(folder) and not calls
+
+
+@pytest.mark.parametrize("action, stop", (("install", 1), ("remove", 1), ("remove", 2)))
+@pytest.mark.parametrize("then", ("install", "remove"))
+def test_a_power_cut_is_cleaned_up_by_the_next_run(system, monkeypatch, action, stop, then):
+    kernel, run, calls = system
+    folder = kernel(OURS)
+    if action == "remove":
+        run("install", OURS)
+    runs, working = [], driver._depmod
+
+    def cut(release, *options):
+        runs.append(release)
+        if len(runs) == stop:
+            (folder / "modules.dep").write_text("half")
+            raise KeyboardInterrupt
+        return True
+
+    monkeypatch.setattr(driver, "_depmod", cut)
+    with pytest.raises(KeyboardInterrupt):
+        run(action, OURS)
+    monkeypatch.setattr(driver, "_depmod", working)
+    calls.clear()
+    run(then, OURS)
+    assert placed(folder) is (then == "install") and calls
+    assert (folder / "modules.dep").read_text() == "the list from before\n"
+    assert not list(folder.glob(driver.UNDO + "*"))
+
+
+def test_without_headers_the_kernels_own_drivers_must_agree(system):
+    kernel, run, calls = system
+    folder = kernel(OURS, own_crc=7)
+    assert "own driver" in run("install", OURS) and not placed(folder) and not calls
 
 
 def test_a_failed_removal_is_reported_to_the_package_manager(monkeypatch, capsys):
@@ -124,14 +193,14 @@ def test_a_driver_installed_later_takes_over(system):
     other = folder / "updates/dkms/mt7921u.ko"
     other.parent.mkdir()
     other.write_text("1.0\n")
-    assert "left alone" in run("install", OURS) and not placed(folder) and other.is_file() and calls == [OURS, OURS]
+    assert "left alone" in run("install", OURS) and not placed(folder) and other.is_file() and calls == [OURS] * 3
 
 
 def test_removal_reaches_a_kernel_that_is_gone(system):
     kernel, run, calls = system
     folder = kernel(OURS)
     run("install", OURS)
-    (folder / "kernel").rmdir()
+    shutil.rmtree(folder / "kernel")
     assert driver.releases("install", folder.parent) == [] and driver.releases("remove", folder.parent) == [OURS]
     assert run("remove", OURS) == "removed" and not placed(folder) and calls == [OURS]
 

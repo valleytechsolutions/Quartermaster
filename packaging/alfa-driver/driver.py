@@ -18,7 +18,10 @@ BUILD = "quartermaster"
 STORE = Path("/usr/lib/quartermaster-alfa-driver/modules")
 MODULES = Path("/lib/modules")
 RELEASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+~_-]*\Z")
-FAILED = "the module list could not be updated, nothing was changed"
+MT76 = "kernel/drivers/net/wireless/mediatek/mt76"
+UNDO = ".quartermaster-alfa-driver"
+ROOM = 32 << 20     # a full disk leaves depmod with a cut off list, and then no module loads
+FAILED = "the module list could not be updated, nothing was changed. Is the disk full?"
 SYMBOL = re.compile(r"0x([0-9a-f]+)\s+(\S+)")
 
 
@@ -38,28 +41,36 @@ def needed(path):
     return {name: int(crc, 16) for crc, name in SYMBOL.findall(_output("modprobe", "--dump-modversions", str(path)))}
 
 
-def offered(folder):
+def _headers(folder):
     """The symbol versions of a kernel, from its headers package. Empty when it is not installed."""
     try:
         lines = (folder / "build" / "Module.symvers").read_text().splitlines()
     except (OSError, UnicodeError):
         return {}
+    return {match[2]: int(match[1], 16) for match in map(SYMBOL.match, lines) if match}
+
+
+def _drivers(folder):
+    """The symbol versions that the kernel's own MediaTek drivers were built with."""
     found = {}
-    for line in lines:
-        match = SYMBOL.match(line)
-        if match:
-            found[match[2]] = int(match[1], 16)
+    for path in sorted((folder / MT76).glob("**/*.ko*")):
+        found.update(needed(path))
     return found
+
+
+def _fits(path, symbols, partly=False):
+    wanted = needed(path)
+    known = {name: crc for name, crc in wanted.items() if name in symbols}
+    return bool(known) and (partly or len(known) == len(wanted)) and all(symbols[name] == crc for name, crc in known.items())
 
 
 def choose(release, folder, store=STORE):
     """The build for exactly this kernel, or one whose every symbol version matches it."""
-    exact, symbols = store / release / (NAME + ".ko"), offered(folder)
+    exact, symbols = store / release / (NAME + ".ko"), _headers(folder)
     if not symbols:
-        return exact if exact.is_file() else None
+        return exact if exact.is_file() and _fits(exact, _drivers(folder), partly=True) else None
     for path in [exact] + sorted(store.glob("*/%s.ko" % NAME), reverse=True):
-        wanted = needed(path)
-        if wanted and all(symbols.get(name) == crc for name, crc in wanted.items()):
+        if _fits(path, symbols):
             return path
     return None
 
@@ -74,66 +85,111 @@ def ours(path):
 
 def others(folder):
     """Another mt7921u that somebody installed for this kernel: theirs wins."""
-    return [path for path in (folder / "updates").glob("**/%s.ko*" % NAME) if path != target(folder) or not ours(path)]
+    places = [path for path in folder.iterdir() if path.is_dir() and not path.name.startswith(".") and
+              path.name not in ("kernel", "build", "source")]
+    return [path for place in places for path in place.glob("**/%s.ko*" % NAME)
+            if path != target(folder) or not ours(path)]
 
 
 def install(release, modules=MODULES, store=STORE):
     folder = modules / release
     if not RELEASE.match(release) or not (folder / "kernel").is_dir():
         return "no such kernel"
-    place = target(folder)
-    if others(folder):
-        if place.is_file() and ours(place) and not _put(None, place, release):
-            return FAILED
+    _finish(folder)
+    found, source = others(folder), None
+    if not found:
+        source = choose(release, folder, store)
+    if (source is not None or ours(target(folder))) and not _change(source, folder):
+        return FAILED
+    if found:
         return "another mt7921u driver is installed, left alone"
-    source = choose(release, folder, store)
-    if source is None:
-        if place.is_file() and not _put(None, place, release):
-            return FAILED
-        return "no matching build, using the kernel's own driver"
-    return "installed" if _put(source, place, release) else FAILED
+    return "installed" if source is not None else "no matching build, using the kernel's own driver"
 
 
 def remove(release, modules=MODULES):
-    place = target(modules / release)
-    if not RELEASE.match(release) or not place.is_file() or not ours(place):
+    folder = modules / release
+    if not RELEASE.match(release) or not folder.is_dir():
         return "nothing to remove"
-    if (modules / release / "kernel").is_dir():
-        return "removed" if _put(None, place, release) else FAILED
-    place.unlink()
-    return "removed"
+    _finish(folder)
+    if not ours(target(folder)):
+        return "nothing to remove"
+    if not (folder / "kernel").is_dir():
+        target(folder).unlink()
+        return "removed"
+    return "removed" if _change(None, folder) else FAILED
 
 
-def _put(source, place, release):
-    """Put source (or nothing) in place and index it. On failure the file before it comes back with its index."""
-    place.parent.mkdir(exist_ok=True)
-    waiting, before = (place.with_name("." + place.name + end) for end in (".new", ".old"))
-    before.unlink(missing_ok=True)
-    if source is not None:
-        shutil.copyfile(source, waiting)
-        waiting.chmod(0o644)
-        with open(waiting, "rb") as written:
-            os.fsync(written.fileno())
-    if place.is_file():
-        os.link(place, before)
-    if source is not None:
-        os.replace(waiting, place)
-    else:
-        place.unlink()
-    done = _depmod(release)
-    if not done:
-        if before.is_file():
-            os.replace(before, place)
+def _change(source, folder):
+    """Put source (or nothing) in place and list it. On failure the driver and the lists from before come back."""
+    place, undo, waiting = target(folder), folder / UNDO, folder / (UNDO + ".new")
+    try:
+        if shutil.disk_usage(folder).free < ROOM:
+            return False
+        waiting.mkdir()
+        for path in folder.glob("modules.*"):
+            shutil.copy2(path, waiting)
+        if place.is_file():
+            shutil.copy2(place, waiting / "before")
         else:
-            place.unlink()
-        _depmod(release)
-    before.unlink(missing_ok=True)
+            (waiting / "absent").touch()
+        os.sync()
+        os.rename(waiting, undo)
+    except OSError:
+        shutil.rmtree(waiting, ignore_errors=True)
+        return False
+    try:
+        if source is None:
+            # List the kernel's own driver first, so the list never names a file that is gone.
+            (undo / "search.conf").write_text("search built-in updates\n")
+            done = _depmod(folder.name, "-C", str(undo / "search.conf"))
+            if done:
+                place.unlink()
+        else:
+            place.parent.mkdir(exist_ok=True)
+            shutil.copyfile(source, undo / "next")
+            (undo / "next").chmod(0o644)
+            os.replace(undo / "next", place)
+            done = True
+        done = done and _depmod(folder.name)
+    except OSError:
+        done = False
+    if not done:
+        _restore(folder)
+    _forget(folder)
     return done
 
 
-def _depmod(release):
+def _forget(folder):
+    os.sync()
+    waiting = folder / (UNDO + ".new")
+    os.rename(folder / UNDO, waiting)
+    shutil.rmtree(waiting, ignore_errors=True)
+
+
+def _restore(folder):
+    """Only renames and deletions: this must work on a full disk, and again after it was interrupted itself."""
+    place, undo = target(folder), folder / UNDO
+    if (undo / "before").is_file():
+        os.replace(undo / "before", place)
+    elif (undo / "absent").is_file():
+        place.unlink(missing_ok=True)
+    for path in undo.glob("modules.*"):
+        os.replace(path, folder / path.name)
+
+
+def _finish(folder):
+    """Clean up after a change that was interrupted, for example by a power cut."""
+    shutil.rmtree(folder / (UNDO + ".new"), ignore_errors=True)
+    if (folder / UNDO).is_dir():
+        _restore(folder)
+        _forget(folder)
+        if shutil.disk_usage(folder).free >= ROOM:
+            _depmod(folder.name)
+
+
+def _depmod(release, *options):
     try:
-        return subprocess.run(["depmod", release], timeout=300, check=False).returncode == 0
+        return subprocess.run(["depmod", *options, release], timeout=300, check=False).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -142,7 +198,8 @@ def releases(action, modules=MODULES):
     """Every installed kernel, and for a removal also what is left of a kernel that is gone."""
     try:
         return sorted(path.name for path in modules.iterdir()
-                      if (path / "kernel").is_dir() or action == "remove" and target(path).is_file())
+                      if (path / "kernel").is_dir() or
+                      action == "remove" and (target(path).is_file() or (path / UNDO).is_dir()))
     except OSError:
         return []
 
@@ -154,8 +211,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     act, failed = install if args.action == "install" else remove, False
     for release in [args.release] if args.release else releases(args.action):
-        result = act(release)
-        failed = failed or result == FAILED
+        try:
+            result = act(release)
+        except OSError as error:
+            result = "%s. %s" % (FAILED, error)
+        failed = failed or result.startswith(FAILED)
         print("mt7921u for %s: %s" % (release, result))
     return int(failed and args.action == "remove")
 
