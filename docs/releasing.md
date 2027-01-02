@@ -76,7 +76,7 @@ For an aligned CardputerZero and DIY release, run this from a checkout containin
 python tools/release_status.py --version 1.5.18 --json build/release-status.json --markdown build/release-status.md
 ```
 
-This command assumes both platforms use the specified version. The 1.5.20 CardputerZero release keeps
+This command assumes both platforms use the specified version. The 1.5.21 CardputerZero release keeps
 DIY downloads at 1.5.18. Verify the requested CardputerZero destinations and the existing DIY links
 separately; do not publish a new Pi package or image to make the combined-version check pass.
 

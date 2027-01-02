@@ -45,9 +45,13 @@ Plug in your radios and a GPS, press one key, and drive. Quartermaster finds sup
 
 ## Which Quartermaster do I need?
 
-This page is for Quartermaster 1.5.20.
+This page is for Quartermaster 1.5.21.
 
-Quartermaster 1.5.20 checks USB devices in the background so you can use the controls while an adapter starts. Wardrive and Recon check the connected radios against the last complete list before starting. If you see **Waiting for stable radios**, [check Hardware before trying again](docs/guide/wifi-adapters.md#waiting-for-stable-radios).
+When you [stop a wardrive](docs/guide/new-features.md#stop-a-wardrive-with-aircraft-reception), Quartermaster 1.5.21 asks the aircraft receiver to shut down while Wi-Fi scans finish. After reading the remaining messages, the receiver writes a final checkpoint to help recover the last sightings if saving is interrupted.
+
+The updater also recognizes the radio service's verified private runtime directory. If an older installed version reports **Radio recovery state is redirected**, follow the [manual update guidance](docs/guide/install.md) once to install the correction.
+
+Quartermaster checks USB devices in the background so you can use the controls while an adapter starts. Wardrive and Recon check the connected radios against the last complete list before starting. If you see **Waiting for stable radios**, [check Hardware before trying again](docs/guide/wifi-adapters.md#waiting-for-stable-radios).
 
 Since 1.5.19, Quartermaster shares channels across [up to six eligible USB Wi-Fi adapters](docs/guide/wifi-adapters.md#three-or-more-adapters), keeps helper-capacity waits separate from radio failures, and confirms [top-connector USB switching](docs/guide/top-connector.md#choices-and-status) before remembering success. Auto adapters can keep ordinary scanning while waiting when safe fallback is available; selected bands are never widened to get around a wait. Sustained mixed-device USB operation with continuous GPS still needs physical acceptance. It keeps the remembered [Scout/LoRa cap switching](docs/guide/switch-cap.md) on supported CardputerZero hosts, [in-app package updates](docs/guide/install.md) and explicit [RTL-SDR/HackRF FM and AM receiver selection](docs/guide/listen-receivers.md). Switching an already fitted cap closes and reopens Quartermaster without another system reboot. After a normal reboot, the app opens its normal menu with header use paused; independent radios and USB GPS remain available, including when no cap is fitted. Use Switch cap to activate the fitted cap when needed. The verified selection then continues across app restarts in that boot. The screen reports ownership or preparation problems instead of guessing which cap is fitted.
 
@@ -61,12 +65,11 @@ Per-adapter band choices remain available under Hardware and constrain the share
 USB monitor mode remains separately selectable, and upgrades preserve saved settings.
 See the [changelog](CHANGELOG.md) for the changes and validation limits.
 
-The screenshots use rendered sample data. Check the [changelog](CHANGELOG.md#1520) for the changes
-and the hardware checks that remain open.
+The screenshots use rendered sample data. See [what changed in 1.5.21](CHANGELOG.md#1521).
 
 Quartermaster runs on the M5Stack CardputerZero and on a Raspberry Pi with a Waveshare LCD HAT, a small screen with a joystick and three buttons. Find your device in the table below, or see the [experimental R36MAX port](#on-an-r36max-with-rocknix) for ROCKNIX.
 
-Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.20 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.20) is the stable application release and keeps the **Latest** badge. The [1.5.18 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) is marked **Pre-release** until it has been tried on a real Pi. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
+Each platform has its own package and release, so their version numbers can differ. [Quartermaster 1.5.21 for CardputerZero](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.21) is the stable application release and keeps the **Latest** badge. The [1.5.18 Waveshare DIY release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/pi-v1.5.18) is marked **Pre-release** until it has been tried on a real Pi. DIY releases never take the **Latest** badge. Scout Cap support is limited to supported, prepared CardputerZero hosts. Its [hardware guide](docs/Scout-Cap.md) explains the available connection checks, USB node profile and GPIO setup limits.
 
 The **About** screen shows which version you have, and the [changelog](CHANGELOG.md) says what each version brought. About is the last line of **Settings**. In versions before 1.4.0 it is a tile on the menu.
 
@@ -165,9 +168,10 @@ New to Quartermaster? The [user guide](docs/guide/README.md) explains everything
 - [Optional RTL-SDR V4/V4L host tools](docs/guide/rtl-host-tools.md): matched tools and library, explicit selection and rollback without replacing system drivers.
 - [FM and AM receiver selection](docs/guide/listen-receivers.md): RTL-SDR and HackRF listening, receiver limits and validation status.
 
-- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.20.
+- [New features, step by step](docs/guide/new-features.md): short directions for everything added from 1.5.0 to 1.5.21.
 - [Quartermaster in RaspyJack](docs/guide/raspyjack.md): install, update and open it from the RaspyJack menu.
 - [Install and update](docs/guide/install.md) · [First start and the GPS](docs/guide/first-start.md) · [The wardrive screen and keys](docs/guide/wardrive.md) · [Settings](docs/guide/settings.md)
+- [Enter upload keys from a phone](docs/guide/phone-setup.md): existing Wi-Fi, temporary setup Wi-Fi, both QR steps and recovery.
 - [Languages](docs/guide/languages.md): separate regional packs, English fallback and translation review.
 - [Wi-Fi adapters](docs/guide/wifi-adapters.md) · [Power and USB hubs](docs/guide/power.md) · [Getting the most networks](docs/guide/more-networks.md) · [Deep scan](docs/guide/deep-scan.md)
 - [6 GHz availability on Linux](docs/guide/six-ghz.md): OS country, driver limits, read-only diagnostics and DIY setup.
@@ -224,7 +228,7 @@ Restart the Cardputer once after the first install, then open **Quartermaster** 
 
 **Settings > Check for updates** tells you when a newer version is out. An installed app offers **Install** after verifying a matching stable GitHub package and its SHA256 digest. Installation asks for confirmation, requires recording and node work to stop, and preserves settings and logs. Older releases only check. See [the update flow and refusal messages](docs/guide/install.md#install-after-confirmation).
 
-The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.20, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.20 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.20) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
+The AppStore and the one command above use stable CardputerZero builds. If you have an older version than 1.5.21, check **About** and refresh the store if an update has not appeared yet. GitHub's [1.5.21 release](https://github.com/valleytechsolutions/Quartermaster/releases/tag/v1.5.21) also provides the package and its checksum. Older releases may lack features such as **Power guard**, **Stop, don't save** or the aircraft viewer.
 
 ### On a DIY Raspberry Pi
 
@@ -307,7 +311,7 @@ Both versions do all of this, except LoRa mesh and a GPS on the Cap LoRa-1262 or
 
 **And more**
 
-- **Drive Alerts.** While you wardrive, a banner and a tone warn you about Flock cameras, Axon body cams, Meta glasses and any other kind you pick, from what the wardrive already hears. Each kind can have its own tone, out of 22, such as a siren for body cameras and a crow caw for Flock cameras. See [Drive Alerts](#drive-alerts).
+- **Drive Alerts.** While you wardrive, a banner and a tone warn you about Flock cameras, Axon body cams, Meta glasses and any other kind you pick, from what the wardrive already hears. Each kind can have its own tone, out of 23, such as a siren for body cameras and a crow caw for Flock cameras. See [Drive Alerts](#drive-alerts).
 - **Recon.** A separate mode that watches for ALPR and Flock cameras, body cameras, doorbell and security cameras, Meta glasses, trackers such as AirTag, Samsung SmartTag, Google Find Hub tags and Tile, Remote ID drones and more. It grades the evidence, warns you, tells you if a device seems to follow you, and has a fox hunt to walk it down: pick a device and every radio listens for it alone, with a heat scale from Very cold to Holy moly! and beeps that come faster as you close in.
 - **One job at a time.** Recon and a wardrive never run together, so every radio does one job well. Drive Alerts use no radio of their own.
 - **Four themes.** Dark, the classic black and gold, and Light, BWM and WDGWars. See [Themes](#themes).
@@ -549,7 +553,11 @@ Each site gives you a key on its own website. Uploads never need your password. 
 
 **Where the keys are.** **Keys** is in **Settings**, the line above **About**. From the menu, press **S**, move up twice and press **OK**. On a DIY Pi, open **Settings**, move the joystick up twice and press **OK**. In versions before 1.4.17, Keys is a tile on the menu, with the key **K**.
 
-**From your phone or PC (easiest).** Open **Settings > Keys** and press **OK** on the first row. On a DIY Pi, that row is **Phone / PC setup**. Scan the QR code, or open the address on the screen in a browser, and enter the PIN. On a DIY Pi, the screen shows the QR code and the PIN. To see the address, hold **K3** and choose **Address and PIN**. Paste your keys and press **Save keys**. The page also lets you download logs and paste a list of networks to leave out. It only exists while that screen is open, on your own network, and it never shows a saved key in full, only its last four characters.
+**From your phone or PC (easiest).** Open **Settings > Keys** and press **OK** on the first row. On a DIY Pi, that row is **Phone / PC setup**. Use the same Wi-Fi as your phone and scan the page QR, or choose **Setup Wi-Fi** to create a temporary protected network on supported systems. That route has **two QR steps**: join Wi-Fi first, then open the page. Paste your keys and press **Save keys**. The [first-time phone setup walkthrough](docs/guide/phone-setup.md) includes the exact controls, password and manual-address fallback, No internet messages, session expiry and how to restore Home Wi-Fi. The page closes when you leave setup or after 15 minutes, and shows saved keys only in masked form.
+
+Temporary Setup Wi-Fi is included in the CardputerZero 1.5.21 release. The published DIY Pi 1.5.18 package uses the existing-network route.
+
+On a DIY Pi, hold **K3** and choose **Address and PIN** for the full address to type into your phone's browser. **K2** returns to the QR, and another **K2** closes setup.
 
 **On the Cardputer.** Open **Settings > Keys**, pick a key, press **OK** and type it. Press **T** to test it. A symbol is typed with **Sym** and the key it is printed on, or picked from the list that **Tab** opens.
 
@@ -1132,7 +1140,7 @@ On a long drive, memory pressure is checked against the combined detailed Wi-Fi 
 Every log starts with a header that names the app:
 
 ```
-WigleWifi-1.6,appRelease=Quartermaster 1.5.20,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
+WigleWifi-1.6,appRelease=Quartermaster 1.5.21,model=CardputerZero,release=...,device=Quartermaster,display=320x170,board=M5Stack CardputerZero,brand=Valleytech Solutions,star=Sol,body=3,subBody=0
 ```
 
 On a DIY Pi, `model` and `board` name the Pi, such as Raspberry Pi Zero 2 W Rev 1.0, and `display` is `128x128` or `240x240`.
@@ -1198,7 +1206,7 @@ While you wardrive, Quartermaster can warn you about the devices you pick, from 
 </p>
 
 - **What alerts.** Out of the box: Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms. **Settings > Alert me about** turns every other kind on or off, from ALPR and Ring cameras to AirTags, Samsung, Google and Tile trackers, evil twin APs, hacker hardware, LoRaWAN networks and adult devices.
-- **Tones.** Fresh settings use Crow caw for Flock cameras, Siren for Axon body cams, Ping for Meta glasses, Oo la la for adult devices and Blip for the other kinds. There are 22 tones and Silent. The choices include Power up, Arcade alarm, Pixel sprint, Bit boost, Beacon fanfare, Wrist call and a spoken “Yes! Oh my God!” alert. [Choosing kinds and tones](docs/guide/alerts.md#choosing-kinds-and-tones) says what each one sounds like. An upgrade keeps your saved choices. The one exception: if adult devices still have Wolf whistle, their old tone, 1.4.19 gives them Oo la la. To change just one, open **Alert me about**, highlight the kind and use **Z** or **C** to pick and preview its tone. **P** plays it again, **T** mutes that kind and **D** restores all defaults. **Alert tones** turns off Drive Alerts audio. Your own MP3 or WAV files work as tones too: copy them into `~/quartermaster/tones`, or add one from the phone setup page. [Your own sounds](docs/guide/alerts.md#your-own-sounds).
+- **Tones.** Fresh settings use Crow caw for Flock cameras, Siren for Axon body cams, Ping for Meta glasses, Oo la la for adult devices and Blip for the other kinds. There are 23 tones and Silent. The choices include Power up, Arcade alarm, Pixel sprint, Bit boost, Beacon fanfare, Wrist call and a spoken “Yes! Oh my God!” alert. [Choosing kinds and tones](docs/guide/alerts.md#choosing-kinds-and-tones) says what each one sounds like. An upgrade keeps your saved choices. The one exception: if adult devices still have Wolf whistle, their old tone, 1.4.19 gives them Oo la la. To change just one, open **Alert me about**, highlight the kind and use **Z** or **C** to pick and preview its tone. **P** plays it again, **T** mutes that kind and **D** restores all defaults. **Alert tones** turns off Drive Alerts audio. Your own MP3 or WAV files work as tones too: copy them into `~/quartermaster/tones`, or add one from the phone setup page. [Your own sounds](docs/guide/alerts.md#your-own-sounds).
 - **Recon audio.** The separate Recon screen uses these same Flock, body-camera and adult device sound choices and mutes. Other Recon categories use its usual beep. **Settings > Alert sound** controls audio in Recon.
 - **The banner.** A card at the bottom, just above the key hints, for 6 seconds, 10 for a body camera. **Alert position** can put it at the top instead; on the wardrive screen it then sits just under the counters. It never covers the counters, and **OK** still stops the wardrive. **Del** hides it at once; the alert stays in the list and the next new alert still shows. The icon pulses once a second for the first 3 seconds, then stays still. More of the same kind add to the card (×3) instead of replacing it. A more urgent kind takes its place at once; others wait their turn, and several waiting together show as one card, such as "3 new alerts". The wardrive screen counts the alerts, and **A** lists them.
 - **Not too many.** A device alerts once while it is around. Flock and other fixed cameras alert once per drive, however often you pass them; body cameras and other moving devices alert again after they have been gone for 15 minutes (**Alert again (moving devices)**). The log still notes every pass. One camera heard on Wi-Fi and Bluetooth, a Bluetooth device that changes its address, and a Dragon Detector line about a camera the scan just heard are each one alert. Weak hints are saved but do not alert. Most kinds need two sightings first; cameras, Meta glasses, drones, hacker hardware, LoRaWAN networks and My alerts alert at once. A LoRaWAN network alerts once per drive.

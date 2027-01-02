@@ -826,8 +826,12 @@ class Receiver:
         self._thread = threading.Thread(target=self._run, daemon=True, name="aircraft")
         self._thread.start()
 
-    def stop(self):
+    def request_stop(self):
+        """Wake the receiver now. stop() still owns the final join and cleanup."""
         self._stop.set()
+
+    def stop(self):
+        self.request_stop()
         if self._thread is not None and self._thread.ident is not None:
             self._thread.join(self.poll + STOP_WAIT + 5)
         self._end()
@@ -932,6 +936,11 @@ class Receiver:
         except Exception:
             faults.note("Aircraft")
         self._end()
+        # Keep the last drained frames recoverable while the drive waits for other radios.
+        try:
+            self.checkpoint()
+        except OSError:
+            faults.note("Saving the aircraft journal")
 
     def _tick(self):
         if self._stop.is_set():

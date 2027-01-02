@@ -142,9 +142,15 @@ def main(argv=None, *, scout_profile=None):
         if scout_profile is None:
             from quartermaster.nodes.scout_companion_profile import approved as companion_approved
             scout_profile = companion_approved(cardputer=True, cfg=cfg)
-    companion_top_reserved = False
-    if cardputer:
-        companion_top_reserved = bool(cap_startup_reason) or scout_route.reserved(scout_profile, cfg, cardputer=True)
+    companion_top_reserved = bool(cap_startup_reason)
+    if cardputer and not cap_startup_reason:
+        # Routing, power and GPS below all follow this one look at the header's owners.
+        header = cap_startup.inspect()
+        cap_startup_reason = header.reason
+        if cap_startup_reason:
+            scout_profile = None
+        companion_top_reserved = bool(cap_startup_reason) or scout_route.reserved(
+            scout_profile, cfg, cardputer=True, header=header)
     board = topboard.TopBoard(cfg.get("top_board", "standard"), module=cfg.get("top_module", "none"),
                              cardputer=cardputer and not companion_top_reserved)
     usb_gps_serial = os.environ.get("QUARTERMASTER_USB_GPS_SERIAL", "")

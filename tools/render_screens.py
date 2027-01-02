@@ -12,6 +12,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 
 from PIL import features
 
@@ -57,7 +58,8 @@ HAT_TILES = ("menu", "settings", "wardrive", "confirm", "hardware")
 HAT_SLOT, HAT_GAP, HAT_LABEL = 256, 2, 19
 HAT_GROUND = (24, 32, 40)
 DIY = ("menu", "wardrive", "actions", "stop", "stop-no-save", "alert", "hardware", "settings", "logs", "stats",
-       "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "home-wifi", "keyboard", "aircraft",
+       "stats-wigle", "stats-wdgwars", "stats-wardrift", "keys", "phone-setup", "phone-setup-wifi", "phone-setup-page",
+       "home-wifi", "keyboard", "aircraft",
        "aircraft-detail", "aircraft-route", "recon", "about", "node-menu", "biscuit", "biscuit-node", "jcmk",
        "jcmk-pairing", "jcmk-node", "nodes", "node-detail", "flashing", "flashed", "pairing",
        "settings-monitor", "settings-monitor-debug", "settings-no-gps", "settings-no-gps-options",
@@ -105,6 +107,22 @@ class Hat(Display):
     def __init__(self, profile, size):
         super().__init__()
         self.profile, self.width, self.height = profile, size, size
+
+
+def phone_setup_pages(app, shot):
+    """Both new QR steps from a fixed ready fixture: no helper, HTTP or radio."""
+    depth = len(app.stack)
+    page = screens.PhoneSetup(app)
+    page.network = SimpleNamespace(state="ready", error="", server=Site(), close=lambda: None,
+        network=SimpleNamespace(address="10.42.0.1", ssid="Quartermaster-ABCD", password="0123456789ab"))
+    try:
+        app.push(page)
+        shot("phone-setup-wifi")
+        page.join_step = False
+        shot("phone-setup-page")
+    finally:
+        while len(app.stack) > depth:
+            app.pop()
 
 
 class Aircraft:
@@ -1019,6 +1037,7 @@ def diy(root):
         shot("keys")
         press(app, "ENTER")
         shot("phone-setup")
+        phone_setup_pages(app, shot)
         app.push(screens.HomeWifi())
         shot("home-wifi")
         app.pop()
@@ -1580,6 +1599,7 @@ def tour(app, root, shot):
     shot("symbols")
     press(app, "ESC", "ESC", "UP", "UP", "UP", "UP", "ENTER")
     shot("phone-setup")
+    phone_setup_pages(app, shot)
     press(app, "ESC", "ESC", "ESC", "H")
     shot("hardware")
     radio_assignment_screens(app, shot)

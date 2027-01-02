@@ -260,6 +260,8 @@ def _numbers(source, target, counts=(), measures=(), nullable=()):
 
 # Stop + save in order: ending the scans, log parts still being finished, the last part, and the summary.
 SAVE_STEPS = ("radios_seconds", "earlier_parts_seconds", "last_part_seconds", "summary_seconds")
+SOURCE_STOP = ("receiver_requested_at_seconds", "fleet_stop_at_seconds", "fleet_stop_seconds",
+               "receiver_stop_at_seconds", "receiver_stop_seconds")
 
 
 def _report(found):
@@ -300,6 +302,11 @@ def _report(found):
             raise ValueError("Invalid save measurements")
         clean["save_steps"] = {}
         _numbers(found["save_steps"], clean["save_steps"], measures=SAVE_STEPS)
+    if "source_stop" in found:
+        if not isinstance(found["source_stop"], dict):
+            raise ValueError("Invalid source stop measurements")
+        clean["source_stop"] = {}
+        _numbers(found["source_stop"], clean["source_stop"], measures=SOURCE_STOP)
     if "process" in found:
         if not isinstance(found["process"], dict):
             raise ValueError("Invalid process measurements")

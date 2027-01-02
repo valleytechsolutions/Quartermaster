@@ -1873,6 +1873,101 @@ def test_aircraft_are_heard_beside_wifi_and_written_beside_the_wigle_log_at_the_
         "quartermaster_20261118-110640.summary.csv", "quartermaster_20261118-110640.wigle.csv"]
 
 
+@pytest.mark.parametrize("write_fails", [False, True])
+def test_aircraft_winds_down_while_fleet_stop_is_blocked(tmp_path, monkeypatch, noted, write_fails):
+    from quartermaster.aircraft import adsb
+    from tests.fakes import plane
+    entered, release, signaled = threading.Event(), threading.Event(), threading.Event()
+
+    class HeldFleet(FakeFleet):
+        def stop(self):
+            self.requested = drive.aircraft._stop.is_set()
+            entered.set()
+            self.released = release.wait(10)
+
+    drive, fake = sky_drive(tmp_path, fleet=HeldFleet)
+    wait_for(lambda: fake.processes)
+    rx = drive.aircraft
+    fake.air(plane("a1b2c3", 25.2, -77.7))
+    wait_for(lambda: rx.count == 1)
+    rx.checkpoint()
+    assert rx.journal.exists()
+    if write_fails:
+        def full_card(*args):
+            raise OSError(errno.ENOSPC, "card full")
+        monkeypatch.setattr(adsb, "save_journal", full_card)
+
+    def signal_receiver(pid, sig):
+        # The last frame reaches the pipe during shutdown, after the checkpoint.
+        fake.air(plane("c0ffee"))
+        fake.kill(pid, sig)
+        signaled.set()
+
+    final_stop = threading.Event()
+    stop = rx.stop
+
+    def finish_receiver():
+        final_stop.set()
+        stop()
+
+    monkeypatch.setattr(rx, "stop", finish_receiver)
+    rx.kill = signal_receiver
+    stopping = threading.Thread(target=drive.stop)
+    stopping.start()
+    try:
+        assert entered.wait(3) and drive.fleet.requested
+        assert signaled.wait(3)
+        rx._thread.join(3)
+        assert not rx._thread.is_alive() and rx.count == 2
+        assert not final_stop.is_set() and stopping.is_alive() and rx.journal.exists()
+        # Recover a copy before Wi-Fi lets the normal save finish.
+        recovery = tmp_path / "interrupted"
+        recovery.mkdir()
+        shutil.copyfile(rx.journal, recovery / rx.journal.name)
+        recovered, = adsb.recover(recovery)
+        codes = sorted(a["hex"] for a in adsb.load(recovered)["aircraft"])
+        if write_fails:
+            assert isinstance(rx.write_error, OSError) and rx.write_error.errno == errno.ENOSPC
+            assert "Saving the aircraft journal" in noted.read_text()
+            assert codes == ["a1b2c3"]
+        else:
+            assert rx.write_error is None and codes == ["a1b2c3", "c0ffee"]
+    finally:
+        release.set()
+        stopping.join(5)
+    assert drive.fleet.released and final_stop.is_set() and not stopping.is_alive()
+    proc, = fake.processes
+    assert proc.signals == [signal.SIGTERM] and proc.stdout.closed and proc not in adsb._children
+    assert rx.proc is rx._listener is None and not rx.journal.exists()
+    assert sorted(a["hex"] for a in adsb.load(drive.aircraft_path)["aircraft"]) == ["a1b2c3", "c0ffee"]
+    report = performance.read(drive.log_path)
+    times = report["source_stop"]
+    assert 0 <= times["receiver_requested_at_seconds"] <= times["fleet_stop_at_seconds"]
+    assert times["fleet_stop_at_seconds"] + times["fleet_stop_seconds"] <= times["receiver_stop_at_seconds"]
+    assert times["receiver_stop_at_seconds"] + times["receiver_stop_seconds"] <= report["save_steps"]["radios_seconds"]
+    assert sum(report["save_steps"].values()) <= report["save_seconds"]
+
+
+def test_failed_early_request_still_runs_final_receiver_stop(tmp_path, noted, monkeypatch):
+    drive, fake = sky_drive(tmp_path)
+    wait_for(lambda: fake.processes)
+    request = drive.aircraft.request_stop
+    calls = []
+
+    def fail_once():
+        calls.append(True)
+        if len(calls) == 1:
+            raise RuntimeError("early request failed")
+        request()
+
+    monkeypatch.setattr(drive.aircraft, "request_stop", fail_once)
+    drive.stop()
+    assert "Requesting aircraft stop" in noted.read_text()
+    assert len(calls) == 2 and fake.processes[0].signals == [signal.SIGTERM]
+    times = performance.read(drive.log_path)["source_stop"]
+    assert "receiver_requested_at_seconds" not in times and "receiver_stop_seconds" in times
+
+
 def test_with_aircraft_off_no_receiver_is_made(tmp_path):
     def never(*args, **kwargs):
         raise AssertionError("made a receiver")
@@ -2179,6 +2274,115 @@ class SkyStub:
     def finish(self):
         self.calls.append("finish")
         return None
+
+
+def test_delayed_start_stays_cancelled_across_a_drive_restart(tmp_path, monkeypatch):
+    drive = Wardrive(dict(TRACK, adsb=False), FakeGPS(FIX), root=tmp_path, adapters=ADAPTERS,
+                     fleet=QuietFleet, guard=None)
+    drive.start()
+    old = drive._stop
+    wait = old.wait
+    waiting, resume = threading.Event(), threading.Event()
+    workers, started = [], []
+
+    def delayed_wait(timeout=None):
+        if threading.current_thread().name != "wardrive-stagger":
+            return wait(timeout)
+        workers.append(threading.current_thread())
+        waiting.set()
+        resume.wait()
+        return False  # The delay expired before Stop, but the callback has yet to take the lock.
+
+    monkeypatch.setattr(old, "wait", delayed_wait)
+    try:
+        drive._later(1, lambda: started.append("old"))
+        assert waiting.wait(3)
+        drive.discard()
+        drive.start()
+        assert old.is_set() and not drive._stop.is_set()
+        resume.set()
+        workers[0].join(3)
+        assert not workers[0].is_alive()
+        drive._later(0, lambda: started.append("new"))
+        assert started == ["new"]
+    finally:
+        resume.set()
+        drive.discard()
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_auto_discovery_cannot_start_a_receiver_after_its_drive_stops(tmp_path, restart, monkeypatch):
+    entered, release = threading.Event(), threading.Event()
+
+    def discover():
+        entered.set()
+        assert release.wait(10)
+        return ["receiver"]
+
+    drive = Wardrive(dict(TRACK, adsb="auto"), FakeGPS(FIX), root=tmp_path, adapters=ADAPTERS,
+                     fleet=QuietFleet, receiver=SkyStub, sdr=lambda: [], guard=None)
+    monkeypatch.setattr(drive, "_housekeeping", lambda: None)
+    drive.start()
+    drive.sdr = discover
+    worker = threading.Thread(target=drive._follow_sky)
+    worker.start()
+    try:
+        assert entered.wait(3)
+        drive.discard()
+        if restart:
+            drive.sdr = lambda: []
+            drive.start()
+        release.set()
+        worker.join(3)
+        assert not worker.is_alive() and drive.aircraft is None
+        if restart:
+            drive.sdr = lambda: ["receiver"]
+            drive._follow_sky()
+            assert drive.aircraft.journal.exists()
+    finally:
+        release.set()
+        worker.join(3)
+        drive.discard()
+    if restart:
+        # An injected receiver without request_stop still gets its normal final stop.
+        assert drive.aircraft.calls == ["stop", "discard"] and not drive.aircraft.journal.exists()
+
+
+def test_stop_fences_an_auto_receiver_already_starting(tmp_path, monkeypatch):
+    starting, resume = threading.Event(), threading.Event()
+
+    class StartingReceiver(SkyStub):
+        def start(self, epoch):
+            starting.set()
+            assert resume.wait(5)
+            super().start(epoch)
+            self.calls.append("started")
+
+        def request_stop(self):
+            self.calls.append("request")
+
+    drive = Wardrive(dict(TRACK, adsb="auto"), FakeGPS(FIX), root=tmp_path, adapters=ADAPTERS,
+                     fleet=QuietFleet, receiver=StartingReceiver, sdr=lambda: [], guard=None)
+    monkeypatch.setattr(drive, "_housekeeping", lambda: None)
+    drive.start()
+    drive.sdr = lambda: ["receiver"]
+    worker = threading.Thread(target=drive._follow_sky)
+    stopping = threading.Thread(target=drive.discard)
+    worker.start()
+    try:
+        assert starting.wait(2)
+        stopping.start()
+        assert drive._stop.wait(2)
+        assert drive._staged.locked() and not drive.aircraft.calls
+    finally:
+        resume.set()
+        worker.join(3)
+        if stopping.ident is not None:
+            stopping.join(3)
+        else:
+            drive.discard()
+    assert not worker.is_alive() and not stopping.is_alive()
+    assert drive.aircraft.calls == ["started", "request", "stop", "discard"]
 
 
 def recovered(tmp_path, drive, name):

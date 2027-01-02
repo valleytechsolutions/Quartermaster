@@ -49,7 +49,8 @@ CARDPUTER_ONLY = frozenset(("nodes/scout_status.py", "nodes/scout_usb.py", "node
 # never runs apt-get update, so asking for it could stop the whole install. The Hardware screen names it instead.
 # Both targets create the helper's dedicated nonlogin account with adduser.
 DEPENDS = ("python3 (>= 3.11), python3-pil, python3-numpy, python3-serial, python3-dbus, iw, iproute2, "
-           "ca-certificates, network-manager, adduser, bluez, alsa-utils, rtl-sdr, libusb-1.0-0, python3-spidev, "
+           "ca-certificates, network-manager (>= 1.42), dnsmasq-base, nftables | iptables, wpasupplicant, "
+           "adduser, bluez, alsa-utils, rtl-sdr, libusb-1.0-0, python3-spidev, "
            "python3-smbus | python3-smbus2, python3-libgpiod, python3-cryptography, usb-modeswitch")
 WIFI_FIRMWARE = ("firmware-realtek", "firmware-mediatek", "firmware-atheros")
 # Linux reads each country's channels from wireless-regdb. iw and NetworkManager only recommend it, and without it a
@@ -167,6 +168,7 @@ def build(out, target="cardputer"):
             shutil.copytree(HERE / "tools/scout_gpio_trial", support / "scout_gpio_trial")
             shutil.copytree(HERE / "tools/cap_runtime", support / "cap_runtime")
         copy_linux_text(HERE / "tools/update_client.py", support / "update_client.py")
+        copy_linux_text(HERE / "tools/phone_setup_network.py", support / "phone_setup_network.py")
         if not pi and not compileall.compile_dir(str(app_dir), quiet=1,
                                                  ddir="/%s/apps/%s" % (PREFIX, pkg),
                                                  invalidation_mode=py_compile.PycInvalidationMode.CHECKED_HASH):

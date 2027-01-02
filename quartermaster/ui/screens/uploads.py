@@ -213,13 +213,94 @@ class PhoneSetup(Screen):
         self.addresses = []
         self.checked = 0.0
         self.code = (None, None)
+        self.network = None
+        self.join_step = True
         self.check(app)
 
     def hints(self, app):
-        return [("Esc", ui_message("Close the page"))]
+        if self.network is not None:
+            if self.network.state == "closed":
+                return [("L", ui_message("Same-network page")), ("Esc", ui_message("Close the page"))]
+            if self.network.state != "ready":
+                return [("Esc", ui_message("Cancel setup"))]
+            return [("OK", ui_message("Page QR") if self.join_step else ui_message("Wi-Fi QR")),
+                    ("Esc", ui_message("Close the page"))]
+        if app.square and app.square.handheld:
+            return [("Esc", ui_message("Close the page"))]
+        return [("W", ui_message("Setup Wi-Fi")), ("Esc", ui_message("Close the page"))]
+
+    def handle(self, key, app):
+        if key == "L" and self.network is not None and self.network.state == "closed":
+            self.network, self.server, self.error = None, None, ""
+            self.code, self.addresses = (None, None), []
+            self.check(app)
+            return True
+        if key == "ENTER" and self.network is not None and self.network.state == "ready":
+            self.join_step = not self.join_step
+            return True
+        if key == "W" or (key == "ENTER" and not self.addresses and not self.error):
+            if app.square and app.square.handheld:
+                return True
+            reason = app.phone_setup_blocked()
+            if reason:
+                app.toast(reason, AMBER)
+                return True
+            app.confirm(ui_message("Start setup Wi-Fi?"), ui_message("Temporarily disconnect Home Wi-Fi. The OS may ask permission. "
+                        "Closing setup tries to restore the previous connection unless you choose another network."),
+                        ui_message("Start"), lambda: self.start_network(app))
+            return True
+        return super().handle(key, app)
+
+    def start_network(self, app):
+        reason = app.phone_setup_blocked()
+        if reason:
+            app.toast(reason, AMBER)
+            return
+        # The old all-addresses listener must close before a fast network worker
+        # can bind its AP-only page on the same port.
+        if self.server is not None:
+            self.server.stop()
+            self.server = None
+        try:
+            network = app.setup_network()
+        except RuntimeError as exc:
+            self.check(app)
+            app.toast(str(exc), AMBER)
+            return
+        self.network, self.error = network, ""
+        self.join_step, self.code = True, (None, None)
+        self.addresses = []
+        self.check(app)
+
+    def link(self):
+        if self.network is not None and self.network.state != "ready":
+            raise ValueError("Setup is not ready")
+        if self.network is not None and self.join_step:
+            from quartermaster.online.setup_network import wifi_qr
+            return wifi_qr(self.network.network.ssid, self.network.network.password)
+        return "http://%s:%d/#%s" % (self.addresses[0], self.server.port, self.server.pin)
 
     def check(self, app):
         self.checked = time.monotonic()
+        if self.network is not None:
+            server = self.network.server
+            cancelled = getattr(self.network, "cancelled", None)
+            ready = self.network.state == "ready" and not (cancelled is not None and cancelled.is_set())
+            self.server = server if ready and server is not None and not getattr(server, "expired", False) else None
+            self.addresses = [self.network.network.address] if self.server else []
+            self.error = self.network.error
+            if self.server is None:
+                self.code = (None, None)
+            return
+        previous = getattr(app, "_phone_setup", None)
+        if previous is not None and previous.state != "closed":
+            self.error = ui_message("Wait for the previous setup Wi-Fi to close, then reopen this screen.")
+            return
+        if self.server is not None and getattr(self.server, "expired", False):
+            self.server.stop()
+            self.server = None
+            self.error = ui_message("Setup expired. Reopen this screen for a new PIN.")
+            return
         self.addresses = app.hw.addresses()
         if self.addresses and self.server is None and not self.error:
             try:
@@ -228,21 +309,26 @@ class PhoneSetup(Screen):
                 self.error = ui_message("The setup page could not start: %s") % (exc.strerror or exc)
 
     def render(self, c, app):
-        if time.monotonic() - self.checked > 3:
+        if self.network is not None or getattr(self.server, "expired", False) or time.monotonic() - self.checked > 3:
             self.check(app)
         if self.error:
             return empty_state(c, "phone", ui_message("Setup page unavailable"), self.error)
         if self.server is None or not self.addresses:
+            if self.network is not None:
+                return empty_state(c, "phone", ui_message("Setup Wi-Fi"), ui_message("Starting…") if self.network.state == "starting"
+                                   else ui_message("Restoring Home Wi-Fi…"))
             return empty_state(c, "phone", ui_message("Not on a network"),
-                               ui_message("Join a network first in Settings > Home Wi-Fi. This screen updates by itself. You "
-                               "can also type keys with the on-screen keyboard.") if app.square else
-                               ui_message("Join Wi-Fi first in Settings > Home Wi-Fi. This screen updates by itself. You can "
-                               "also type keys on the Cardputer."))
+                               ui_message("Choose Setup Wi-Fi in the actions menu, or join the same network as your phone "
+                               "in Settings > Home Wi-Fi.") if app.square else
+                               ui_message("Press W for setup Wi-Fi, or join the same network as your phone in Settings > Home Wi-Fi."))
         url = "http://%s:%d" % (self.addresses[0], self.server.port)
-        link = "%s/#%s" % (url, self.server.pin)
+        link = self.link()
         if self.code[0] != link:
             try:
-                self.code = (link, qr.image(link, scale=4, border=2))
+                tile = qr.image(link, scale=1, border=4)
+                scale = max(1, min(4, (CONTENT_BOTTOM - CONTENT_TOP - 2) // tile.width))
+                from PIL import Image
+                self.code = (link, tile.resize((tile.width * scale,) * 2, Image.Resampling.NEAREST))
             except ValueError:
                 self.code = (link, None)
         picture = self.code[1]
@@ -250,6 +336,15 @@ class PhoneSetup(Screen):
         if picture is not None:
             c.paste(picture, (4, CONTENT_TOP + (CONTENT_BOTTOM - CONTENT_TOP - picture.height) // 2 + 1))
             x = 4 + picture.width + 8
+        if self.network is not None and self.join_step:
+            c.text((x, TOP), ui_message("1. Join setup Wi-Fi"), font("bold", 11), GOLD)
+            c.text((x, TOP + 18), self.network.network.ssid, font("ui", 10), TEXT)
+            c.text((x, TOP + 34), ui_message("Password"), font("ui", 9), MUTED)
+            c.text((x, TOP + 47), self.network.network.password, font("mono", 10), TEXT)
+            for i, line in enumerate(c.wrap(ui_message("Stay connected if there is no internet. Press OK for the page QR. "
+                                            "Setup closes after 15 minutes."), W - x - 5, font("ui", 9))):
+                c.text((x, TOP + 67 + i * 12), line, font("ui", 9), MUTED)
+            return
         c.text((x, TOP), ui_message("Scan with your phone"), font("bold", 11), GOLD)
         c.text((x, TOP + 16), ui_message("or open this in a browser:"), font("ui", 9), MUTED)
         c.text((x, TOP + 29), url, font("bold", 10), TEXT, width=W - x - 4)
@@ -264,12 +359,18 @@ class PhoneSetup(Screen):
         else:
             status, color = ui_message("Waiting for your phone…"), MUTED
         c.text((x, TOP + 91), status, font("ui", 9), color, width=W - x - 4)
-        same = ui_message("Use the same network as the Pi.") if app.square else ui_message("Use the same Wi-Fi as the Cardputer.")
+        same = ui_message("2. Open this page after joining setup Wi-Fi.") if self.network is not None else (
+            ui_message("Use the same network as the Pi.") if app.square else ui_message("Use the same Wi-Fi as the Cardputer."))
         for i, line in enumerate(c.wrap(same + ui_message(" The page closes when you leave this screen."), W - x - 6,
                                         font("ui", 8))[:3]):
-            c.text((x, TOP + 105 + i * 10), line, font("ui", 8), FAINT)
+            c.text((x, TOP + 102 + i * 10), line, font("ui", 8), FAINT)
 
     def closed(self, app):
+        self.code, self.addresses = (None, None), []
+        if self.network is not None:
+            self.network.close()
+            self.server = None
+            return
         if self.server is not None:
             self.server.stop()
             self.server = None

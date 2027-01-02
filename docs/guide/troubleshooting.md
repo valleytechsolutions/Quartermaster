@@ -126,6 +126,8 @@ advertised speed class alone is not enough to identify its Linux driver.
 | No GPS found. Plug in a USB GPS, the LoRa cap or a Grove GPS. | Plug one in. Check **Settings > GPS source**. |
 | GPS is off in Settings. Rows cannot be logged without a position. | Set **Settings > GPS source** to **Auto**. |
 
+**The LoRa cap's GPS is missing on Gh0st OS.** With its default app isolation, in versions 1.5.17 to 1.5.20, the app can open on **Switch cap**, say "Cap switching needs the installed Cardputer app and its standard settings", and find no cap or header GPS. Update Quartermaster; a LoRa/GPS cap [does not need Switch cap there](switch-cap.md#gh0st-os). If the GPS is still missing, report what **Switch cap** and **Check LoRa cap** say, with the Gh0st OS and Quartermaster versions. Say also whether isolation is on for Quartermaster. A terminal there runs outside the sandbox, so `--probe` can find hardware that the app cannot use.
+
 ### Bluetooth
 
 | Message | Meaning |

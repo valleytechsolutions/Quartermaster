@@ -110,6 +110,25 @@ available. Check the reason and explicitly select the intended cap to recover
 when the host is ready. A legacy boot-preparation request cannot silently
 replace the persistent startup baseline.
 
+## Gh0st OS
+
+These notes apply with Gh0st OS's default app isolation. A LoRa/GPS cap does not need Switch cap
+there. Open **Radio > LoRa > Check LoRa cap**
+to check the radio, and leave **Settings > GPS source** on **Auto** for its GPS.
+
+Switching to or from a Scout cap is not available there:
+
+- Gh0st OS runs each isolated app in a sandbox. Even with administrator access, the switch helper would
+  see only Quartermaster's own processes, so it could not check whether another app is using the
+  header.
+- Switch cap supports only the CardputerZero kernel and display setup it was reviewed with.
+  Gh0st OS ships a different kernel.
+
+If the screen says **Cap ownership cannot be verified in this app session**, Quartermaster could
+not confirm that the header is free, so it stays paused. USB radios and USB GPS keep working.
+If **Check LoRa cap** says the LoRa SPI driver is unavailable, SPI must be enabled on Gh0st OS
+itself. Quartermaster cannot enable it from the sandbox.
+
 ## Physical limits and validation
 
 M5Stack does not support powered insertion or removal of the LoRa cap on

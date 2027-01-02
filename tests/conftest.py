@@ -73,6 +73,17 @@ def no_real_home_wifi(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_phone_setup_network(monkeypatch):
+    from tools import phone_setup_network
+
+    def injected_bus(self):
+        if self._bus is None:
+            raise OSError("Phone setup tests require a synthetic NetworkManager bus")
+        return self._bus
+    monkeypatch.setattr(phone_setup_network.Network, "bus", injected_bus)
+
+
+@pytest.fixture(autouse=True)
 def no_real_usb_autoconnect(monkeypatch):
     """Wardrive tests never change the test machine's NetworkManager device permissions."""
     from quartermaster.radio import autoconnect

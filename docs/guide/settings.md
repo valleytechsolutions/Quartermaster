@@ -105,7 +105,7 @@ See [Drive Alerts and Recon](alerts.md).
 | Setting | Choices | What it does |
 | --- | --- | --- |
 | Alerts while wardriving | **On**, Off | Warns you about the devices you pick while you wardrive, from what the scan already hears. |
-| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms** (5 of 22). There are 22 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
+| Alert me about | A list | Which kinds of device alert, and the tone of each. By default: **Flock cameras, Axon body cams, Meta glasses, My alerts and KARR car alarms** (5 of 22). There are 23 tones and Silent. See [Choosing kinds and tones](alerts.md#choosing-kinds-and-tones). |
 | My alert sounds | A list | Your own MP3 or WAV sounds, to pick as tones in **Alert me about**. **OK** plays one, **D** deletes it. See [Your own sounds](alerts.md#your-own-sounds). |
 | Alert tones | **On**, Off | Off shows alerts on screen without a sound. |
 | Tone volume | Loud, Kinda loud, **Medium**, Quiet, Silent | Sets the level for previews, wardrive alerts and Recon. The system volume can limit loudness. Silent keeps the on-screen alerts. |

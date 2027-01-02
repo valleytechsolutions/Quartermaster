@@ -161,6 +161,11 @@ def test_debian_package_keeps_standard_node_images_and_limits_scout_to_cardputer
         files = {name[len(prefix):]: data for name, data in shipped.items() if name.startswith(prefix)}
     setup = app + "/tools/"
     assert shipped[setup + 'update_client.py'] == (ROOT / 'tools/update_client.py').read_bytes().replace(b'\r\n', b'\n')
+    assert shipped[setup + 'phone_setup_network.py'] == (ROOT / 'tools/phone_setup_network.py').read_bytes().replace(b'\r\n', b'\n')
+    assert files['system/phone_setup_client.py'] == (ROOT / 'quartermaster/system/phone_setup_client.py').read_bytes()
+    dependencies = subprocess.check_output(['dpkg-deb', '--field', str(package), 'Depends'], text=True)
+    for dependency in ('python3-dbus', 'network-manager (>= 1.42)', 'dnsmasq-base', 'nftables | iptables', 'wpasupplicant'):
+        assert dependency in dependencies
     assert shipped['usr/lib/quartermaster/update_install.py'] == (ROOT / 'packaging/update_install.py').read_bytes().replace(b'\r\n', b'\n')
     assert files['system/update_client.py'] == (ROOT / 'quartermaster/system/update_client.py').read_bytes()
     assert files['online/update_release.py'] == (ROOT / 'quartermaster/online/update_release.py').read_bytes()

@@ -2,11 +2,14 @@
 
 [Back to the guide](README.md)
 
-This page has short directions for what was added to Quartermaster from December 2026 through January 2027, versions 1.5.0 to 1.5.20. Each part says which device it is for and links to the page with the details. Your version is in **Settings > About**, the last line of **Settings**.
+This page has short directions for what was added to Quartermaster from December 2026 through January 2027, versions 1.5.0 to 1.5.21. Each part says which device it is for and links to the page with the details. Your version is in **Settings > About**, the last line of **Settings**.
 
 **On a DIY Pi**, the joystick moves and selects, **K2** goes back, and holding **K3** opens the actions that have a letter key on the CardputerZero. See [DIY controls](../diy.md#controls).
 
-- [Get 1.5.20 on CardputerZero](#get-1520-on-cardputerzero)
+- [Get 1.5.21 on CardputerZero](#get-1521-on-cardputerzero)
+- [Set up upload keys from a phone](#set-up-upload-keys-from-a-phone)
+- [Use a fitted LoRa cap on Gh0st OS](#use-a-fitted-lora-cap-on-gh0st-os)
+- [Stop a wardrive with aircraft reception](#stop-a-wardrive-with-aircraft-reception)
 - [Start while USB devices are connecting](#start-while-usb-devices-are-connecting)
 - [Use several USB Wi-Fi adapters](#use-several-usb-wi-fi-adapters)
 - [Check top-connector USB switching](#check-top-connector-usb-switching)
@@ -26,9 +29,11 @@ This page has short directions for what was added to Quartermaster from December
 - [Change the language or turn the screen](#change-the-language-or-turn-the-screen)
 - [Get help from Diagnostics](#get-help-from-diagnostics)
 
-## Get 1.5.20 on CardputerZero
+## Get 1.5.21 on CardputerZero
 
 From 1.5.17, use [Check for updates](#update-from-inside-the-app). Older versions can check for updates but cannot install them, so update once as shown below. An app update keeps your settings and logs. A DIY Pi is offered a new version in the app only once its release is no longer marked **Pre-release** on GitHub.
+
+Version 1.5.21 corrects an update refusal after the radio service has left its normal private runtime directory. If the installed updater reports **Radio recovery state is redirected**, it cannot install its own correction through that path. Quit Quartermaster normally and use the existing [manual package installation route](install.md) for your platform. Keep the recovery state and its permissions intact.
 
 | Your device | What to do once |
 | --- | --- |
@@ -36,7 +41,23 @@ From 1.5.17, use [Check for updates](#update-from-inside-the-app). Older version
 | DIY Pi | Install the 1.5.18 Pi package over the old one, or write the new SD image. Writing an image erases the card, so copy your logs first. [DIY guide](../diy.md) |
 | RaspyJack | Update RaspyJack, then open Quartermaster from its menu and accept the update. [RaspyJack steps](raspyjack.md) |
 
-**DIY downloads remain at 1.5.18.** The 1.5.20 CardputerZero update does not publish a new Pi package or image. Use the separate DIY download links above. Never install the DIY package on a CardputerZero, or the CardputerZero package on a Pi.
+**DIY downloads remain at 1.5.18.** The 1.5.21 CardputerZero update does not publish a new Pi package or image. Use the separate DIY download links above. Never install the DIY package on a CardputerZero, or the CardputerZero package on a Pi.
+
+## Set up upload keys from a phone
+
+**CardputerZero 1.5.21:** open **Settings > Keys > Set up from a phone or PC**. Use the existing network, or choose **Setup Wi-Fi** and confirm the temporary switch. Scan the first QR to join the displayed network, then the second QR to open the page. Save the keys, close setup on the device, and test the services after Internet access returns. See the [complete first-time phone instructions](phone-setup.md), including manual entry and a phone's **No internet** message. Current DIY 1.5.18 downloads use the existing-network method.
+
+## Use a fitted LoRa cap on Gh0st OS
+
+**CardputerZero 1.5.21** corrects a startup refusal when the sandbox hides system ownership but no cap record exists. The app checks that absence before allowing the fitted cap's GPS, LoRa and header power. Existing or uncertain ownership keeps the header paused. Switching between Scout and LoRa remains unavailable inside that sandbox; a remembered selection is not proof that the hardware has switched. See [Switch cap on Gh0st OS](switch-cap.md) and [GPS troubleshooting](troubleshooting.md). Physical verification on Gh0st OS is still pending.
+
+## Stop a wardrive with aircraft reception
+
+**CardputerZero, from 1.5.21**
+
+Press **OK** during a [wardrive](wardrive.md), then press **OK** again to confirm **Stop + save**. Leave the receiver connected until the save finishes.
+
+Quartermaster asks the aircraft receiver to shut down before it waits for Wi-Fi scans to finish. The receiver reads the remaining messages and writes a final recovery checkpoint. If saving is interrupted, Quartermaster can use that checkpoint to recover the last aircraft sightings the next time it starts.
 
 ## Start while USB devices are connecting
 

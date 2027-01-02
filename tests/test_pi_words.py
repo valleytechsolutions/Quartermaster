@@ -30,10 +30,8 @@ UPLOADS = [("Press K to add your upload keys.", "Add your upload keys under Sett
            ("Or pick a key below and type it on the Cardputer.",
             "Or pick a key below and type it with the on-screen keyboard."),
            ("Press T to check that the key works.", "Hold K3 and choose Test to check that the key works.")]
-PHONE = [("Join Wi-Fi first in Settings > Home Wi-Fi. This screen updates by itself. You can also type keys on the "
-          "Cardputer.",
-          "Join a network first in Settings > Home Wi-Fi. This screen updates by itself. You can also type keys with "
-          "the on-screen keyboard."),
+PHONE = [("Press W for setup Wi-Fi, or join the same network as your phone in Settings > Home Wi-Fi.",
+          "Choose Setup Wi-Fi in the actions menu, or join the same network as your phone in Settings > Home Wi-Fi."),
          ("Use the same Wi-Fi as the Cardputer. The page closes when you leave this screen.",
           "Use the same network as the Pi. The page closes when you leave this screen.")]
 PAGES = [("It is on the Cardputer screen right now.", "It is on the Pi's screen right now."),

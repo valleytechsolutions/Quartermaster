@@ -106,6 +106,44 @@ def test_conflicting_package_is_not_silently_replaced():
 def machine(tmp_path, monkeypatch):
     root = tmp_path / 'root'
     root.mkdir()
+    # Model privileged ownership only inside this synthetic machine. Keep real
+    # inode/type/mode/time and descriptor behavior so ordinary-user CI exercises
+    # the same production checks without chown privileges or weaker guards.
+    actual_stat, actual_fstat, actual_chown = os.stat, os.fstat, os.chown
+    actual_uid, actual_gid = os.geteuid(), os.getegid()
+    owners = {}
+
+    def inside(name, dir_fd=None):
+        if isinstance(name, int):
+            name = os.readlink('/proc/self/fd/' + str(name))
+        elif dir_fd is not None:
+            name = Path(os.readlink('/proc/self/fd/' + str(dir_fd))) / name
+        return Path(os.path.abspath(name)).is_relative_to(root)
+
+    def modeled(info):
+        uid, gid = owners.get((info.st_dev, info.st_ino),
+            (0 if info.st_uid == actual_uid else info.st_uid, 0 if info.st_gid == actual_gid else info.st_gid))
+        fields = {key: getattr(info, key) for key in dir(info) if key.startswith('st_')}
+        fields.update(st_uid=uid, st_gid=gid)
+        return SimpleNamespace(**fields)
+
+    def fixture_stat(name, *, dir_fd=None, follow_symlinks=True):
+        info = actual_stat(name, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+        return modeled(info) if inside(name, dir_fd) else info
+
+    def fixture_fstat(fd):
+        info = actual_fstat(fd)
+        return modeled(info) if inside(fd) else info
+
+    def fixture_chown(name, uid, gid, *, dir_fd=None, follow_symlinks=True):
+        if not inside(name, dir_fd):
+            return actual_chown(name, uid, gid, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+        info = fixture_stat(name, dir_fd=dir_fd, follow_symlinks=follow_symlinks)
+        owners[info.st_dev, info.st_ino] = (info.st_uid if uid == -1 else uid, info.st_gid if gid == -1 else gid)
+
+    monkeypatch.setattr(updater.os, 'stat', fixture_stat)
+    monkeypatch.setattr(updater.os, 'fstat', fixture_fstat)
+    monkeypatch.setattr(updater.os, 'chown', fixture_chown)
     def put(name, data=b'fixture', mode=0o644):
         path = root / name.lstrip('/')
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -117,7 +155,7 @@ def machine(tmp_path, monkeypatch):
         path.chmod(mode)
         return path
     secure = updater.secure
-    monkeypatch.setattr(updater, 'secure', lambda path, **kw: secure(path, root=root, owner=os.geteuid(),
+    monkeypatch.setattr(updater, 'secure', lambda path, **kw: secure(path, root=root, owner=0,
         **{k: v for k, v in kw.items() if k != 'owner'}))
     for path in ('/var/lib/dpkg/lock', '/var/lib/dpkg/lock-frontend', '/usr/lib/quartermaster/update_install.py'):
         put(path)
@@ -346,6 +384,218 @@ def test_reading_changes_atime_only_without_false_refusal(machine):
     info = path.stat()
     os.utime(path, ns=(1, info.st_mtime_ns))
     assert updater.protected(machine.root)[str(path)] is not None
+
+
+def private_radio(machine, owner=(65534, 65534), data=b'[]'):
+    state = machine.put('/run/private/quartermaster-radiod/state.json', data)
+    barrier = state.parent.parent
+    barrier.chmod(0o700)
+    for path in (state.parent, state):
+        os.chown(path, *owner)
+    public = machine.root / 'run/quartermaster-radiod'
+    public.symlink_to('private/quartermaster-radiod')
+    return public, barrier, state
+
+
+@pytest.mark.parametrize('owner', [(65534, 65534), (61184, 61184), (65519, 65519)])
+@pytest.mark.parametrize('data', [b'[]', b' [ ]\n'])
+def test_updater_accepts_empty_preserved_systemd_radio_state(machine, owner, data):
+    public, barrier, state = private_radio(machine, owner, data)
+    before = (public.lstat(), barrier.stat(), state.stat(), state.read_bytes())
+    updater.active_users(machine.root)
+    after = (public.lstat(), barrier.stat(), state.stat(), state.read_bytes())
+    for left, right in zip(before[:3], after[:3]):
+        assert (left.st_ino, left.st_mode, left.st_uid, left.st_gid, left.st_mtime_ns, left.st_ctime_ns) == (
+            right.st_ino, right.st_mode, right.st_uid, right.st_gid, right.st_mtime_ns, right.st_ctime_ns)
+    assert before[3] == after[3]
+
+
+@pytest.mark.parametrize('private', [False, True])
+def test_radio_journal_accepts_exact_named_static_service_identity(machine, monkeypatch, private):
+    owner = (992, 991)
+    monkeypatch.setattr(updater.pwd, 'getpwnam', lambda name: SimpleNamespace(pw_uid=owner[0])
+        if name == 'quartermaster-radio-helper' else pytest.fail(name))
+    monkeypatch.setattr(updater.grp, 'getgrnam', lambda name: SimpleNamespace(gr_gid=owner[1])
+        if name == 'quartermaster-radio-helper' else pytest.fail(name))
+    if private:
+        private_radio(machine, owner)
+    else:
+        state = machine.put('/run/quartermaster-radiod/state.json', b'[]')
+        for path in (state.parent, state):
+            os.chown(path, *owner)
+    updater.journals(machine.root)
+
+
+@pytest.mark.parametrize('layout', ['absent', 'root-direct', 'empty-private'])
+def test_radio_journal_absence_and_legacy_root_layout(machine, layout):
+    if layout == 'root-direct':
+        machine.put('/run/quartermaster-radiod/state.json', b'[]')
+    elif layout == 'empty-private':
+        _, _, state = private_radio(machine)
+        state.unlink()
+    updater.journals(machine.root)
+
+
+@pytest.mark.parametrize('public_layout', ['absent', 'direct'])
+@pytest.mark.parametrize('data', [b'[]', b'[{"kind":"exclusive"}]'])
+def test_orphan_private_radio_state_is_not_hidden_by_missing_or_direct_public_path(machine, public_layout, data):
+    public, _, _ = private_radio(machine, data=data)
+    public.unlink()
+    if public_layout == 'direct':
+        public.mkdir()
+        (public / 'state.json').write_bytes(b'[]')
+    with pytest.raises(updater.Refused, match='incomplete'):
+        updater.journals(machine.root)
+
+
+@pytest.mark.parametrize('data', [b'[{"kind":"exclusive"}]', b'{}', b'null', b'false', b'0', b'""', b'broken', b''])
+def test_private_radio_state_must_still_be_an_empty_json_list(machine, data):
+    private_radio(machine, data=data)
+    with pytest.raises((updater.Refused, ValueError)):
+        updater.journals(machine.root)
+
+
+@pytest.mark.parametrize('change', ['absolute-link', 'other-link', 'link-owner', 'link-hardlink',
+    'barrier-owner', 'barrier-mode', 'barrier-symlink', 'service-owner', 'service-mode', 'service-symlink',
+    'state-owner', 'state-group', 'state-mode', 'state-hardlink', 'state-symlink', 'state-directory',
+    'state-fifo', 'state-size', 'run-owner', 'run-mode', 'dangling'])
+def test_private_radio_layout_rejects_redirection_unsafe_identity_and_special_files(machine, change):
+    public, barrier, state = private_radio(machine)
+    if change in ('absolute-link', 'other-link'):
+        public.unlink()
+        public.symlink_to(str(state.parent) if change == 'absolute-link' else '../elsewhere')
+    elif change == 'link-owner':
+        os.chown(public, 1000, 1000, follow_symlinks=False)
+    elif change == 'link-hardlink':
+        os.link(public, public.with_name('other-link'), follow_symlinks=False)
+    elif change == 'barrier-owner':
+        os.chown(barrier, 1000, 1000)
+    elif change == 'barrier-mode':
+        barrier.chmod(0o755)
+    elif change in ('barrier-symlink', 'service-symlink'):
+        path = barrier if change == 'barrier-symlink' else state.parent
+        moved = path.with_name(path.name + '-moved')
+        path.rename(moved)
+        path.symlink_to(moved.name)
+    elif change == 'service-owner':
+        for path in (state.parent, state):
+            os.chown(path, 1000, 1000)
+    elif change == 'service-mode':
+        state.parent.chmod(0o777)
+    elif change in ('state-owner', 'state-group'):
+        os.chown(state, 1000 if change == 'state-owner' else 65534, 1000 if change == 'state-group' else 65534)
+    elif change == 'state-mode':
+        state.chmod(0o666)
+    elif change == 'state-hardlink':
+        os.link(state, state.with_name('alias'))
+    elif change in ('state-symlink', 'state-directory', 'state-fifo'):
+        state.unlink()
+        if change == 'state-symlink':
+            state.symlink_to(machine.put('/elsewhere', b'[]'))
+        elif change == 'state-directory':
+            state.mkdir()
+        else:
+            os.mkfifo(state)
+    elif change == 'state-size':
+        state.write_bytes(b' ' * ((1 << 20) + 1))
+    elif change == 'run-owner':
+        os.chown(public.parent, 1000, 1000)
+    elif change == 'run-mode':
+        public.parent.chmod(0o777)
+    else:
+        state.unlink()
+        state.parent.rmdir()
+    with pytest.raises(updater.Refused):
+        updater.journals(machine.root)
+
+
+@pytest.mark.parametrize('owner', [(65534, 65534), (61184, 61184), (65519, 65519), (1000, 1000)])
+def test_private_owner_allowance_does_not_apply_to_public_directory(machine, monkeypatch, owner):
+    def absent(_):
+        raise KeyError
+    monkeypatch.setattr(updater.pwd, 'getpwnam', absent)
+    state = machine.put('/run/quartermaster-radiod/state.json', b'[]')
+    for path in (state.parent, state):
+        os.chown(path, *owner)
+    with pytest.raises(updater.Refused):
+        updater.journals(machine.root)
+
+
+@pytest.mark.parametrize('change', ['replace-state', 'rewrite-state', 'replace-service', 'replace-link', 'barrier-mode'])
+def test_radio_journal_rejects_changes_during_read(machine, monkeypatch, change):
+    public, barrier, state = private_radio(machine)
+    read = updater.os.read
+    changed = False
+    def racing_read(fd, count):
+        nonlocal changed
+        data = read(fd, count)
+        if not changed:
+            changed = True
+            if change == 'replace-state':
+                newer = state.with_name('state.tmp')
+                newer.write_bytes(b'[]')
+                os.chown(newer, 65534, 65534)
+                newer.replace(state)
+            elif change == 'rewrite-state':
+                state.write_bytes(b'[{"kind":"exclusive"}]')
+            elif change == 'replace-service':
+                state.parent.rename(state.parent.with_name('old-radio'))
+                state.parent.mkdir()
+                os.chown(state.parent, 65534, 65534)
+            elif change == 'replace-link':
+                public.unlink()
+                public.symlink_to('private/quartermaster-radiod')
+            else:
+                barrier.chmod(0o755)
+        return data
+    monkeypatch.setattr(updater.os, 'read', racing_read)
+    with pytest.raises(updater.Refused):
+        updater.journals(machine.root)
+    assert changed
+
+
+def test_radio_state_open_is_nonblocking_if_replaced_with_fifo(machine, monkeypatch):
+    _, _, state = private_radio(machine)
+    original = updater.os.open
+    def replace_before_open(name, flags, *args, **kwargs):
+        if name == 'state.json':
+            assert flags & os.O_NONBLOCK and flags & os.O_NOFOLLOW
+            state.unlink()
+            os.mkfifo(state)
+        return original(name, flags, *args, **kwargs)
+    monkeypatch.setattr(updater.os, 'open', replace_before_open)
+    with pytest.raises(updater.Refused):
+        updater.journals(machine.root)
+
+
+def test_absent_radio_state_created_during_layout_check_is_not_missed(machine, monkeypatch):
+    _, _, state = private_radio(machine)
+    state.unlink()
+    original = updater.os.stat
+    saw_absence = False
+    created = False
+    def racing_stat(name, *args, **kwargs):
+        nonlocal saw_absence, created
+        if name == 'state.json' and not saw_absence:
+            saw_absence = True
+        elif name == 'quartermaster-radiod' and saw_absence and not created:
+            created = True
+            state.write_bytes(b'[{"kind":"exclusive"}]')
+            os.chown(state, 65534, 65534)
+        return original(name, *args, **kwargs)
+    monkeypatch.setattr(updater.os, 'stat', racing_stat)
+    with pytest.raises(updater.Refused, match='owns recovery work'):
+        updater.journals(machine.root)
+    assert created
+
+
+def test_empty_private_journal_does_not_bypass_live_radio_worker(machine):
+    private_radio(machine)
+    machine.put('/proc/555/cmdline', b'/usr/bin/python3\0-I\0/usr/lib/quartermaster/radiod.py\0')
+    machine.put('/proc/555/task/555/placeholder')
+    machine.put('/proc/555/task/556/placeholder')
+    with pytest.raises(updater.Refused, match='client or worker'):
+        updater.active_users(machine.root)
 
 
 def test_command_timeout_kills_group_before_return(tmp_path):
